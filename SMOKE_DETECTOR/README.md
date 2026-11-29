@@ -109,8 +109,10 @@ supply:
    packets (door-sensor format, persistent counter, smoke status type `0x5D`) that the gateway
    publishes on MQTT (bench-verified 2026-11-26). The gateway now has a smoke detector class
    (smoke, chamber fault/dirty, test, tamper, battery, signal, temperature and humidity entities;
-   an older gateway shows the detector as a door sensor). Next: complete the EFR32FG14 firmware
-   (smoke chamber, test button, temp/humidity, tamper, speaker alarm).
+   an older gateway shows the detector as a door sensor). The firmware now sends a heartbeat
+   (1 h in production) and test-button events (press/release, three repeats each), bench-verified
+   2026-11-29. A board-side supervisor pulls `RESETn` low below ~2.65 V (1 ms pulses) and holds it low below ~2.3 V. Next: complete the
+   EFR32FG14 firmware (smoke chamber result, temp/humidity, tamper, speaker alarm).
 
 ## Photos
 

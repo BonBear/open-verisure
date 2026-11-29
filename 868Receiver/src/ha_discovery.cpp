@@ -12,8 +12,8 @@
 /** The same for the door sensor: heartbeat every 3600 s (60.0 min apart since its sleep tick
  *  fix); 2.5 h is two missed heartbeats plus margin. */
 #define HA_SENSOR_EXPIRE_S 9000
-/** The same for the smoke detector. Same value as the door sensor for now: the production
- *  heartbeat interval is not decided yet. */
+/** The same for the smoke detector: its production firmware also sends a heartbeat every
+ *  3600 s (HEARTBEAT_PERIOD_S in SMOKE_DETECTOR/firmware/src/main.c). */
 #define HA_SMOKE_EXPIRE_S HA_SENSOR_EXPIRE_S
 
 /**
