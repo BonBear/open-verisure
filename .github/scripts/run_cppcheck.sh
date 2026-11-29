@@ -21,10 +21,12 @@ echo "== Blackfin snap_link"
 cppcheck "${common[@]}" --platform=unix32 --language=c --std=c99 -I MD_CAM/blackfin \
     MD_CAM/blackfin/*.c || rc=1
 
-# the host-test stub Arduino.h defines PROGMEM and String for the analysis
+# the host-test stub Arduino.h defines PROGMEM and String for the analysis; GuardedWebServer (the
+# watchdog-guarded HTTP server in lib/) is analysed together with the gateway sources
 echo "== Gateway (ESP32-S2)"
 cppcheck "${common[@]}" --platform=unix32 --language=c++ --std=c++17 -I 868Receiver/src \
-    -I 868Receiver/test_host/stubs 868Receiver/src/*.cpp || rc=1
+    -I 868Receiver/lib/GuardedWebServer/src -I 868Receiver/test_host/stubs \
+    868Receiver/src/*.cpp 868Receiver/lib/GuardedWebServer/src/*.cpp || rc=1
 
 echo "== Siren (MSP430F149)"
 cppcheck "${common[@]}" --platform=avr8 --language=c --std=c99 \

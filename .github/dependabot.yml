@@ -1,6 +1,6 @@
 # Weekly update pull requests. CI runs on each; nothing merges without a green build.
 # PlatformIO (868Receiver/platformio.ini) is not supported by Dependabot: its libraries are
-# pinned by hand (see TODO and the toolchain notes in .agents/memory.md).
+# pinned by hand (see the toolchain notes in .agents/memory/build_ci.md).
 version: 2
 updates:
   - package-ecosystem: github-actions

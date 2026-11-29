@@ -24,7 +24,8 @@ it into **Home Assistant** through an **ESP32-S2 + CC1101 gateway**: local, no c
 | **Door / window sensor** | [`VerisureDoorSensor/`](VerisureDoorSensor/README.md) | Verisure `GW-MC-SHOCK`, TI CC1110F32 | ✅ Working: contact, shock, tamper, battery; PM2 sleep (~26 µA idle), events verified |
 | **Motion camera** | [`MD_CAM/`](MD_CAM/README.md) | Verisure `GW MD CAM2`: CC1110F32 + Blackfin BF512 + OV7955 + IR flash + PIR | ✅ Working: alarm pictures, deltas, IR flash in the dark, PM2 sleep; bench tests pending |
 | **Siren** | [`SIREN/`](SIREN/README.md) | Verisure `GW-SI`: TI MSP430F149 + CC1101 (26 MHz) + OKI L22901-707 | ✅ Working: RF telemetry, downlink `0xA0`/`0xA1`, 6 HA tones (`alarm`, `ding_dong`, `chime`, `double_beep`, `beep`, `tone`), optional CC1101 WOR ~1 s "Fast Wake (Doorbell)" mode (`~21 µA` WOR / `7.6 µA` SPWD), full-volume `CN2` piezo horn + `P1.7` HV boost bench-verified |
-| **Smoke detector** | [`SMOKE_DETECTOR/`](SMOKE_DETECTOR/README.md) | Verisure `GW-SD3`: Silicon Labs EFR32FG14P231 (RAIL) + W25Q16JL + optical chamber | 🚧 In progress: unlocked unit sends authenticated packets (door format, persistent counter) published on MQTT, battery voltage, EM2 sleep; no smoke sensing yet |
+| **Smoke detector** | [`SMOKE_DETECTOR/`](SMOKE_DETECTOR/README.md) | Verisure `GW-SD3`: Silicon Labs EFR32FG14P231 (RAIL) + W25Q16JL + optical chamber | 🚧 In progress: unlocked unit sends authenticated heartbeats (1 h) and test-button events, battery voltage, watchdog, EM2 sleep (~1.6 µA); smoke chamber result, tamper and climate values not yet |
+| **Voicebox** | [`VOICEBOX/`](VOICEBOX/README.md) | Verisure `GW-AUD-VB`: MSP430 + Si4460 | 🔬 Research: photo-based hardware survey, bench measurements pending |
 
 ---
 
@@ -75,6 +76,7 @@ plain text, followed by AES-128 with a per-device key derived from one master ke
 │                         hardware docs, photos                            → SIREN/README.md
 ├── SMOKE_DETECTOR/       Smoke detector: EFR32FG14 firmware (make + RAIL),
 │                         hardware docs, photos                            → SMOKE_DETECTOR/README.md
+├── VOICEBOX/             Voicebox research: hardware survey, RE worksheet → VOICEBOX/README.md
 ├── tools/                Host & bench tools (CC1101 SPI decoder,
 │                         ESP32-C3 MSP430 ROM BSL flasher, photo prep)     → tools/esp32_msp430_bsl/README.md
 ├── documentation/        Shared docs: protocol & crypto, CC flasher, gateway hardware, HA/MQTT
@@ -99,7 +101,7 @@ plain text, followed by AES-128 with a per-device key derived from one master ke
 | Home Assistant with an MQTT broker (Mosquitto) | Entities, automations | MQTT discovery, no YAML |
 | Verisure GW-MC-SHOCK / GW MD CAM2 / GW-SI | The devices | Their 8-character ID is on the label |
 
-Software: Python 3.8+ (`pip install -r requirements.txt`, which includes
+Software: Python 3.10+ (CI tests 3.12; `pip install -r requirements.txt`, which includes
 [PlatformIO](https://platformio.org/)), [SDCC](https://sdcc.sourceforge.net/) 4.5 or newer for the
 CC1110, and for the camera the ADI Blackfin GCC toolchain. The scripts run on Windows and Linux
 ([Linux setup](#linux-setup)).
@@ -156,7 +158,7 @@ CC1110, and for the camera the ADI Blackfin GCC toolchain. The scripts run on Wi
 ## Linux setup
 
 The scripts and builds work on Linux as well as Windows (verified in WSL2 Ubuntu 26.04 with SDCC
-4.5 and PlatformIO 6.2 on 2026-11-18; a native Linux laptop is TODO B9):
+4.5 and PlatformIO 6.2 on 2026-11-18; a native Linux machine has not been tested yet):
 
 ```bash
 sudo apt install sdcc python3-venv

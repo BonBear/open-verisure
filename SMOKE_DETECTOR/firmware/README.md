@@ -173,8 +173,8 @@ packet goes out. `g_rst_raw` (raw `RMU_RSTCAUSE` at boot) reads `0x100` = **EXTR
 pad (analog Ch0, 6 MS/s, triggered on the falling edge) shows a board-side supervisor driving
 `RESETn` actively to 0 V: at 2.6 V a ~1 ms low pulse (below 0.5 V for 0.69 ms, then an RC rise back
 to 2.48 V in ~2 ms) while the MCU sleeps in EM2, repeating about every 10 s; at 2.3 V `RESETn` is held
-at 0 V permanently, and the supply current rises by 0.44 mA (pull-up of ~5 kOhm). Which part drives
-it (`IC301` or a separate supervisor) is not known yet.
+at 0 V permanently, and the supply current rises by 0.44 mA (pull-up of ~5 kOhm). The DMM map shows `IC301` pin 12 →
+diode → `RESETn`, so `IC301` is the most likely source (not confirmed with a probe on that pin).
 
 `-DBENCH_PIN_RESET_OFF` (bench only) disables the pin reset (`RMU_ResetControl(rmuResetPin,
 rmuResetModeDisabled)`). With it the board ran without a reset from 3.0 V down to 2.2 V (every 10 s

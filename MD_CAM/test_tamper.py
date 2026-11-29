@@ -37,10 +37,33 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 CONFIG_H = os.path.join(HERE, "firmware", "config.h")
 HEX32 = re.compile(r"\b[0-9A-Fa-f]{32}\b")
 
-TAMPER_MIN_GAP_S = 2.0
-TAMPER_MAX_GAP_S = 300.0
-TAMPER_CALM_S = 600.0
-TAMPER_PIC_GAP_S = 600.0
+FIRMWARE_MAIN_C = os.path.join(HERE, "firmware", "main.c")
+_TAMPER_DEFAULTS = {"TAMPER_MIN_GAP": 2.0, "TAMPER_MAX_GAP": 300.0,
+                    "TAMPER_CALM": 600.0, "TAMPER_PIC_GAP": 600.0}
+_TAMPER_DEFINE_RX = re.compile(
+    r"^#define\s+(TAMPER_(?:MIN_GAP|MAX_GAP|CALM|PIC_GAP))\s+\(\s*(\d+)U?\s*\*\s*BF_TICKS_PER_S\s*\)",
+    re.MULTILINE)
+
+
+def firmware_tamper_seconds(path: str = FIRMWARE_MAIN_C) -> tuple:
+    """Tamper back-off times (s) from the camera firmware's #defines, so this script cannot drift
+    from main.c; falls back to the last known values for the names it cannot find. Returns
+    (seconds by name, set of names actually parsed)."""
+    found = {}
+    try:
+        with open(path, encoding="utf-8") as f:
+            for name, secs in _TAMPER_DEFINE_RX.findall(f.read()):
+                found[name] = float(secs)
+    except OSError:
+        pass
+    return {**_TAMPER_DEFAULTS, **found}, set(found)
+
+
+_FW_TAMPER, FW_TAMPER_PARSED = firmware_tamper_seconds()
+TAMPER_MIN_GAP_S = _FW_TAMPER["TAMPER_MIN_GAP"]
+TAMPER_MAX_GAP_S = _FW_TAMPER["TAMPER_MAX_GAP"]
+TAMPER_CALM_S = _FW_TAMPER["TAMPER_CALM"]
+TAMPER_PIC_GAP_S = _FW_TAMPER["TAMPER_PIC_GAP"]
 DEFAULT_BACKOFF_REPORTS = 10   # 9 gaps: 2, 4, 8, 16, 32, 64, 128, 256, 300 s
 DELIVER_WAIT_S = 150.0         # disarmed polls are 120 s apart, plus margin
 
