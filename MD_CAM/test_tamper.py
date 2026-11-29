@@ -41,7 +41,8 @@ FIRMWARE_MAIN_C = os.path.join(HERE, "firmware", "main.c")
 _TAMPER_DEFAULTS = {"TAMPER_MIN_GAP": 2.0, "TAMPER_MAX_GAP": 300.0,
                     "TAMPER_CALM": 600.0, "TAMPER_PIC_GAP": 600.0}
 _TAMPER_DEFINE_RX = re.compile(
-    r"^#define\s+(TAMPER_(?:MIN_GAP|MAX_GAP|CALM|PIC_GAP))\s+\(\s*(\d+)U?\s*\*\s*BF_TICKS_PER_S\s*\)",
+    r"^#define\s+(TAMPER_(?:MIN_GAP|MAX_GAP|CALM|PIC_GAP))\s+"
+    r"(?:TICKS\(\s*(\d+)U?\s*\)|\(\s*(\d+)U?\s*\*\s*BF_TICKS_PER_S\s*\))",
     re.MULTILINE)
 
 
@@ -52,8 +53,8 @@ def firmware_tamper_seconds(path: str = FIRMWARE_MAIN_C) -> tuple:
     found = {}
     try:
         with open(path, encoding="utf-8") as f:
-            for name, secs in _TAMPER_DEFINE_RX.findall(f.read()):
-                found[name] = float(secs)
+            for name, ticks_form, mul_form in _TAMPER_DEFINE_RX.findall(f.read()):
+                found[name] = float(ticks_form or mul_form)
     except OSError:
         pass
     return {**_TAMPER_DEFAULTS, **found}, set(found)

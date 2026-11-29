@@ -229,10 +229,10 @@ static bool tamper_read(void) {
 }
 
 static bool s_tamper;       // reported in flags bit 2
-#define TAMPER_MIN_GAP (2 * BF_TICKS_PER_S)     // ~2 s between two 0xB5 packets at first,
-#define TAMPER_MAX_GAP (300U * BF_TICKS_PER_S)  // doubling per change up to ~5 min,
-#define TAMPER_CALM    (600U * BF_TICKS_PER_S)  // back to the start after ~10 min without a change
-#define TAMPER_PIC_GAP (600U * BF_TICKS_PER_S)  // at most one tamper picture per ~10 min
+#define TAMPER_MIN_GAP TICKS(2)                 // ~2 s between two 0xB5 packets at first,
+#define TAMPER_MAX_GAP TICKS(300U)              // doubling per change up to ~5 min,
+#define TAMPER_CALM    TICKS(600U)              // back to the start after ~10 min without a change
+#define TAMPER_PIC_GAP TICKS(600U)              // at most one tamper picture per ~10 min
 
 /* ============================================================================
  * Radio (868.950 MHz @ 27.000 MHz crystal Y1)
@@ -468,12 +468,18 @@ static void ctr_boot(void) {
 }
 
 #define BF_TICKS_PER_S 36        // delay_ms(10) takes ~27.5 ms here (delay_ms runs ~2.75x slow)
+/* Seconds -> loop ticks. SDCC's int is 16 bits, so "s * BF_TICKS_PER_S" overflows silently above
+ * ~910 s: TICKS() computes in 32 bits and the static asserts below keep every 16-bit tick count in
+ * range (TICKS_U32() for the few that need 32 bits). Constant operands fold at compile time.
+ * SDCC reports a failed _Static_assert as warning 215; the CI build fails on any SDCC warning. */
+#define TICKS_U32(s) ((uint32_t)(s) * BF_TICKS_PER_S)
+#define TICKS(s)     ((uint16_t)TICKS_U32(s))
 
 /* ============================================================================
  * Duty-cycle self-accounting (7 x 10-min buckets; band 50 = 0.1%, band 54 = 10%)
  * ============================================================================ */
 #define DUTY_BUCKETS         7
-#define DUTY_BUCKET_TICKS    (600U * BF_TICKS_PER_S)   /* 21600 ticks = 10 min @ 36 ticks/s */
+#define DUTY_BUCKET_TICKS    TICKS(600U)   /* 21600 ticks = 10 min @ 36 ticks/s */
 #define DUTY_PKT24_MS        7UL
 #define DUTY_CHUNK56_MS      14UL
 #define DUTY_B50_LIMIT_MS    3600UL
@@ -679,8 +685,8 @@ static void transmit_big_chunk(uint8_t type, uint16_t chunk_idx, uint8_t chunk_l
 #define BF_IMG_CMD 0xD3          // 0xD3 colour 320x240 as delta (only changed blocks), 0xD1 full colour, 0xD0 grayscale
 #define BF_IMG_HIRES_ON_MOTION 1 // the 2nd picture of a motion event is 640x480 colour (0xD2/0xD6, ~18 KB, ~12 s)
 #define BF_PIR_HOLD_S 30         // a motion event lasts this long after the last PIR activity
-#define BF_IMG_PAUSE_TICKS (5 * BF_TICKS_PER_S)   // pause between pictures during motion (~5 s)
-#define BF_IMG_PIC_TICKS (7 * BF_TICKS_PER_S)     // the PIR hold time one picture counts for
+#define BF_IMG_PAUSE_TICKS TICKS(5)               // pause between pictures during motion (~5 s)
+#define BF_IMG_PIC_TICKS TICKS(7)                 // the PIR hold time one picture counts for
 #define BF_ARMED_AT_BOOT 1       // alarm state until the gateway has answered a poll (armed: fail safe)
 #define BF_POLL_S 30             // poll the gateway (alarm state, picture requests) this often while
                                  // armed, in a motion event or with the Blackfin powered
@@ -708,9 +714,16 @@ static void transmit_big_chunk(uint8_t type, uint16_t chunk_idx, uint8_t chunk_l
 #define BF_ACK_MAX_S 30          // after a picture: wait at most this long for the gateway's acknowledgement
                                  // (a poll answer without a resend request) before the next alarm
                                  // picture or switching the Blackfin off; meanwhile poll every
-#define BF_ACK_POLL_TICKS (2 * BF_TICKS_PER_S)   // ~2 s, so a lost poll or answer costs 2 s, not the picture;
+#define BF_ACK_POLL_TICKS TICKS(2)               // ~2 s, so a lost poll or answer costs 2 s, not the picture;
                                  // also the one-shot recheck poll after an ACK poll (s_ack_recheck)
 #define BF_KEEP_ON_S 15        // Blackfin stays powered this long after a picture (~0.14 A), so its
+_Static_assert(TICKS_U32(BF_PIR_HOLD_S) <= 0xFFFFu, "BF_PIR_HOLD_S too long for 16-bit ticks");
+_Static_assert(TICKS_U32(BF_POLL_S) <= 0xFFFFu, "BF_POLL_S too long for 16-bit ticks");
+_Static_assert(TICKS_U32(BF_POLL_DISARMED_S) <= 0xFFFFu, "BF_POLL_DISARMED_S too long for 16-bit ticks");
+_Static_assert(TICKS_U32(BF_HOLD_S) <= 0xFFFFu, "BF_HOLD_S too long for 16-bit ticks");
+_Static_assert(TICKS_U32(BF_ACK_MAX_S) <= 0xFFFFu, "BF_ACK_MAX_S too long for 16-bit ticks");
+_Static_assert(TICKS_U32(BF_KEEP_ON_S) <= 0xFFFFu, "BF_KEEP_ON_S too long for 16-bit ticks");
+_Static_assert(TICKS_U32(600U) <= 0xFFFFu, "10 min buckets/gaps must fit 16-bit ticks");
                                  // SDRAM keeps the delta reference and a 0xD3 request within that
                                  // time is sent as a delta; 0 = power off right after each picture
                                  // (120 s until 2026-11-16: it cost ~17 As per picture, ~20x a cold picture
@@ -720,7 +733,7 @@ static void transmit_big_chunk(uint8_t type, uint16_t chunk_idx, uint8_t chunk_l
 #define PIC_TOK_REL_OK          0x00
 #define PIC_TOK_REL_ERR         0x01
 #define PIC_TOK_REL_ACK_TIMEOUT 0x02
-#define PIC_TOK_RETRY_TICKS     (2 * BF_TICKS_PER_S)
+#define PIC_TOK_RETRY_TICKS     TICKS(2)
 #define PIC_TOK_HOLD_MAX_TRIES  22
 #define PIC_TOK_NO_ANS_MAX      3
 
@@ -1276,11 +1289,11 @@ static void cam_alarm_loop(void) {
                 }
                 transmit(true, false, 0xB9, 1);
             }
-            hold = BF_PIR_HOLD_S * BF_TICKS_PER_S;
+            hold = TICKS(BF_PIR_HOLD_S);
         }
         if (poll >= (pic_open || s_ack_recheck ? BF_ACK_POLL_TICKS :
-                     (s_armed || active || bf_on) ? BF_POLL_S * BF_TICKS_PER_S :
-                     BF_POLL_DISARMED_S * BF_TICKS_PER_S)) {
+                     (s_armed || active || bf_on) ? TICKS(BF_POLL_S) :
+                     TICKS(BF_POLL_DISARMED_S))) {
             poll = 0;
             if (cam_poll(active, bf_on) && !s_rs_map && pic_open) {
                 pic_open = false;   // answered without a resend request: the picture is done
@@ -1290,7 +1303,7 @@ static void cam_alarm_loop(void) {
         if (s_rs_map) {
             if (bf_on) {
                 bf_resend(s_rs_first, s_rs_map);
-                keep = BF_KEEP_ON_S * BF_TICKS_PER_S;
+                keep = TICKS(BF_KEEP_ON_S);
                 poll = BF_POLL_NOW;   // poll again right away for the next request
             }
             s_rs_map = 0;
@@ -1331,7 +1344,7 @@ static void cam_alarm_loop(void) {
 #if DUTY_B54_SOFT_LIMIT
                    !s_b54_over &&
 #endif
-                   idle >= (uint32_t)BF_ARMED_IDLE_S * BF_TICKS_PER_S) {
+                   idle >= TICKS_U32(BF_ARMED_IDLE_S)) {
             // decided by the preprocessor, as for the tamper picture: a run-time test of the
             // constant BF_IMG_CMD makes SDCC warn (110, condition always true or false)
 #if BF_AUTO_FLASH && BF_IMG_CMD == 0xD3
@@ -1350,7 +1363,7 @@ static void cam_alarm_loop(void) {
                 s_bat_load_min = read_battery_mv();
             }
             bf_failed = false;
-            keep = BF_HOLD_S * BF_TICKS_PER_S;
+            keep = TICKS(BF_HOLD_S);
         } else if (cmd) {
             tamper_pic = false;     // any picture now covers a pending tamper picture
             // the start packet must go out (pic_ctr_ok): if it would be held, the Blackfin is
@@ -1367,9 +1380,9 @@ static void cam_alarm_loop(void) {
             }
             // keep it powered only after a good picture: a hung Blackfin gets power-cycled
             if (pic_ok && bf_send_picture(cmd, active)) {
-                keep = BF_KEEP_ON_S * BF_TICKS_PER_S;
+                keep = TICKS(BF_KEEP_ON_S);
                 pic_open = true;
-                ack_left = BF_ACK_MAX_S * BF_TICKS_PER_S;
+                ack_left = TICKS(BF_ACK_MAX_S);
                 bf_failed = false;
             } else {
                 keep = 0;
@@ -1381,7 +1394,7 @@ static void cam_alarm_loop(void) {
             poll = BF_POLL_NOW;
             hold = hold > BF_IMG_PIC_TICKS ? hold - BF_IMG_PIC_TICKS : 0;
 #if DUTY_B54_SOFT_LIMIT
-            gap = s_b54_over ? (30U * BF_TICKS_PER_S) : BF_IMG_PAUSE_TICKS;
+            gap = s_b54_over ? TICKS(30U) : BF_IMG_PAUSE_TICKS;
 #else
             gap = BF_IMG_PAUSE_TICKS;   // at least ~5 s to the next alarm picture
 #endif
