@@ -6,3 +6,5 @@ cryptography>=50.0.2
 paho-mqtt>=2.2.0,<3
 platformio>=6.2.0
 Pillow>=13.0.0
+# SWD flashing of the smoke detector (SMOKE_DETECTOR/firmware/tools/flash.py, `make flash`)
+pyocd>=0.46

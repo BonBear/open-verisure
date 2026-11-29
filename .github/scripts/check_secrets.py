@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Key guard for CI: fail if a tracked file holds an AES key that is not a known public one.
 
-The project's master key once ended up in a public document (TODO 0). GitHub's secret scanning
+The project's master key once ended up in a public document (2026-10-22; rotating it is still
+pending). GitHub's secret scanning
 does not know this key format, so every push and pull request is checked here:
 
 * no generated secret file is tracked (868Receiver/src/secrets.h, any config.h);

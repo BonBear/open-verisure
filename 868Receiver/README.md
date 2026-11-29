@@ -219,3 +219,10 @@ More: [Home Assistant & MQTT](../documentation/homeassistant_mqtt.md).
 | `config_manager.cpp/h`, `sensor_registry.cpp/h` | NVS settings, device cache |
 | `ota_update.cpp/h`, `ota_image.h` | Firmware update over Wi-Fi, image check, rollback |
 | `hardware_pins.h` | CC1101 SPI pins (`CC1101_PIN_CS` + optional `CC1101_PIN_CS2`) |
+| `gateway_diag.cpp/h` | Diagnostic counters that make attacks and faults visible (HA, portal, CLI) |
+| `portal_util.h` | Pure web-portal helpers (JSON field readers for `/api/save`), host-tested |
+| `smoke_packet.h` | Smoke detector packet types (`0x5D`..`0x5F`) and the cache of its last values |
+| `sniff_format.h` | Evaluation-only packet sniffer formatting (`lolin_s2_mini_eval`), header-only |
+| `secrets.h.example` | Template for the git-ignored `secrets.h` (master key, Wi-Fi, MQTT, portal password) |
+| `lib/GuardedWebServer/` | Web server and socket wrapper with write timeouts below the loop watchdog |
+| `ota_upload.py` | Uploads `firmware.bin` over Wi-Fi (`POST /api/ota`) and checks the reported image MD5 |

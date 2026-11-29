@@ -216,3 +216,10 @@ def test_live_mode_friendly_error_and_log_mode_without_pyserial(tmp_path, monkey
     p = tmp_path / "ok.log"
     p.write_text(_both_phases_log(calm_wait_s=605.0), encoding="utf-8")
     assert tt.main(["--log", str(p)]) == 0
+
+
+def test_tamper_constants_come_from_firmware():
+    """The back-off times are parsed from MD_CAM/firmware/main.c, not hand-copied."""
+    assert tt.FW_TAMPER_PARSED == {"TAMPER_MIN_GAP", "TAMPER_MAX_GAP", "TAMPER_CALM", "TAMPER_PIC_GAP"}
+    assert 0 < tt.TAMPER_MIN_GAP_S < tt.TAMPER_MAX_GAP_S <= tt.TAMPER_CALM_S
+    assert tt.TAMPER_PIC_GAP_S > 0
