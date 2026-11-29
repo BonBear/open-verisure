@@ -63,9 +63,10 @@ volatile uint32_t g_ic301_tx_ok;      /* IC301_TEST: ic301_play frames sent / fa
 volatile uint32_t g_ic301_tx_fail;
 volatile uint32_t g_ic301_busy_ms;    /* ms PA4 was low after the last command */
 #endif
-#ifdef PB11_TEST
+/* PB11 (EFR32 pin 31) -> IC301 pin 21: chamber trigger line, see README "PB11 chamber trigger". */
 #define PB11_PORT       gpioPortB
 #define PB11_PIN        11u
+#ifdef PB11_TEST
 #define PB11_PULSE_US   10u       /* busy-wait target; measured 14-17 us with the mode-set overhead
                                    * (stock firmware: ~10.6 us), both trigger IC301 */
 #define PB11_PERIOD_MS  4000u     /* stock firmware: one pulse every 4.000 s (the packet adds ~10 ms) */
@@ -213,11 +214,10 @@ int main(void)
   }
   clocks_init();
   ic301_init();                    /* PB12 idles high, PA4 input */
-#ifdef PB11_TEST
-  /* Idle as input with a weak pull-down, driven only during the pulse: IC301 pin 21 may also
-   * drive this line (short pulses seen on W6D6 with PB11 unconfigured, 2026-11-29). */
+  /* Hold PB11 low with a weak pull-down (all builds): left floating, pickup on IC301 pin 21
+   * can start a chamber cycle. Not push-pull: IC301 may also drive the line (short pulses seen
+   * on W6D6 with PB11 unconfigured, 2026-11-29). PB11_TEST drives it only during its pulse. */
   GPIO_PinModeSet(PB11_PORT, PB11_PIN, gpioModeInputPull, 0);
-#endif
 
   uint32_t ctr;
   if (!ctr_log_init(&ctr)) {

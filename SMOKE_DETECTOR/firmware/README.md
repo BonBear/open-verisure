@@ -137,6 +137,11 @@ Smoke test (same day, smoke from a blown-out match): IC301 switches from a windo
 one after every pulse (4 s) while smoke is in the chamber, and back to 8 s about 50 s later.
 `PA4` and `PB12` stayed idle and no alarm sounded (below the alarm threshold).
 
+All builds hold `PB11` as an input with a weak pull-down from boot, so a floating line cannot
+start IC301 chamber cycles; only `PB11_TEST` drives it (during its pulse). Bench check of the
+default build on `3EA8W6D6` (60 s): `PB11` and `IC81` pin 12 stay low with no chamber windows,
+and packets keep authenticating.
+
 CI (job "Smoke detector" in `.github/workflows/build.yml`) runs the default and `RADIO_TEST_CW` builds on Ubuntu (the `CHAMBER_SCAN`, `IC301_TEST` and `PB11_TEST` bench builds are not built in CI) with the
 packaged `gcc-arm-none-eabi` and `src/config.h.example`; it takes the RAIL library out of
 `gecko-sdk.zip` with `.github/scripts/fetch_zip_member.py` (HTTP range requests, no 1.3 GB download).
