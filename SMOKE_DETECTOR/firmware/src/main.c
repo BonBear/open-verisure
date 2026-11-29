@@ -25,6 +25,7 @@
 #include "battery.h"
 #include "button.h"
 #include "chamber_scan.h"
+#include "cp92.h"
 #include "cp92_probe.h"
 #include "ctr_log.h"
 #include "ic301.h"
@@ -82,6 +83,11 @@ volatile uint32_t g_dcdc_ok;     /* 1 = EMU_DCDCInit() accepted the DC-DC config
 volatile uint32_t g_rst_raw;     /* RMU_RSTCAUSE at boot, before it is cleared */
 volatile uint32_t g_events;      /* event bursts sent (button press/release) */
 volatile uint32_t g_btn_presses; /* debounced test-button presses */
+/* CP92 (temperature/humidity, analog ratiometric output) read before every heartbeat: average
+ * ADC code with VDD reference (0..4095, 0xFFFF = ADC timeout). Kept for SWD only until the
+ * quantity is known; see README "CP92 sensor probe". */
+volatile uint32_t g_cp92_code;
+volatile uint32_t g_cp92_reads;
 
 /* Watchdog: WDOG0 on the 1 kHz ULFRCO (always on, also in EM2), longest period 256k cycles
  * (~256 s; ULFRCO is not trimmed, so it can be shorter). The main loop feeds it on every pass and
@@ -485,6 +491,8 @@ int main(void)
     handle_button();
 
     if ((int32_t)(power_now_ticks() - next_hb) >= 0) {
+      g_cp92_code = cp92_read_code();              /* ~15 ms EM0 per heartbeat */
+      g_cp92_reads++;
       send_status(PKT_SMOKE_HEARTBEAT | (s_btn_reported ? PKT_SMOKE_TEST : 0u));
       next_hb += hb_ticks;
       if ((int32_t)(power_now_ticks() - next_hb) >= 0) {

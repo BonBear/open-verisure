@@ -34,6 +34,7 @@ At every boot, after the battery read, the green (`PD13`) and red (`PD15`) LEDs 
 | `src/chamber_scan.c` | Bench probe (`-DCHAMBER_SCAN` only): pulses PC6 and samples 24 GPIOs with the ADC, results in `g_scan` over SWD |
 | `src/battery.c` | AVDD measurement and battery percentage |
 | `src/power.c` | LFXO/RTCC setup, EM2 sleep until an RTCC deadline, early wake on request (button) |
+| `src/cp92.c` | CP92 read before every heartbeat: PF2 on, ~15 ms settle, 8 ADC samples of `PF3` (VDD reference) into `g_cp92_code` for SWD (not sent yet) |
 | `src/button.c` | Test button on `PA0` (active low): both-edge GPIO interrupt that wakes the sleep |
 | `radio/openverisure_868.radioconf` | PHY input for the Silicon Labs radio configurator |
 | `src/autogen/rail_config.{c,h}` | Generated PHY (committed, so builds need no configurator) |
@@ -92,6 +93,7 @@ python Efr32RadioConfiguratorUcAdapter.py <repo>/SMOKE_DETECTOR/firmware/radio/o
 ```bash
 make GECKO_SDK=C:/Tools/gecko_sdk_4.4.6          # build/smoke.{elf,hex,bin}
 make GECKO_SDK=C:/Tools/gecko_sdk_4.4.6 flash    # tools/flash.py via pyOCD (Linux: PYTHON=python3)
+make GECKO_SDK=C:/Tools/gecko_sdk_4.4.6 variants # default + every bench variant in build/variants/ (CI builds only default and RADIO_TEST_CW)
 make BUILD=build/cw EXTRA_CFLAGS=-DRADIO_TEST_CW  # bench carrier test (never deploy)
 make BUILD=build/chamber EXTRA_CFLAGS=-DCHAMBER_SCAN  # bench GPIO/ADC chamber probe, results in g_scan (never deploy)
 ```
@@ -138,7 +140,7 @@ with the weak pull-up take 2.4-3.2 ms. Read with the ADC (no pull), `PF3` rises 
 after power-on and settles within ~10 ms at a steady 835 ± 3 mV at 3.0 V (no drift over 2 s). The
 output is **ratiometric**: 0.2783 x VDD at 3.0 V and 0.2791 x VDD at 3.2 V. That fits a ratiometric
 humidity sensor (HIH-style: 0.279 would be ~19 % RH) or an NTC divider; a breath or warm-air test
-is needed to tell which quantity it is and to calibrate it. The stock firmware's ~45 ms `PF3`
+is needed to tell which quantity it is and to calibrate it. The production build now reads it before every heartbeat (`src/cp92.c`): ~16 ms awake at ~5.6 mA, `g_cp92_code` = 1145 (0.2796 x VDD) on the bench at 3.0 V, EM2 floor unchanged at 1.8 µA (no probes); the value is not sent until the quantity is known. The stock firmware's ~45 ms `PF3`
 "pulse" is consistent with this power-on/settle/sample window.
 
 ### Low battery and watchdog

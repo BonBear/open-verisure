@@ -21,6 +21,6 @@ This is the persistent long-term memory of the agents and developers across sess
 | Camera image pipeline (`MD_CAM`) | [md_cam_image.md](memory/md_cam_image.md) | `OV7955`, PLL/PPI, AEC, JPEG, delta, IR flash |
 | Gateway (`868Receiver`) | [gateway.md](memory/gateway.md) | ESP32-S2 coexistence, FreeRTOS radio task, GuardedWebServer, OTA, MQTT/HA |
 | Siren (`SIREN`) | [siren.md](memory/siren.md) | MSP430F149, CC1101 26 MHz, `OKI L22901-707`, LPM3, `TH1`, BSL v1.10 |
-| Smoke Detector (`SMOKE_DETECTOR`) | [smoke.md](memory/smoke.md) | GW-SD3 EFR32FG14P231, SWD AAP, `W25Q16JL` pads, `IC81`/`IC301`/`CP92`, 868.950 MHz |
+| Smoke Detector (`SMOKE_DETECTOR`) | [smoke.md](memory/smoke.md) | GW-SD3 by section: pads & pins, debug/flashing, power (EM2, DC-DC, RESETn supervisor, watchdog), RF, stock/IC301/chamber/CP92, firmware & host tests |
 | Build, Toolchains & CI | [build_ci.md](memory/build_ci.md) | SDCC/PlatformIO/CI gotchas, scripts, repo |
 | Bench Tools | [bench_tools.md](memory/bench_tools.md) | Otii Arc, PSU, BSL/JTAG flashers, logic analysers |

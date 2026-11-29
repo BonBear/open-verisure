@@ -2,6 +2,7 @@
 #
 #   make GECKO_SDK=/path/to/gecko_sdk          # build build/smoke.{elf,hex,bin}
 #   make GECKO_SDK=... flash                   # flash with pyOCD (CMSIS-DAP probe)
+#   make GECKO_SDK=... variants                # build the default and every bench variant
 #
 # GECKO_SDK must point at SiliconLabs/gecko_sdk v4.4.6 with the device files, CMSIS, emlib,
 # rail_lib headers and librail_efr32xg14_gcc_release.a (see README.md).
@@ -23,7 +24,7 @@ RAILLIB := $(RAIL)/autogen/librail_release/librail_efr32xg14_gcc_release.a
 BUILD   := build
 TARGET  := $(BUILD)/smoke
 
-SRCS := src/main.c src/chamber_scan.c src/cp92_probe.c src/packet.c src/ctr_log.c src/radio.c src/battery.c src/power.c src/ic301.c src/button.c \
+SRCS := src/main.c src/chamber_scan.c src/cp92.c src/cp92_probe.c src/packet.c src/ctr_log.c src/radio.c src/battery.c src/power.c src/ic301.c src/button.c \
         src/autogen/rail_config.c \
         $(DEV_DIR)/Source/startup_efr32fg14p.c \
         $(DEV_DIR)/Source/system_efr32fg14p.c \
@@ -44,7 +45,11 @@ LDFLAGS  := $(CPUFLAGS) -T$(DEV_DIR)/Source/GCC/efr32fg14p.ld \
             --specs=nano.specs -nostartfiles \
             -Wl,--gc-sections -Wl,--no-warn-rwx-segments -Wl,-Map=$(TARGET).map -Wl,--print-memory-usage
 
-.PHONY: all clean flash
+# Bench variants (-D flags, see README.md); CI builds only the default and RADIO_TEST_CW, so run
+# `make variants` after changes to main.c, power.c or the probes.
+VARIANTS := PB11_TEST IC301_TEST CHAMBER_SCAN RADIO_TEST_CW BENCH_NO_EM2 BENCH_PIN_RESET_OFF CP92_PROBE
+
+.PHONY: all clean flash variants
 all: $(TARGET).hex $(TARGET).bin
 
 $(BUILD):
@@ -67,6 +72,10 @@ $(TARGET).bin: $(TARGET).elf
 
 flash: $(TARGET).hex
 	$(PYTHON) tools/flash.py $(TARGET).hex
+
+variants:
+	"$(MAKE)" BUILD=$(BUILD)/variants/default EXTRA_CFLAGS=
+	for v in $(VARIANTS); do "$(MAKE)" BUILD=$(BUILD)/variants/$$v EXTRA_CFLAGS=-D$$v || exit 1; done
 
 clean:
 	rm -rf $(BUILD)
