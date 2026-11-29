@@ -15,6 +15,9 @@
 /* Sleeps RAIL could not allow in EM2 (spent in EM1 instead); read over SWD. */
 volatile uint32_t g_sleep_refused;
 
+/* Set from an ISR (power_wake_request) to end the current sleep early. */
+static volatile bool s_wake_req;
+
 void RTCC_IRQHandler(void)
 {
   RTCC_IntClear(RTCC_IF_CC1);
@@ -54,32 +57,65 @@ bool power_init(void)
   return lfxo_ok;
 }
 
-void power_sleep_ms(uint32_t ms)
+void power_wake_request(void)
 {
-  const uint32_t ticks = (ms * RTCC_HZ) / 1000u;
+  s_wake_req = true;
+}
+
+uint32_t power_now_ticks(void)
+{
+  return RTCC_CounterGet();
+}
+
+bool power_sleep_until(uint32_t deadline, bool wakeable)
+{
   const uint32_t start = RTCC_CounterGet();
-  const uint32_t wake = start + ticks;
+  const uint32_t ticks = deadline - start;
   CORE_DECLARE_IRQ_STATE;
 
+  /* Deadline reached or already passed (wrap-safe: more than half the counter range ahead
+   * means it lies in the past). */
+  if (ticks == 0u || ticks > 0x80000000u) {
+    return false;
+  }
   RTCC_IntClear(RTCC_IF_CC1);
-  RTCC_ChannelCCVSet(WAKE_CH, wake);
+  RTCC_ChannelCCVSet(WAKE_CH, deadline);
 
-  /* PRIMASK critical section: the RTCC interrupt still ends WFI, its handler runs on exit. */
+  /* PRIMASK critical section: an interrupt still ends WFI, but its handler runs only when the
+   * section is briefly opened after each wake (the radio stays asleep meanwhile). */
   CORE_ENTER_CRITICAL();
   const radio_sleep_t rs = radio_sleep();
   if (rs != RADIO_SLEEP_DEEP) {
     g_sleep_refused++;
   }
-  while ((RTCC_CounterGet() - start) < ticks) {
+  bool woken = wakeable && s_wake_req;
+  while (!woken && (RTCC_CounterGet() - start) < ticks) {
     if (rs == RADIO_SLEEP_DEEP) {
       EMU_EnterEM2(true);                               /* restores HFXO as HFCLK on wake */
     } else {
       EMU_EnterEM1();                                   /* HF clocks keep running for RAIL */
     }
     RTCC_IntClear(RTCC_IF_CC1);
+    CORE_EXIT_CRITICAL();                               /* let pending GPIO/RTCC handlers run */
+    CORE_ENTER_CRITICAL();
+    woken = wakeable && s_wake_req;
+  }
+  if (wakeable) {
+    s_wake_req = false;          /* a non-wakeable sleep leaves the request for the caller's loop */
   }
   if (rs != RADIO_SLEEP_ERROR) {
     radio_wake((uint32_t)(((uint64_t)(RTCC_CounterGet() - start) * 1000000u) / RTCC_HZ));
   }
   CORE_EXIT_CRITICAL();
+  return woken;
+}
+
+bool power_sleep_ms(uint32_t ms, bool wakeable)
+{
+  return power_sleep_until(RTCC_CounterGet() + power_ms_to_ticks(ms), wakeable);
+}
+
+uint32_t power_ms_to_ticks(uint32_t ms)
+{
+  return (uint32_t)(((uint64_t)ms * RTCC_HZ) / 1000u);
 }

@@ -2,11 +2,12 @@
  * GW-SD3 OpenVerisure firmware (EFR32FG14P231F256GM48), first RF version.
  *
  * Sends an authenticated OpenVerisure uplink packet (door-sensor format: 8-byte ID +
- * AES-128-ECB block with the persistent 32-bit counter) on 868.950 MHz at boot and then every
- * SEND_PERIOD_MS, with the battery voltage (AVDD). The gateway (868Receiver) decrypts it with
- * the KDF device key and publishes it on MQTT. Between packets the MCU sleeps in EM2 (RTCC
- * wake); the first DEBUG_WINDOW_MS after reset stay in EM0 so SWD can still connect and flash.
- * Smoke chamber, test button and speaker follow.
+ * AES-128-ECB block with the persistent 32-bit counter) on 868.950 MHz: a heartbeat at boot and
+ * then every HEARTBEAT_PERIOD_S, and an event (EVENT_REPEATS packets) on every test-button
+ * press and release, all with the battery voltage (AVDD). The gateway (868Receiver) decrypts
+ * them with the KDF device key and publishes them on MQTT. Between packets the MCU sleeps in EM2
+ * (RTCC or button wake); the first DEBUG_WINDOW_MS after reset stay in EM0 so SWD can still
+ * connect and flash. Smoke chamber result, tamper and alarm sound follow.
  */
 #include <stdbool.h>
 #include <stdint.h>
@@ -21,6 +22,7 @@
 #include "em_rmu.h"
 
 #include "battery.h"
+#include "button.h"
 #include "chamber_scan.h"
 #include "ctr_log.h"
 #include "ic301.h"
@@ -35,8 +37,25 @@
 
 _Static_assert(sizeof(DEVICE_ID) == 9u, "DEVICE_ID must be exactly 8 characters");
 
-#define SEND_PERIOD_MS   10000u
 #define DEBUG_WINDOW_MS  5000u    /* EM0 after reset: reliable SWD window */
+
+/* Heartbeat period. Production: 1 h like the door sensor (the gateway's HA expiry of 2.5 h
+ * tolerates one missed heartbeat). Bench probes default to 10 s; any build can override it with
+ * EXTRA_CFLAGS=-DHEARTBEAT_PERIOD_S=10. */
+#ifndef HEARTBEAT_PERIOD_S
+#if defined(PB11_TEST) || defined(IC301_TEST)
+#define HEARTBEAT_PERIOD_S  10u
+#else
+#define HEARTBEAT_PERIOD_S  3600u
+#endif
+#endif
+_Static_assert(HEARTBEAT_PERIOD_S >= 5u && HEARTBEAT_PERIOD_S <= 86400u, "heartbeat 5 s .. 24 h");
+
+/* Event packets (test button) are sent EVENT_REPEATS times, each with a new counter value (the
+ * gateway's replay filter drops a repeated counter), EVENT_GAP_MS plus 0-63 ms jitter apart. */
+#define EVENT_REPEATS    3u
+#define EVENT_GAP_MS     200u
+#define DEBOUNCE_MS      30u
 
 /* HFXO steady-state load capacitance (CMU_HFXOSTEADYSTATECTRL.CTUNE, 0-511). Bench trim on
  * Unit 1 (2026-11-27, gateway FREQEST): reset default 0x168 = -28.6 kHz, 0x0F0 = +4.8 kHz,
@@ -58,6 +77,9 @@ volatile uint32_t g_hf_clock;    /* SystemCoreClock after the switch to HFXO */
 volatile uint32_t g_lfxo_ok;     /* 1 = RTCC on the LFXO crystal, 0 = LFRCO fallback */
 volatile uint32_t g_batt_mv;
 volatile uint32_t g_dcdc_ok;     /* 1 = EMU_DCDCInit() accepted the DC-DC configuration */
+volatile uint32_t g_rst_raw;     /* RMU_RSTCAUSE at boot, before it is cleared */
+volatile uint32_t g_events;      /* event bursts sent (button press/release) */
+volatile uint32_t g_btn_presses; /* debounced test-button presses */
 #ifdef IC301_TEST
 volatile uint32_t g_ic301_tx_ok;      /* IC301_TEST: ic301_play frames sent / failed */
 volatile uint32_t g_ic301_tx_fail;
@@ -71,6 +93,12 @@ volatile uint32_t g_ic301_busy_ms;    /* ms PA4 was low after the last command *
                                    * (stock firmware: ~10.6 us), both trigger IC301 */
 #define PB11_PERIOD_MS  4000u     /* stock firmware: one pulse every 4.000 s (the packet adds ~10 ms) */
 volatile uint32_t g_pb11_pulses;  /* PB11_TEST: trigger pulses sent */
+/* PB11_TEST: rising edges on PB11 that our own pulses did not cause (IC301 driving pin 21 is
+ * suspected to carry the chamber result). Times are RTCC ticks (1024 Hz); the log is a ring
+ * indexed by edge number % 8. Read over SWD. */
+volatile uint32_t g_pb11_ext_edges;
+volatile uint32_t g_pb11_ext_log[8];
+volatile uint32_t g_pb11_last_pulse_tick;
 #endif
 
 /* Busy wait on the RAIL microsecond timer. The DWT cycle counter is not used: a debugger
@@ -91,19 +119,42 @@ static void pb11_pulse(void)
 {
   CORE_DECLARE_IRQ_STATE;
   CORE_ENTER_CRITICAL();
+  GPIO_IntDisable(1u << PB11_PIN);                              /* do not count our own edge */
   GPIO_PinModeSet(PB11_PORT, PB11_PIN, gpioModePushPull, 1);
   const uint32_t start = radio_time_us();
   while ((radio_time_us() - start) < PB11_PULSE_US) {
   }
   GPIO_PinModeSet(PB11_PORT, PB11_PIN, gpioModeInputPull, 0);   /* back to weak pull-down */
+  GPIO_IntClear(1u << PB11_PIN);
+  GPIO_IntEnable(1u << PB11_PIN);
   CORE_EXIT_CRITICAL();
+  g_pb11_last_pulse_tick = power_now_ticks();
   g_pb11_pulses++;
+}
+
+/* PB11_TEST: counts rising edges on PB11 outside our own pulses (async edge, works in EM2). */
+void GPIO_ODD_IRQHandler(void)
+{
+  const uint32_t flags = GPIO_IntGetEnabled() & 0xAAAAu;      /* odd interrupt lines */
+  GPIO_IntClear(flags);
+  if (flags & (1u << PB11_PIN)) {
+    g_pb11_ext_log[g_pb11_ext_edges % 8u] = power_now_ticks();
+    g_pb11_ext_edges++;
+  }
+}
+
+static void pb11_counter_init(void)
+{
+  GPIO_ExtIntConfig(PB11_PORT, PB11_PIN, PB11_PIN, true, false, true);
+  NVIC_ClearPendingIRQ(GPIO_ODD_IRQn);
+  NVIC_EnableIRQ(GPIO_ODD_IRQn);
 }
 #endif
 
 static uint8_t reset_cause(void)
 {
   const uint32_t cause = RMU_ResetCauseGet();
+  g_rst_raw = cause;
   RMU_ResetCauseClear();
 
   if (cause & (RMU_RSTCAUSE_PORST | RMU_RSTCAUSE_AVDDBOD | RMU_RSTCAUSE_DVDDBOD |
@@ -172,7 +223,49 @@ static void boot_blink(void)
  * 3009 mV re-read 5 ms after TX), while TX gives the supply that time without extra awake time. */
 static uint16_t s_batt_mv;
 
-static bool send_packet(uint32_t counter, uint8_t flags, uint8_t rst_cause)
+/* DC-DC bypass near the end of battery life. Series 1 has no automatic bypass: below ~2.4 V
+ * input (LN <= 100 mA, LP <= 10 mA) the buck drops out of regulation, so firmware switches
+ * DVDD/RFVDD straight to the battery. One post-TX reading below DCDC_BYPASS_MV enters bypass
+ * (the safe direction); DCDC_RETURN_READS readings in a row at or above DCDC_RETURN_MV return to
+ * regulation (Li-MnO2 recovers at rest and with temperature). Called only in EM0 with the radio
+ * idle. EM2 must follow the mode too: DCDCMODEEM23 resets to "low power in EM2/3". In bypass the
+ * PA supply is the battery instead of 1.8 V, so TX power and current rise somewhat. */
+#define DCDC_BYPASS_MV     2500u
+#define DCDC_RETURN_MV     2650u
+#ifndef DCDC_RETURN_READS
+#define DCDC_RETURN_READS  6u
+#endif
+volatile uint32_t g_dcdc_bypass;       /* 1 = DC-DC in bypass (read over SWD) */
+volatile uint32_t g_dcdc_switches;     /* mode changes since boot */
+
+static void dcdc_policy(uint16_t mv)
+{
+  static uint32_t s_good_reads;
+
+  if (!g_dcdc_ok || mv == 0u) {        /* init refused: already in bypass for good */
+    return;
+  }
+  if (!g_dcdc_bypass) {
+    if (mv < DCDC_BYPASS_MV) {
+      EMU_DCDCModeEM23Set(emuDcdcModeEM23_Sw);
+      EMU_DCDCModeSet(emuDcdcMode_Bypass);
+      g_dcdc_bypass = 1u;
+      g_dcdc_switches++;
+      s_good_reads = 0u;
+    }
+    return;
+  }
+  s_good_reads = (mv >= DCDC_RETURN_MV) ? s_good_reads + 1u : 0u;
+  if (s_good_reads >= DCDC_RETURN_READS) {
+    EMU_DCDCModeEM23Set(emuDcdcModeEM23_LowPower);
+    EMU_DCDCModeSet(emuDcdcMode_LowNoise);
+    g_dcdc_bypass = 0u;
+    g_dcdc_switches++;
+    s_good_reads = 0u;
+  }
+}
+
+static bool send_packet(uint32_t counter, uint8_t flags, uint8_t rst_cause, uint8_t status)
 {
   const uint16_t mv = s_batt_mv;
   g_batt_mv = mv;
@@ -186,7 +279,7 @@ static bool send_packet(uint32_t counter, uint8_t flags, uint8_t rst_cause)
     .batt_pct = battery_pct(mv),
     .batt_mv = mv,
     .diag0 = PKT_TYPE_SMOKE_STATUS,
-    .diag1 = PKT_SMOKE_HEARTBEAT,    /* all packets are periodic for now */
+    .diag1 = status,                 /* PKT_SMOKE_* bits */
   };
   uint8_t plain[16];
   uint8_t cipher[16];
@@ -200,28 +293,91 @@ static bool send_packet(uint32_t counter, uint8_t flags, uint8_t rst_cause)
   if (now != 0u) {
     s_batt_mv = now;
   }
+  dcdc_policy(now);                                /* radio idle, EM0 */
   return ok;
+}
+
+static uint32_t s_ctr;
+static uint8_t s_rst;
+static bool s_first = true;
+static bool s_btn_reported;      /* button state last sent (true = held) */
+
+/* One status packet with the next counter value; the first one after power-on has the boot flag. */
+static void send_status(uint8_t status)
+{
+  const uint8_t flags = (s_first && s_rst == PKT_RST_POWER_ON) ? PKT_FLAG_BOOT : 0u;
+
+  if (ctr_log_reserve(s_ctr) && send_packet(s_ctr, flags, s_rst, status)) {
+    g_tx_ok++;
+  } else {
+    g_tx_fail++;
+  }
+  g_last_ctr = s_ctr;
+  s_ctr++;                       /* a failed send also uses up its counter value */
+  s_first = false;
+}
+
+/* Event: EVENT_REPEATS packets with the same status (no heartbeat bit), jittered gaps. */
+static void send_event(uint8_t status)
+{
+  for (uint32_t i = 0; i < EVENT_REPEATS; i++) {
+    if (i != 0u) {
+      (void)power_sleep_ms(EVENT_GAP_MS + (radio_time_us() & 0x3Fu), false);   /* fixed pause */
+    }
+    send_status(status);
+  }
+  g_events++;
+}
+
+/* Debounced test-button handling: a press chirps and sends a TEST event, a release sends an
+ * event with the bit cleared. The level is read after the debounce delay, so bounces only cost
+ * a re-check. */
+static void handle_button(void)
+{
+  if (!button_edge_pending()) {
+    return;
+  }
+  delay_ms(DEBOUNCE_MS);
+  (void)button_edge_pending();   /* bounces during the debounce delay */
+  const bool pressed = button_pressed();
+  if (pressed == s_btn_reported) {
+    return;
+  }
+  s_btn_reported = pressed;
+  if (pressed) {
+    g_btn_presses++;
+  }
+  send_event(pressed ? PKT_SMOKE_TEST : 0u);
+  if (pressed) {
+    /* Chirp as feedback (bench-confirmed) after the event: during the ~100 ms sound the post-TX
+     * battery reading would sag and could trigger the low-battery flag or the DC-DC bypass. */
+    (void)ic301_play(0x0Bu, 0x0Cu);
+  }
 }
 
 int main(void)
 {
   CHIP_Init();
   pins_init();
-  const uint8_t rst = reset_cause();
+  s_rst = reset_cause();
   /* DVDD, RFVDD and the PA feed sit on the DC-DC output (4.7 uH inductor VREGSW -> DVDD), so the
    * HFXO only gets a supply once this rail is up. The DC-DC resets to OFF, so start it before the
    * HFXO (bench 2026-11-29: EM2 ~2 uA, EM0 ~4.8 mA at 3.0 V). If the init is refused, close the
    * bypass switch instead: DVDD has no other source on this board, and clocks_init() would hang. */
   EMU_DCDCInit_TypeDef dcdc = EMU_DCDCINIT_DEFAULT;
   g_dcdc_ok = EMU_DCDCInit(&dcdc) ? 1u : 0u;
-  if (!g_dcdc_ok) {
+  if (g_dcdc_ok) {
+    /* EMU_DCDCInit does not touch DCDCMODEEM23; a warm reset taken in bypass could leave it on
+     * "follow software" and keep low-noise mode running in EM2. */
+    EMU_DCDCModeEM23Set(emuDcdcModeEM23_LowPower);
+  } else {
+    EMU_DCDCModeEM23Set(emuDcdcModeEM23_Sw);
     EMU_DCDCModeSet(emuDcdcMode_Bypass);
   }
   clocks_init();
   ic301_init();                    /* PB12 idles high, PA4 input */
 
-  uint32_t ctr;
-  if (!ctr_log_init(&ctr)) {
+  if (!ctr_log_init(&s_ctr)) {
     g_status = 0xE2u;
     for (;;) {
     }
@@ -232,6 +388,9 @@ int main(void)
     }
   }
   g_lfxo_ok = power_init() ? 1u : 0u;
+#ifdef BENCH_NO_EM2
+  EMU_EM2Block();                  /* bench: EM1 instead of EM2, so SWD can reach GPIO registers */
+#endif
   g_status = 1u;
 #ifdef CHAMBER_SCAN
   chamber_scan_run();              /* bench probe: never returns */
@@ -270,43 +429,53 @@ int main(void)
 #endif
 
   s_batt_mv = battery_read_mv();                   /* boot: radio idle since reset */
+  dcdc_policy(s_batt_mv);                          /* a weak battery boots straight to bypass */
   boot_blink();                                    /* after the read: LEDs load the battery */
-  bool first = true;
+  button_init();
+  s_btn_reported = button_pressed();               /* held at boot: heartbeats carry TEST */
+#ifdef PB11_TEST
+  pb11_counter_init();
+  uint32_t next_pb11 = power_now_ticks();
+#endif
+  const uint32_t hb_ticks = power_ms_to_ticks(HEARTBEAT_PERIOD_S * 1000u);
+  uint32_t next_hb = power_now_ticks();            /* first heartbeat right away (boot flag) */
   bool first_sleep = true;
   for (;;) {
-    const uint8_t flags = (first && rst == PKT_RST_POWER_ON) ? PKT_FLAG_BOOT : 0u;
+    handle_button();
 
-    if (ctr_log_reserve(ctr) && send_packet(ctr, flags, rst)) {
-      g_tx_ok++;
-    } else {
-      g_tx_fail++;
-    }
-    g_last_ctr = ctr;
-    ctr++;                       /* a failed send also uses up its counter value */
-    first = false;
+    if ((int32_t)(power_now_ticks() - next_hb) >= 0) {
+      send_status(PKT_SMOKE_HEARTBEAT | (s_btn_reported ? PKT_SMOKE_TEST : 0u));
+      next_hb += hb_ticks;
+      if ((int32_t)(power_now_ticks() - next_hb) >= 0) {
+        next_hb = power_now_ticks() + hb_ticks;    /* fell behind: no catch-up burst */
+      }
 #ifdef IC301_TEST
-    /* Bench probe: short chirp after every packet, then time how long PA4 stays low. */
-    if (ic301_play(0x0Bu, 0x0Cu)) {
-      g_ic301_tx_ok++;
-    } else {
-      g_ic301_tx_fail++;
-    }
-    g_ic301_busy_ms = ic301_wait_idle_ms(1000u);
+      /* Bench probe: short chirp after every heartbeat, then time how long PA4 stays low. */
+      if (ic301_play(0x0Bu, 0x0Cu)) {
+        g_ic301_tx_ok++;
+      } else {
+        g_ic301_tx_fail++;
+      }
+      g_ic301_busy_ms = ic301_wait_idle_ms(1000u);
 #endif
+      g_heartbeat++;
+      if (first_sleep) {
+        delay_ms(DEBUG_WINDOW_MS);
+        first_sleep = false;
+      }
+    }
 
-    g_heartbeat++;
-    if (first_sleep) {
-      delay_ms(DEBUG_WINDOW_MS);
-      first_sleep = false;
-    }
+    uint32_t deadline = next_hb;
 #ifdef PB11_TEST
-    /* Bench probe: three 4 s trigger periods per packet (packet period ~12 s in this build). */
-    for (uint32_t k = 0; k < 3u; k++) {
+    /* Bench probe: one trigger pulse every 4 s, independent of the heartbeat. */
+    if ((int32_t)(power_now_ticks() - next_pb11) >= 0) {
       pb11_pulse();
-      power_sleep_ms(PB11_PERIOD_MS);
+      next_pb11 = power_now_ticks() + power_ms_to_ticks(PB11_PERIOD_MS);
     }
-#else
-    power_sleep_ms(SEND_PERIOD_MS);
+    if ((int32_t)(next_pb11 - deadline) < 0) {
+      deadline = next_pb11;
+    }
 #endif
+    (void)power_sleep_until(deadline, true);       /* early return: button edge */
   }
 }

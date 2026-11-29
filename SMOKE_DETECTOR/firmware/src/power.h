@@ -13,8 +13,22 @@
  * base). Returns true when the LFXO runs, false on LFRCO. */
 bool power_init(void);
 
-/* Sleeps for about ms milliseconds: EM2, or EM1 when RAIL does not allow EM2 (counted in
- * g_sleep_refused). The radio must be idle. */
-void power_sleep_ms(uint32_t ms);
+/* RTCC tick counter (1024 Hz, wraps after ~48 days; compare with unsigned differences). */
+uint32_t power_now_ticks(void);
+uint32_t power_ms_to_ticks(uint32_t ms);
+
+/* Sleeps until the RTCC reaches deadline (ticks): EM2, or EM1 when RAIL does not allow EM2
+ * (counted in g_sleep_refused). The radio must be idle. With wakeable, returns true when
+ * power_wake_request() ended the sleep early (also when it was requested before the call) and
+ * consumes the request; false at the deadline or when the deadline already passed. Without
+ * wakeable (fixed pauses, e.g. between event repeats) the sleep always runs to the deadline and
+ * leaves a pending request for the next wakeable sleep. */
+bool power_sleep_until(uint32_t deadline, bool wakeable);
+
+/* power_sleep_until(now + ms, wakeable). */
+bool power_sleep_ms(uint32_t ms, bool wakeable);
+
+/* ISR-safe: ends the current (or next) wakeable power_sleep_until() early. */
+void power_wake_request(void);
 
 #endif /* POWER_H */

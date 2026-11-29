@@ -4,13 +4,15 @@ Bare-metal OpenVerisure firmware for the Verisure GW-SD3 smoke detector, built w
 `arm-none-eabi-gcc` + GNU make against the Silicon Labs Gecko SDK (device files, emlib and the
 precompiled RAIL radio library; no Simplicity Studio).
 
-**Current state: first RF version.** At boot and then every 10 s the detector sends an
-authenticated OpenVerisure uplink packet on 868.950 MHz in the door-sensor format (8-byte
+**Current state: heartbeat and test-button events.** At boot and then every `HEARTBEAT_PERIOD_S`
+(production 3600 s, bench probes 10 s) the detector sends a heartbeat, and every test-button press
+and release sends an event (three packets); each is an authenticated OpenVerisure uplink packet on 868.950 MHz in the door-sensor format (8-byte
 plaintext ID + one AES-128-ECB block with the persistent 32-bit counter, magic `VS` and ID echo;
 see [documentation/cryptography_and_protocol.md](../../documentation/cryptography_and_protocol.md)).
 The gateway decrypts it with the KDF device key and publishes it on MQTT
 (`verisure/<ID>/state`) with Home Assistant discovery. Every packet has packet type `0x5D`
-(smoke status, `plain[12]`) and the heartbeat bit in `plain[13]`; a gateway with smoke support
+(smoke status, `plain[12]`) and the status bits in `plain[13]` (heartbeat `0x08` on periodic packets,
+test `0x04` while the button is held); a gateway with smoke support
 (`868Receiver/src/smoke_packet.h`) publishes it as a smoke detector, an older gateway shows it as a
 door sensor (alarm = contact OPEN). Types `0x5E`/`0x5F` (temperature, humidity) are reserved and
 not sent yet.
@@ -19,7 +21,7 @@ for the next packet, since a read right after EM2 wake is up to ~120 mV low;
 low-battery flag below 2400 mV). Between packets the MCU sleeps in EM2: the RTCC on the
 32.768 kHz LFXO (LFRCO fallback) wakes it and RAIL is put to sleep around it. The first 5 s after
 reset stay in EM0 so SWD can attach (flashing also worked while asleep on the bench).
-Not done yet: smoke chamber, test button, speaker, watchdog, event-driven packets, DC-DC bypass near the end of battery life (Series 1 has no automatic bypass). The firmware starts the DC-DC (`EMU_DCDCInit`, 1.8 V) before the HFXO: DVDD, RFVDD and the TX balun feed sit on the DC-DC output (4.7 µH inductor `4R7` between VREGSW pin 38 and DVDD pin 40), and the HFXO never became ready on a board where the reset-default path left that rail at 0 V. Measured on the bench board at 3.0 V (2026-11-29): EM0 debug window ~4.8 mA, EM2 between packets ~2.0–2.4 µA, TX peaks ~25–36 mA (stock firmware: ~2–3 µA floor, 5–16 µA average). A sticky high-current state (EM0 ~23 mA, DECOUPLE at 2.67 V) was seen once; it persisted across short Otii power cycles and cleared after the board was left unpowered (cause not proven, latch-up suspected).
+Not done yet: smoke chamber result (production `PB11` trigger), tamper (the `TPR` pad is not traced), alarm sound, watchdog. The firmware starts the DC-DC (`EMU_DCDCInit`, 1.8 V) before the HFXO: DVDD, RFVDD and the TX balun feed sit on the DC-DC output (4.7 µH inductor `4R7` between VREGSW pin 38 and DVDD pin 40), and the HFXO never became ready on a board where the reset-default path left that rail at 0 V. Measured on the bench board at 3.0 V (2026-11-29): EM0 debug window ~4.8 mA, EM2 between packets ~2.0–2.4 µA, TX peaks ~25–36 mA (stock firmware: ~2–3 µA floor, 5–16 µA average). With the Saleae Logic 4 clipped on (2026-11-29, `3EA8W6D6`) the EM2 floor reads ~7.5–7.9 µA; the ~1 MΩ inputs on the high `PB12` and `PA4` lines are expected to add ~6 µA (not yet confirmed with the clips removed). Short ~0.27 mA, ~3.5 ms pulses every ~375 ms also show up in EM2 (source not identified). A sticky high-current state (EM0 ~23 mA, DECOUPLE at 2.67 V) was seen once; it persisted across short Otii power cycles and cleared after the board was left unpowered (cause not proven, latch-up suspected).
 At every boot, after the battery read, the green (`PD13`) and red (`PD15`) LEDs blink together twice (150 ms on / 150 ms off) as a battery and boot check; `PF2` is held low only during the blink because the LEDs sit on its switched rail.
 `pins_init()` holds PC6 low: PC6 high switches the battery load-test MOSFET on (~220 mA through R1/R56). It also holds `PB11` (IC301 pin 21) as an input with a weak pull-down, so a floating line does not start chamber cycles (all builds except `CHAMBER_SCAN`, which samples it as a plain input). `IC301`/`IC81` sequence the chamber measurement, but the EFR32 sets the cadence with a `PB11` pulse (see "PB11 chamber trigger" below): without it the chamber is never measured, so the default build does not measure smoke yet.
 
@@ -31,7 +33,8 @@ At every boot, after the battery read, the green (`PD13`) and red (`PD15`) LEDs 
 | `src/radio.c` | RAIL init, fixed-length TX, RAIL sleep/wake (`RADIO_TEST_CW` adds a carrier test) |
 | `src/chamber_scan.c` | Bench probe (`-DCHAMBER_SCAN` only): pulses PC6 and samples 24 GPIOs with the ADC, results in `g_scan` over SWD |
 | `src/battery.c` | AVDD measurement and battery percentage |
-| `src/power.c` | LFXO/RTCC setup and EM2 sleep |
+| `src/power.c` | LFXO/RTCC setup, EM2 sleep until an RTCC deadline, early wake on request (button) |
+| `src/button.c` | Test button on `PA0` (active low): both-edge GPIO interrupt that wakes the sleep |
 | `radio/openverisure_868.radioconf` | PHY input for the Silicon Labs radio configurator |
 | `src/autogen/rail_config.{c,h}` | Generated PHY (committed, so builds need no configurator) |
 | `src/config.h` | Device ID + key from `derive_key.py` (**git-ignored**) |
@@ -96,7 +99,48 @@ make BUILD=build/chamber EXTRA_CFLAGS=-DCHAMBER_SCAN  # bench GPIO/ADC chamber p
 ```bash
 make BUILD=build/ic301 EXTRA_CFLAGS=-DIC301_TEST  # bench: chirp after every packet (never deploy)
 make BUILD=build/pb11 EXTRA_CFLAGS=-DPB11_TEST    # bench: PB11 chamber trigger every 4 s (never deploy)
+make BUILD=build/bench EXTRA_CFLAGS=-DHEARTBEAT_PERIOD_S=10   # production code with a 10 s heartbeat
+make BUILD=build/noem2 EXTRA_CFLAGS="-DHEARTBEAT_PERIOD_S=10 -DBENCH_NO_EM2"  # EM1 instead of EM2 (never deploy)
 ```
+
+`-DBENCH_NO_EM2` blocks EM2 (`EMU_EM2Block`), so the MCU sleeps in EM1 with the HF bus clock on.
+In EM2 SWD can read RAM but GPIO register reads return 0 and writes are dropped, so only this build
+lets a bench script drive `PA0` or `PB11` over SWD (used to emulate the button and an external edge).
+
+### Test button and event packets (`src/button.c`)
+
+`PA0` (button to GND through 22 Ω, board pull-up) is a filtered input with a GPIO interrupt on both
+edges that ends the EM2 sleep. After a 30 ms debounce the main loop reads the level; on a change
+it sends an event: `EVENT_REPEATS` (3) packets, each with a new counter value (the gateway's replay
+filter drops a repeated counter), 200 ms + 0-63 ms jitter apart, with `0x04` (test) set on a press
+and cleared on a release. A press then plays the short IC301 chirp (after the packets, so the
+post-TX battery reading is not taken during the sound). The pauses between repeats are not woken
+by the button, so an edge during an event is handled right after it. Heartbeats carry the test bit
+while the button is held, also when it was held at boot. SWD: `g_events`, `g_btn_presses`.
+
+Bench result (2026-11-29, `3EA8W6D6`, 3.0 V, `-DBENCH_NO_EM2`, button emulated by driving `PA0`
+low over SWD): a 1.5 s hold gave three `"test":"ON"` packets ~200-250 ms apart, then three
+`"test":"OFF"` packets on release; a 0.1 s tap gave the release burst right after the press burst
+(not at the next heartbeat). Heartbeats kept their 10.0 s spacing.
+
+### DC-DC bypass and the low-voltage reset
+
+Series 1 has no automatic DC-DC bypass: below ~2.4 V input (LN up to 100 mA, LP up to 10 mA) the
+buck drops out. `dcdc_policy()` switches to bypass (also for EM2, `DCDCMODEEM23`) when a post-TX
+battery reading is below 2500 mV, and back to low-noise after `DCDC_RETURN_READS` (6) readings at or
+above 2650 mV. It runs only in EM0 with the radio idle (after TX and once at boot). `EMU_DCDCInit`
+keeps `emuDcdcLnCompCtrl_4u7F`: the xG14 reference design and SDK default use 4.7 µH / 4.7 µF,
+and the board's 4.7 µH inductor matches. The DVDD capacitor itself is unmarked and unmeasured.
+
+Bench result (2026-11-29, `3EA8W6D6`, Otii voltage steps, 10 s heartbeat): at 2.70 V the board runs
+normally. From 2.65 V down to 2.55 V each packet is followed by a reset, and at 2.50 V and below no
+packet goes out. `g_rst_raw` (raw `RMU_RSTCAUSE` at boot) reads `0x100` = **EXTRST**: something on
+the board pulls `RESETn` low below ~2.65-2.70 V (suspected `IC301` supervisor, not proven). The
+bypass switch itself worked (`EMU_DCDCCTRL` = `0x20` after a boot at 2.45 V), but the board resets
+before 2500 mV is reached, so on this hardware bypass does not extend battery life until the reset
+source is understood. A 1 h soak at 3.0 V (pre-event firmware, 10 s packets) ran without a reset:
+367 packets at 10.0 s, EM2 floor steady.
+
 
 ### IC301 sound chip UART (`src/ic301.c`)
 
@@ -123,8 +167,12 @@ firmware), and EM2 with `PB12` high stays at ~1.5–2 µA.
 ### PB11 chamber trigger (`-DPB11_TEST`)
 
 With `-DPB11_TEST` the main loop sends a short high pulse (10 µs busy wait, 14–17 µs measured) on `PB11` (pin 31 → IC301 pin 21)
-every 4 s, three per packet (packet period ~12 s in this build), and counts them in
-`g_pb11_pulses`. `PB11` idles as an input with a weak pull-down and is driven only during the
+every 4 s, independent of the heartbeat (10 s in this build), and counts them in
+`g_pb11_pulses`. Rising edges on `PB11` that our own pulse did not cause (the suspected `IC301`
+result path) are counted in `g_pb11_ext_edges`, with RTCC timestamps (1024 Hz) in the ring
+`g_pb11_ext_log[8]` and our last pulse in `g_pb11_last_pulse_tick`. Bench check (2026-11-29): an
+external edge emulated over SWD (`-DBENCH_NO_EM2`) counts once while our own pulses do not; idle
+in EM2 for 60 s gave 14 pulses and 0 external edges. `PB11` idles as an input with a weak pull-down and is driven only during the
 pulse, because IC301 pin 21 may also drive the line.
 
 Bench result (2026-11-29, `3EA8W6D6`, 3.0 V, Saleae): the pulses measure 14–17 µs every ~4 s (4.000 s, plus the packet time once per loop),
@@ -160,7 +208,7 @@ run `replay reset <ID>` on the gateway, then power-cycle the detector.
 
 ## Verify
 
-Watch the gateway serial log: every 10 s `[AUTHENTICATED] Device: "<ID>"` with an increasing
+Watch the gateway serial log: every heartbeat (10 s in bench builds) `[AUTHENTICATED] Device: "<ID>"` with an increasing
 `Seq` and `[MQTT] >> Published to verisure/<ID>/state`. Over SWD, `g_status` = 1,
 `g_tx_ok` counts sent packets and `g_tx_fail` failures (attach with pyOCD
 `connect_mode=attach`; the default connect resets the target).
