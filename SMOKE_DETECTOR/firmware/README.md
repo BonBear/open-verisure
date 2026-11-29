@@ -107,12 +107,16 @@ Frame (stock firmware capture 2026-11-28): 115200 baud, 8 data bits, odd parity,
 idle high: `0xFF` wake byte, ~6 ms gap, `0xFE` sync byte, ~0.8 ms gap, then the command bytes
 back to back. `ic301_send()` blocks about 7 ms: call it from the main loop only.
 `ic301_play(a, b)` sends `0x81 a b`; `0x81 0x0B 0x0C` is a short chirp, `0x81 0x0C 0x0C` a
-longer tone. That `0x81` means "play sound" and that `PA4` low means "busy" are hypotheses
-(see `../docs/re_worksheet.md` section 7b).
+longer tone. `0x81` = play sound and `PA4` low = busy are confirmed on the bench (below); the
+meaning of the arguments is still partly a hypothesis (see `../docs/re_worksheet.md` section 7b).
 
 With `-DIC301_TEST` the main loop plays `0x81 0x0B 0x0C` after every packet and publishes
 `g_ic301_tx_ok`, `g_ic301_tx_fail` and `g_ic301_busy_ms` (ms `PA4` stayed low) for SWD. Without
 it the only change is the `PB12`/`PA4` pin setup.
+
+Bench result (2026-11-29, `3EA8W6D6`, speaker fitted, 3.0 V): the chirp is audible after every
+packet, `g_ic301_tx_ok` counts with no failures, `g_ic301_busy_ms` reads 100 ms (as with the stock
+firmware), and EM2 with `PB12` high stays at ~1.5–2 µA.
 
 CI (job "Smoke detector" in `.github/workflows/build.yml`) runs the default and `RADIO_TEST_CW` builds on Ubuntu (the `CHAMBER_SCAN` probe is not built or analysed in CI) with the
 packaged `gcc-arm-none-eabi` and `src/config.h.example`; it takes the RAIL library out of
