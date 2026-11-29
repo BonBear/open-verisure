@@ -146,7 +146,13 @@ it (`IC301` or a separate supervisor) is not known yet.
 rmuResetModeDisabled)`). With it the board ran without a reset from 3.0 V down to 2.2 V (every 10 s
 heartbeat arrived, battery 3006 -> 2194 mV), the DC-DC switched to bypass at the 2400 mV reading,
 and EM2 in bypass stayed at ~8 µA (Saleae on `RES`/`VCC`) at 2.35 V. Below ~2.3 V the held reset
-line costs 0.44 mA. Whether production firmware should ignore the board's reset line is open. A 1 h soak at 3.0 V (pre-event firmware, 10 s packets) ran without a reset:
+line costs 0.44 mA.
+
+> **Note (decision 2026-11-29):** production firmware keeps the pin reset enabled and follows the
+> board's supervisor, so the detector stops below ~2.65 V like the original design intends.
+> `-DBENCH_PIN_RESET_OFF` stays a bench flag. Revisit once the part that drives `RESETn` is known:
+> ignoring it would gain ~0.4 V of battery range (and make the DC-DC bypass useful), but costs
+> 0.44 mA once the line is held low below ~2.3 V and bypasses a protection the design has on purpose. A 1 h soak at 3.0 V (pre-event firmware, 10 s packets) ran without a reset:
 367 packets at 10.0 s, EM2 floor steady.
 
 
