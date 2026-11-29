@@ -111,7 +111,7 @@ supply:
    (smoke, chamber fault/dirty, test, tamper, battery, signal, temperature and humidity entities;
    an older gateway shows the detector as a door sensor). The firmware now sends a heartbeat
    (1 h in production) and test-button events (press/release, three repeats each), bench-verified
-   2026-11-29. The board resets itself (external `RESETn`) below ~2.65-2.70 V. Next: complete the
+   2026-11-29. A board-side supervisor pulls `RESETn` low below ~2.65 V (1 ms pulses) and holds it low below ~2.3 V. Next: complete the
    EFR32FG14 firmware (smoke chamber result, temp/humidity, tamper, speaker alarm).
 
 ## Photos

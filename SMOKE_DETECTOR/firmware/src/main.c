@@ -358,6 +358,9 @@ static void handle_button(void)
 int main(void)
 {
   CHIP_Init();
+#ifdef BENCH_PIN_RESET_OFF
+  RMU_ResetControl(rmuResetPin, rmuResetModeDisabled);   /* bench: ignore RESETn glitches */
+#endif
   pins_init();
   s_rst = reset_cause();
   /* DVDD, RFVDD and the PA feed sit on the DC-DC output (4.7 uH inductor VREGSW -> DVDD), so the

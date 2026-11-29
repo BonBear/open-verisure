@@ -101,6 +101,7 @@ make BUILD=build/ic301 EXTRA_CFLAGS=-DIC301_TEST  # bench: chirp after every pac
 make BUILD=build/pb11 EXTRA_CFLAGS=-DPB11_TEST    # bench: PB11 chamber trigger every 4 s (never deploy)
 make BUILD=build/bench EXTRA_CFLAGS=-DHEARTBEAT_PERIOD_S=10   # production code with a 10 s heartbeat
 make BUILD=build/noem2 EXTRA_CFLAGS="-DHEARTBEAT_PERIOD_S=10 -DBENCH_NO_EM2"  # EM1 instead of EM2 (never deploy)
+make BUILD=build/pinoff EXTRA_CFLAGS="-DHEARTBEAT_PERIOD_S=10 -DBENCH_PIN_RESET_OFF"  # ignore RESETn (never deploy)
 ```
 
 `-DBENCH_NO_EM2` blocks EM2 (`EMU_EM2Block`), so the MCU sleeps in EM1 with the HF bus clock on.
@@ -134,11 +135,18 @@ and the board's 4.7 µH inductor matches. The DVDD capacitor itself is unmarked 
 
 Bench result (2026-11-29, `3EA8W6D6`, Otii voltage steps, 10 s heartbeat): at 2.70 V the board runs
 normally. From 2.65 V down to 2.55 V each packet is followed by a reset, and at 2.50 V and below no
-packet goes out. `g_rst_raw` (raw `RMU_RSTCAUSE` at boot) reads `0x100` = **EXTRST**: something on
-the board pulls `RESETn` low below ~2.65-2.70 V (suspected `IC301` supervisor, not proven). The
-bypass switch itself worked (`EMU_DCDCCTRL` = `0x20` after a boot at 2.45 V), but the board resets
-before 2500 mV is reached, so on this hardware bypass does not extend battery life until the reset
-source is understood. A 1 h soak at 3.0 V (pre-event firmware, 10 s packets) ran without a reset:
+packet goes out. `g_rst_raw` (raw `RMU_RSTCAUSE` at boot) reads `0x100` = **EXTRST**. A Saleae on the `RES`
+pad (analog Ch0, 6 MS/s, triggered on the falling edge) shows a board-side supervisor driving
+`RESETn` actively to 0 V: at 2.6 V a ~1 ms low pulse (below 0.5 V for 0.69 ms, then an RC rise back
+to 2.48 V in ~2 ms) while the MCU sleeps in EM2, repeating about every 10 s; at 2.3 V `RESETn` is held
+at 0 V permanently, and the supply current rises by 0.44 mA (pull-up of ~5 kOhm). Which part drives
+it (`IC301` or a separate supervisor) is not known yet.
+
+`-DBENCH_PIN_RESET_OFF` (bench only) disables the pin reset (`RMU_ResetControl(rmuResetPin,
+rmuResetModeDisabled)`). With it the board ran without a reset from 3.0 V down to 2.2 V (every 10 s
+heartbeat arrived, battery 3006 -> 2194 mV), the DC-DC switched to bypass at the 2400 mV reading,
+and EM2 in bypass stayed at ~8 µA (Saleae on `RES`/`VCC`) at 2.35 V. Below ~2.3 V the held reset
+line costs 0.44 mA. Whether production firmware should ignore the board's reset line is open. A 1 h soak at 3.0 V (pre-event firmware, 10 s packets) ran without a reset:
 367 packets at 10.0 s, EM2 floor steady.
 
 
