@@ -45,8 +45,8 @@ LDFLAGS  := $(CPUFLAGS) -T$(DEV_DIR)/Source/GCC/efr32fg14p.ld \
             --specs=nano.specs -nostartfiles \
             -Wl,--gc-sections -Wl,--no-warn-rwx-segments -Wl,-Map=$(TARGET).map -Wl,--print-memory-usage
 
-# Bench variants (-D flags, see README.md); CI builds only the default and RADIO_TEST_CW, so run
-# `make variants` after changes to main.c, power.c or the probes.
+# Bench variants (-D flags, see README.md); CI runs `make variants`, so every variant must keep
+# building warning-free.
 VARIANTS := PB11_TEST IC301_TEST CHAMBER_SCAN RADIO_TEST_CW BENCH_NO_EM2 BENCH_PIN_RESET_OFF CP92_PROBE
 
 .PHONY: all clean flash variants

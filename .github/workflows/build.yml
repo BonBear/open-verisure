@@ -26,13 +26,16 @@ jobs:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
           path: ~/.platformio
-          key: pio-${{ hashFiles('868Receiver/platformio.ini') }}
-      - name: Install PlatformIO
-        run: pip install "platformio>=6.1"
+          # a change of requirements.txt (PlatformIO floor) starts a fresh cache; release.yml has its own prefix
+          key: pio-gw-${{ hashFiles('868Receiver/platformio.ini', 'requirements.txt') }}
+      - name: Install the Python packages and PlatformIO
+        run: pip install -r requirements.txt
       - name: secrets.h from the example
         run: cp 868Receiver/src/secrets.h.example 868Receiver/src/secrets.h
-      - name: Build
-        run: pio run -d 868Receiver
+      - name: Build (release and evaluation environment)
+        # lolin_s2_mini_eval adds RADIO_EVAL (sniffer, test CLI commands); it is never flashed by
+        # the release but must keep compiling
+        run: pio run -d 868Receiver -e lolin_s2_mini -e lolin_s2_mini_eval
 
   gateway-unit-tests:
     name: Gateway unit tests (host)
@@ -78,7 +81,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install the Python packages the scripts import
-        run: pip install "pyserial>=3.5" "requests>=2.28" "cryptography>=41" "paho-mqtt>=2.0,<3"
+        run: pip install -r requirements.txt
       - name: Install SDCC ${{ env.SDCC_VERSION }}
         # Ubuntu 24.04 packages SDCC 4.2; the README asks for 4.5 or newer
         run: |
@@ -131,14 +134,14 @@ jobs:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
           path: ~/.platformio
-          key: pio-siren-${{ hashFiles('SIREN/firmware/platformio.ini', 'tools/esp32_msp430_bsl/platformio.ini') }}
+          key: pio-siren-${{ hashFiles('SIREN/firmware/platformio.ini', 'tools/esp32_msp430_bsl/platformio.ini', 'requirements.txt') }}
       - name: Fewer mmap random bits for AddressSanitizer
         # ASan of GCC 13 can crash at start-up with the kernel's 32 bits (Ubuntu 24.04 runners)
         run: sudo sysctl vm.mmap_rnd_bits=28
       - name: Host tests (AES-128 & flash counter log)
         run: gcc -Wall -Wextra -Werror -fsanitize=address,undefined -DHOST_TEST -I SIREN/firmware/src tests/test_siren_firmware.c SIREN/firmware/src/aes128.c SIREN/firmware/src/flash_ctr.c -o /tmp/test_siren && /tmp/test_siren
-      - name: Install PlatformIO
-        run: pip install "platformio>=6.1"
+      - name: Install the Python packages and PlatformIO
+        run: pip install -r requirements.txt
       - name: Build firmware (example config)
         run: pio run -d SIREN/firmware -e siren_f149_ci
       - name: Build BSL flasher (ESP32-C3)
@@ -187,10 +190,10 @@ jobs:
         run: echo "${RAIL_LIB_SHA256}  $RUNNER_TEMP/gecko_sdk/$RAIL_LIB" | sha256sum -c -
       - name: config.h from the example
         run: cp SMOKE_DETECTOR/firmware/src/config.h.example SMOKE_DETECTOR/firmware/src/config.h
-      - name: Build (warnings are errors)
-        run: make -C SMOKE_DETECTOR/firmware GECKO_SDK="$RUNNER_TEMP/gecko_sdk"
-      - name: Carrier test build
-        run: make -C SMOKE_DETECTOR/firmware GECKO_SDK="$RUNNER_TEMP/gecko_sdk" BUILD=build/cw EXTRA_CFLAGS=-DRADIO_TEST_CW
+      - name: Build every variant (warnings are errors)
+        # default image plus all bench variants (PB11_TEST, IC301_TEST, CHAMBER_SCAN,
+        # RADIO_TEST_CW, BENCH_NO_EM2, BENCH_PIN_RESET_OFF, CP92_PROBE), see the Makefile
+        run: make -C SMOKE_DETECTOR/firmware GECKO_SDK="$RUNNER_TEMP/gecko_sdk" variants
 
   secrets:
     name: Key guard (no real keys in the repository)
@@ -225,7 +228,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install ruff
-        run: pip install "ruff>=0.6"
+        run: pip install "ruff==0.17.6"
       - name: Check Python syntax and undefined names
         # Fatal/bug rules only (E9 syntax, F63 invalid ops, F7 syntax in comments/types, F82 undefined names)
         run: ruff check --select E9,F63,F7,F82 .
@@ -250,7 +253,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: "3.12"
-      - run: pip install "cryptography>=41"
+      - run: pip install -r requirements.txt
       - name: Test vector
         # Public test master key 00..0f, not a real key. Device key = AES-128-ECB(master, ID padded
         # to 16 bytes); the check value is the first 3 bytes of AES(master, 0^16), as the gateway's
@@ -301,7 +304,7 @@ jobs:
         run: gitleaks detect --no-git --source . --config .gitleaks.toml --redact --no-banner -v
       - name: Scan the commits not on main yet
         # The history before this check is not scanned: the master key that has been public since
-        # 2026-10-22 is still the current key (TODO.md item 0: change it before deployment) and
+        # 2026-10-22 is still the current key (rotation before deployment is pending) and
         # stays in the old history, which is why only the new commits are scanned.
         run: |
           git rev-parse -q --verify origin/main >/dev/null || { echo "::error::origin/main not fetched"; exit 1; }

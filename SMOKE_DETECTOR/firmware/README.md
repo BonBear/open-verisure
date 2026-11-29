@@ -94,7 +94,7 @@ python Efr32RadioConfiguratorUcAdapter.py <repo>/SMOKE_DETECTOR/firmware/radio/o
 ```bash
 make GECKO_SDK=C:/Tools/gecko_sdk_4.4.6          # build/smoke.{elf,hex,bin}
 make GECKO_SDK=C:/Tools/gecko_sdk_4.4.6 flash    # tools/flash.py via pyOCD (Linux: PYTHON=python3)
-make GECKO_SDK=C:/Tools/gecko_sdk_4.4.6 variants # default + every bench variant in build/variants/ (CI builds only default and RADIO_TEST_CW)
+make GECKO_SDK=C:/Tools/gecko_sdk_4.4.6 variants # default + every bench variant in build/variants/ (what CI builds)
 make BUILD=build/cw EXTRA_CFLAGS=-DRADIO_TEST_CW  # bench carrier test (never deploy)
 make BUILD=build/chamber EXTRA_CFLAGS=-DCHAMBER_SCAN  # bench GPIO/ADC chamber probe, results in g_scan (never deploy)
 ```
@@ -240,7 +240,7 @@ not block every spike: one extra window followed a sub-µs edge on pin 21 in the
 
 ### CI and build notes
 
-CI (job "Smoke detector" in `.github/workflows/build.yml`) runs the default and `RADIO_TEST_CW` builds on Ubuntu (the `CHAMBER_SCAN`, `IC301_TEST` and `PB11_TEST` bench builds are not built in CI) with the
+CI (job "Smoke detector" in `.github/workflows/build.yml`) runs `make variants` (the default image and every bench variant, warnings are errors) on Ubuntu with the
 packaged `gcc-arm-none-eabi` and `src/config.h.example`; it takes the RAIL library out of
 `gecko-sdk.zip` with `.github/scripts/fetch_zip_member.py` (HTTP range requests, no 1.3 GB download).
 
