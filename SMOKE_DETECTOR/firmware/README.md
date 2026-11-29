@@ -19,17 +19,12 @@ for the next packet, since a read right after EM2 wake is up to ~120 mV low;
 low-battery flag below 2400 mV). Between packets the MCU sleeps in EM2: the RTCC on the
 32.768 kHz LFXO (LFRCO fallback) wakes it and RAIL is put to sleep around it. The first 5 s after
 reset stay in EM0 so SWD can attach (flashing also worked while asleep on the bench).
-Not done yet: smoke chamber, test button, speaker, watchdog, event-driven packets. Measured on the bench board at 3.0 V (2026-11-27): EM0 debug window ~6.4 mA, EM2
-between packets ~8 µA, TX peak ~55–58 mA (stock firmware: ~2–3 µA floor, 5–16 µA average). Earlier the
-same firmware drew ~23 mA in EM0 and ~1.8 mA in EM2 with DECOUPLE at 2.67 V; that state persisted
-across short Otii power cycles and cleared after the board was left unpowered (cause not proven,
-latch-up suspected). The board has the DC-DC inductor (VREGSW–DVDD 0.3 Ω), but
-`EMU_DCDCINIT_DEFAULT` raised EM2 to ~11 mA, so the firmware leaves the reset power configuration.
+Not done yet: smoke chamber, test button, speaker, watchdog, event-driven packets, DC-DC bypass near the end of battery life (Series 1 has no automatic bypass). The firmware starts the DC-DC (`EMU_DCDCInit`, 1.8 V) before the HFXO: DVDD, RFVDD and the TX balun feed sit on the DC-DC output (4.7 µH inductor `4R7` between VREGSW pin 38 and DVDD pin 40), and the HFXO never became ready on a board where the reset-default path left that rail at 0 V. Measured on the bench board at 3.0 V (2026-11-29): EM0 debug window ~4.8 mA, EM2 between packets ~2.0–2.4 µA, TX peaks ~25–36 mA (stock firmware: ~2–3 µA floor, 5–16 µA average). A sticky high-current state (EM0 ~23 mA, DECOUPLE at 2.67 V) was seen once; it persisted across short Otii power cycles and cleared after the board was left unpowered (cause not proven, latch-up suspected).
 `pins_init()` holds PC6 low: PC6 high switches the battery load-test MOSFET on (~220 mA through R1/R56). The chamber itself is sequenced by `IC301`/`IC81`, not by the EFR32 (see `../docs/re_worksheet.md` section 7a).
 
 | File | Content |
 | :--- | :--- |
-| `src/main.c` | Clocks (38.4 MHz HFXO), reset cause, packet loop, SWD diagnostics |
+| `src/main.c` | DC-DC start, clocks (38.4 MHz HFXO), reset cause, packet loop, SWD diagnostics |
 | `src/packet.c` | Plaintext block, frame and CC1101 CRC-16 (poly `0x8005`, init `0xFFFF`) |
 | `src/ctr_log.c` | Persistent counter: upper 24 bits logged in the last two flash pages |
 | `src/radio.c` | RAIL init, fixed-length TX, RAIL sleep/wake (`RADIO_TEST_CW` adds a carrier test) |

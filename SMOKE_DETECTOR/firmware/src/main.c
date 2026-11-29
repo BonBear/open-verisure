@@ -15,6 +15,7 @@
 #include "em_cmu.h"
 #include "em_crypto.h"
 #include "em_device.h"
+#include "em_emu.h"
 #include "em_gpio.h"
 #include "em_rmu.h"
 
@@ -55,6 +56,7 @@ volatile uint32_t g_status;      /* 1 = running, 0xE1 radio init, 0xE2 counter l
 volatile uint32_t g_hf_clock;    /* SystemCoreClock after the switch to HFXO */
 volatile uint32_t g_lfxo_ok;     /* 1 = RTCC on the LFXO crystal, 0 = LFRCO fallback */
 volatile uint32_t g_batt_mv;
+volatile uint32_t g_dcdc_ok;     /* 1 = EMU_DCDCInit() accepted the DC-DC configuration */
 #ifdef IC301_TEST
 volatile uint32_t g_ic301_tx_ok;      /* IC301_TEST: ic301_play frames sent / failed */
 volatile uint32_t g_ic301_tx_fail;
@@ -154,6 +156,15 @@ int main(void)
   CHIP_Init();
   pins_init();
   const uint8_t rst = reset_cause();
+  /* DVDD, RFVDD and the PA feed sit on the DC-DC output (4.7 uH inductor VREGSW -> DVDD), so the
+   * HFXO only gets a supply once this rail is up. The DC-DC resets to OFF, so start it before the
+   * HFXO (bench 2026-11-29: EM2 ~2 uA, EM0 ~4.8 mA at 3.0 V). If the init is refused, close the
+   * bypass switch instead: DVDD has no other source on this board, and clocks_init() would hang. */
+  EMU_DCDCInit_TypeDef dcdc = EMU_DCDCINIT_DEFAULT;
+  g_dcdc_ok = EMU_DCDCInit(&dcdc) ? 1u : 0u;
+  if (!g_dcdc_ok) {
+    EMU_DCDCModeSet(emuDcdcMode_Bypass);
+  }
   clocks_init();
   ic301_init();                    /* PB12 idles high, PA4 input */
 
