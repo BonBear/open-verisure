@@ -53,8 +53,8 @@ uint8_t battery_pct(uint16_t mv)
   if (mv >= 3000u) {
     return 100u;
   }
-  if (mv <= 2200u) {
+  if (mv <= BATT_EMPTY_MV) {
     return 0u;
   }
-  return (uint8_t)(((uint32_t)(mv - 2200u) * 100u) / 800u);
+  return (uint8_t)(((uint32_t)(mv - BATT_EMPTY_MV) * 100u) / (3000u - BATT_EMPTY_MV));
 }

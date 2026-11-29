@@ -23,6 +23,10 @@ def main() -> int:
 
     with ConnectHelper.session_with_chosen_probe(target_override=TARGET,
                                                  frequency=args.frequency) as session:
+        # Reset and halt first: the firmware's watchdog (WDOG0, off after reset) keeps counting
+        # while the flash algorithm runs on the core, and a short bench period reset the target
+        # mid-programming (pyOCD then hung).
+        session.target.reset_and_halt()
         FileProgrammer(session, chip_erase="sector").program(args.image)
         session.target.reset()
     print(f"Flashed {args.image} and reset the target")

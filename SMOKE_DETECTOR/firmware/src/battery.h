@@ -11,7 +11,9 @@
  * radio_init() first (the timeout uses the RAIL time base). */
 uint16_t battery_read_mv(void);
 
-/* Same curve as the siren (same Li-MnO2 cell): 3000 mV = 100 %, 2200 mV = 0 %. */
+/* 3000 mV = 100 %, BATT_EMPTY_MV = 0 %: the board's supervisor resets the EFR32 below ~2.65 V
+ * (bench 2026-11-29), so the cell is empty for this device there, not at the siren's 2200 mV. */
+#define BATT_EMPTY_MV 2650u
 uint8_t battery_pct(uint16_t mv);
 
 #endif /* BATTERY_H */
