@@ -20,6 +20,7 @@
 #include "em_emu.h"
 #include "em_gpio.h"
 #include "em_rmu.h"
+#include "em_wdog.h"
 
 #include "battery.h"
 #include "button.h"
@@ -80,6 +81,18 @@ volatile uint32_t g_dcdc_ok;     /* 1 = EMU_DCDCInit() accepted the DC-DC config
 volatile uint32_t g_rst_raw;     /* RMU_RSTCAUSE at boot, before it is cleared */
 volatile uint32_t g_events;      /* event bursts sent (button press/release) */
 volatile uint32_t g_btn_presses; /* debounced test-button presses */
+
+/* Watchdog: WDOG0 on the 1 kHz ULFRCO (always on, also in EM2), longest period 256k cycles
+ * (~256 s; ULFRCO is not trimmed, so it can be shorter). The main loop feeds it on every pass and
+ * never sleeps longer than WDOG_FEED_MS, so a hang in EM0 or a lost RTCC wake ends in a reset
+ * (RMU WDOGRST, sent as reset cause "watchdog" in the next boot packet). Halted by a debugger, it
+ * stops. Bench override: -DWDOG_PERIOD=wdogPeriod_8k -DWDOG_FEED_MS=2000. */
+#ifndef WDOG_PERIOD
+#define WDOG_PERIOD   wdogPeriod_256k
+#endif
+#ifndef WDOG_FEED_MS
+#define WDOG_FEED_MS  60000u
+#endif
 #ifdef IC301_TEST
 volatile uint32_t g_ic301_tx_ok;      /* IC301_TEST: ic301_play frames sent / failed */
 volatile uint32_t g_ic301_tx_fail;
@@ -223,6 +236,11 @@ static void boot_blink(void)
  * 3009 mV re-read 5 ms after TX), while TX gives the supply that time without extra awake time. */
 static uint16_t s_batt_mv;
 
+/* Low-battery flag threshold (post-TX AVDD reading). The board's supervisor pulls RESETn below
+ * ~2.65 V (bench 2026-11-29), so the warning must go out well above that: at 2750 mV a CR-2/3AZ
+ * still has some capacity left, and the flag is set on every packet from then on. */
+#define LOW_BATT_MV  2750u
+
 /* DC-DC bypass near the end of battery life. Series 1 has no automatic bypass: below ~2.4 V
  * input (LN <= 100 mA, LP <= 10 mA) the buck drops out of regulation, so firmware switches
  * DVDD/RFVDD straight to the battery. One post-TX reading below DCDC_BYPASS_MV enters bypass
@@ -230,6 +248,8 @@ static uint16_t s_batt_mv;
  * regulation (Li-MnO2 recovers at rest and with temperature). Called only in EM0 with the radio
  * idle. EM2 must follow the mode too: DCDCMODEEM23 resets to "low power in EM2/3". In bypass the
  * PA supply is the battery instead of 1.8 V, so TX power and current rise somewhat. */
+/* Note: on GW-SD3 the board's supervisor resets the EFR32 below ~2.65 V, so with the pin reset
+ * enabled (production) this threshold is normally not reached; it matters if that changes. */
 #define DCDC_BYPASS_MV     2500u
 #define DCDC_RETURN_MV     2650u
 #ifndef DCDC_RETURN_READS
@@ -269,7 +289,7 @@ static bool send_packet(uint32_t counter, uint8_t flags, uint8_t rst_cause, uint
 {
   const uint16_t mv = s_batt_mv;
   g_batt_mv = mv;
-  if (mv != 0u && mv < 2400u) {                  /* 0 = no reading yet: no flag */
+  if (mv != 0u && mv < LOW_BATT_MV) {           /* 0 = no reading yet: no flag */
     flags |= PKT_FLAG_LOW_BATT;
   }
   const pkt_fields_t f = {
@@ -363,6 +383,17 @@ int main(void)
 #endif
   pins_init();
   s_rst = reset_cause();
+#if !defined(CHAMBER_SCAN) && !defined(RADIO_TEST_CW)
+  /* Armed before the rest of boot: a hang or a failed radio/counter-log init (the for(;;) stops
+   * below) ends in a reset and a retry instead of a silent, dead detector. The probe builds
+   * never return to the main loop and do not feed it, so they run without a watchdog. */
+  CMU_ClockEnable(cmuClock_HFLE, true);
+  WDOG_Init_TypeDef wdog = WDOG_INIT_DEFAULT;
+  wdog.em2Run = true;                              /* EM2 hangs too (lost RTCC wake) */
+  wdog.clkSel = wdogClkSelULFRCO;
+  wdog.perSel = WDOG_PERIOD;
+  WDOGn_Init(WDOG0, &wdog);
+#endif
   /* DVDD, RFVDD and the PA feed sit on the DC-DC output (4.7 uH inductor VREGSW -> DVDD), so the
    * HFXO only gets a supply once this rail is up. The DC-DC resets to OFF, so start it before the
    * HFXO (bench 2026-11-29: EM2 ~2 uA, EM0 ~4.8 mA at 3.0 V). If the init is refused, close the
@@ -440,10 +471,13 @@ int main(void)
   pb11_counter_init();
   uint32_t next_pb11 = power_now_ticks();
 #endif
+  const uint32_t feed_ticks = power_ms_to_ticks(WDOG_FEED_MS);
+
   const uint32_t hb_ticks = power_ms_to_ticks(HEARTBEAT_PERIOD_S * 1000u);
   uint32_t next_hb = power_now_ticks();            /* first heartbeat right away (boot flag) */
   bool first_sleep = true;
   for (;;) {
+    WDOGn_Feed(WDOG0);
     handle_button();
 
     if ((int32_t)(power_now_ticks() - next_hb) >= 0) {
@@ -462,13 +496,25 @@ int main(void)
       g_ic301_busy_ms = ic301_wait_idle_ms(1000u);
 #endif
       g_heartbeat++;
+#ifdef BENCH_WDOG_HANG
+      if (g_heartbeat == 3u) {
+        for (;;) {                                 /* bench: hang in EM0, watchdog must reset */
+        }
+      }
+#endif
       if (first_sleep) {
-        delay_ms(DEBUG_WINDOW_MS);
+        for (uint32_t ms = 0; ms < DEBUG_WINDOW_MS; ms += 1000u) {
+          WDOGn_Feed(WDOG0);                       /* also fine with a short bench period */
+          delay_ms(1000u);
+        }
         first_sleep = false;
       }
     }
 
     uint32_t deadline = next_hb;
+    if ((int32_t)(power_now_ticks() + feed_ticks - deadline) < 0) {
+      deadline = power_now_ticks() + feed_ticks;   /* wake in time to feed the watchdog */
+    }
 #ifdef PB11_TEST
     /* Bench probe: one trigger pulse every 4 s, independent of the heartbeat. */
     if ((int32_t)(power_now_ticks() - next_pb11) >= 0) {
