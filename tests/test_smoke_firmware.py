@@ -18,7 +18,7 @@ SRC = os.path.join(ROOT, "SMOKE_DETECTOR", "firmware", "src")
 GCC = shutil.which("gcc")
 
 
-MIN_TESTS = 15
+MIN_TESTS = 20
 
 
 def test_smoke_firmware_host(tmp_path):
@@ -31,7 +31,7 @@ def test_smoke_firmware_host(tmp_path):
            "-I", os.path.join(ROOT, "tests", "smoke_host"), "-I", SRC,
            os.path.join(ROOT, "tests", "test_smoke_firmware.c"),
            os.path.join(SRC, "packet.c"), os.path.join(SRC, "battery.c"),
-           os.path.join(SRC, "ctr_log.c"), "-o", exe]
+           os.path.join(SRC, "ctr_log.c"), os.path.join(SRC, "policy.c"), "-o", exe]
     if sys.platform.startswith("linux"):
         cmd[1:1] = ["-fsanitize=address,undefined", "-fno-sanitize-recover=all"]
     build = subprocess.run(cmd, check=False, capture_output=True, text=True)

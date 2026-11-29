@@ -1,14 +1,15 @@
 /**
  * @file test_smoke_firmware.c
  * @brief Host unit tests for the GW-SD3 smoke detector firmware (SMOKE_DETECTOR/firmware/src):
- *        packet layout and CRC-16, battery percentage, and the persistent counter log on an
+ *        packet layout and CRC-16, battery percentage, the main-loop policy (DC-DC bypass
+ *        hysteresis, low-battery flag, RTCC deadlines), and the persistent counter log on an
  *        emulated flash (NOR write semantics, failed writes/erases, power cut between steps).
  *
  * Run through pytest (tests/test_smoke_firmware.py), or by hand:
  *   gcc -Wall -Wextra -Werror -fsanitize=address,undefined -DHOST_TEST -I tests/smoke_host \
  *       -I SMOKE_DETECTOR/firmware/src tests/test_smoke_firmware.c \
  *       SMOKE_DETECTOR/firmware/src/packet.c SMOKE_DETECTOR/firmware/src/battery.c \
- *       SMOKE_DETECTOR/firmware/src/ctr_log.c -o test_smoke && ./test_smoke
+ *       SMOKE_DETECTOR/firmware/src/ctr_log.c SMOKE_DETECTOR/firmware/src/policy.c  *       -o test_smoke && ./test_smoke
  */
 #include <stdbool.h>
 #include <stdint.h>
@@ -20,6 +21,7 @@
 #include "em_device.h"
 #include "em_msc.h"
 #include "packet.h"
+#include "policy.h"
 
 static int g_failures = 0;
 static int g_tests = 0;
@@ -184,6 +186,69 @@ static void test_battery_pct(void)
   }
 }
 
+/* ---------------------------------------------------------------- policy.c */
+
+static void test_policy_dcdc_enter_bypass(void)
+{
+  dcdc_state_t st = {0};
+  CHECK_EQ(policy_dcdc(&st, true, 0u), DCDC_KEEP);              /* no reading */
+  CHECK_EQ(policy_dcdc(&st, true, DCDC_BYPASS_MV), DCDC_KEEP);  /* boundary: not below */
+  CHECK(!st.bypass);
+  CHECK_EQ(policy_dcdc(&st, true, DCDC_BYPASS_MV - 1u), DCDC_TO_BYPASS);
+  CHECK(st.bypass);
+  CHECK_EQ(policy_dcdc(&st, true, 2000u), DCDC_KEEP);           /* already in bypass */
+}
+
+static void test_policy_dcdc_init_refused(void)
+{
+  dcdc_state_t st = {0};
+  CHECK_EQ(policy_dcdc(&st, false, 2000u), DCDC_KEEP);          /* bypass for good: never switch */
+  CHECK(!st.bypass);
+}
+
+static void test_policy_dcdc_return_hysteresis(void)
+{
+  dcdc_state_t st = {0};
+  CHECK_EQ(policy_dcdc(&st, true, 2400u), DCDC_TO_BYPASS);
+  for (uint32_t i = 1u; i < DCDC_RETURN_READS; i++) {
+    CHECK_EQ(policy_dcdc(&st, true, DCDC_RETURN_MV), DCDC_KEEP);  /* boundary counts as good */
+  }
+  CHECK_EQ(st.good_reads, DCDC_RETURN_READS - 1u);
+  CHECK_EQ(policy_dcdc(&st, true, DCDC_RETURN_MV - 1u), DCDC_KEEP); /* one weak read restarts */
+  CHECK_EQ(st.good_reads, 0u);
+  for (uint32_t i = 1u; i < DCDC_RETURN_READS; i++) {
+    CHECK_EQ(policy_dcdc(&st, true, 3000u), DCDC_KEEP);
+  }
+  CHECK_EQ(policy_dcdc(&st, true, 0u), DCDC_KEEP);              /* no reading: no count, no reset */
+  CHECK_EQ(st.good_reads, DCDC_RETURN_READS - 1u);
+  CHECK_EQ(policy_dcdc(&st, true, 3000u), DCDC_TO_REGULATION);
+  CHECK(!st.bypass);
+  CHECK_EQ(st.good_reads, 0u);
+}
+
+static void test_policy_batt_flags(void)
+{
+  CHECK_EQ(policy_batt_flags(0u, 0u), 0u);                      /* no reading yet */
+  CHECK_EQ(policy_batt_flags(0u, LOW_BATT_MV), 0u);
+  CHECK_EQ(policy_batt_flags(0u, LOW_BATT_MV - 1u), PKT_FLAG_LOW_BATT);
+  CHECK_EQ(policy_batt_flags(PKT_FLAG_BOOT, 2000u), PKT_FLAG_BOOT | PKT_FLAG_LOW_BATT);
+  CHECK(LOW_BATT_MV > BATT_EMPTY_MV);                           /* warn before the reset level */
+}
+
+static void test_policy_deadlines(void)
+{
+  CHECK(policy_due(100u, 100u));
+  CHECK(!policy_due(99u, 100u));
+  CHECK(policy_due(5u, 0xFFFFFFF0u));                           /* counter wrapped past it */
+  CHECK(!policy_due(0xFFFFFFF0u, 5u));                          /* still ahead across the wrap */
+  CHECK_EQ(policy_next_deadline(100u, 100u, 10u), 110u);
+  CHECK_EQ(policy_next_deadline(125u, 100u, 10u), 135u);        /* fell behind: no catch-up burst */
+  CHECK_EQ(policy_next_deadline(0xFFFFFFFEu, 0xFFFFFFFAu, 10u), 4u);
+  CHECK_EQ(policy_earlier(10u, 20u), 10u);
+  CHECK_EQ(policy_earlier(20u, 10u), 10u);
+  CHECK_EQ(policy_earlier(0xFFFFFFF0u, 5u), 0xFFFFFFF0u);       /* across the wrap */
+}
+
 /* ---------------------------------------------------------------- ctr_log.c */
 
 static void test_ctr_first_boot(void)
@@ -322,6 +387,11 @@ int main(void)
   RUN(test_plain_masks_reserved_bits);
   RUN(test_frame);
   RUN(test_battery_pct);
+  RUN(test_policy_dcdc_enter_bypass);
+  RUN(test_policy_dcdc_init_refused);
+  RUN(test_policy_dcdc_return_hysteresis);
+  RUN(test_policy_batt_flags);
+  RUN(test_policy_deadlines);
   RUN(test_ctr_first_boot);
   RUN(test_ctr_reboot_continues);
   RUN(test_ctr_never_backwards);

@@ -30,6 +30,7 @@
 #include "ctr_log.h"
 #include "ic301.h"
 #include "packet.h"
+#include "policy.h"
 #include "power.h"
 #include "radio.h"
 
@@ -243,62 +244,38 @@ static void boot_blink(void)
  * 3009 mV re-read 5 ms after TX), while TX gives the supply that time without extra awake time. */
 static uint16_t s_batt_mv;
 
-/* Low-battery flag threshold (post-TX AVDD reading). The board's supervisor pulls RESETn below
- * ~2.65 V (bench 2026-11-29), so the warning must go out well above that: at 2750 mV a CR-2/3AZ
- * still has some capacity left, and the flag is set on every packet from then on. */
-#define LOW_BATT_MV  2750u
-
-/* DC-DC bypass near the end of battery life. Series 1 has no automatic bypass: below ~2.4 V
- * input (LN <= 100 mA, LP <= 10 mA) the buck drops out of regulation, so firmware switches
- * DVDD/RFVDD straight to the battery. One post-TX reading below DCDC_BYPASS_MV enters bypass
- * (the safe direction); DCDC_RETURN_READS readings in a row at or above DCDC_RETURN_MV return to
- * regulation (Li-MnO2 recovers at rest and with temperature). Called only in EM0 with the radio
- * idle. EM2 must follow the mode too: DCDCMODEEM23 resets to "low power in EM2/3". In bypass the
- * PA supply is the battery instead of 1.8 V, so TX power and current rise somewhat. */
-/* Note: on GW-SD3 the board's supervisor resets the EFR32 below ~2.65 V, so with the pin reset
- * enabled (production) this threshold is normally not reached; it matters if that changes. */
-#define DCDC_BYPASS_MV     2500u
-#define DCDC_RETURN_MV     2650u
-#ifndef DCDC_RETURN_READS
-#define DCDC_RETURN_READS  6u
-#endif
+/* DC-DC mode (thresholds and hysteresis in policy.h). Switched only in EM0 with the radio idle;
+ * EM2 must follow the mode too: DCDCMODEEM23 resets to "low power in EM2/3". In bypass the PA
+ * supply is the battery instead of 1.8 V, so TX power and current rise somewhat. */
 volatile uint32_t g_dcdc_bypass;       /* 1 = DC-DC in bypass (read over SWD) */
 volatile uint32_t g_dcdc_switches;     /* mode changes since boot */
+static dcdc_state_t s_dcdc;
 
 static void dcdc_policy(uint16_t mv)
 {
-  static uint32_t s_good_reads;
-
-  if (!g_dcdc_ok || mv == 0u) {        /* init refused: already in bypass for good */
-    return;
-  }
-  if (!g_dcdc_bypass) {
-    if (mv < DCDC_BYPASS_MV) {
-      EMU_DCDCModeEM23Set(emuDcdcModeEM23_Sw);
-      EMU_DCDCModeSet(emuDcdcMode_Bypass);
-      g_dcdc_bypass = 1u;
-      g_dcdc_switches++;
-      s_good_reads = 0u;
-    }
-    return;
-  }
-  s_good_reads = (mv >= DCDC_RETURN_MV) ? s_good_reads + 1u : 0u;
-  if (s_good_reads >= DCDC_RETURN_READS) {
+  switch (policy_dcdc(&s_dcdc, g_dcdc_ok != 0u, mv)) {
+  case DCDC_TO_BYPASS:
+    EMU_DCDCModeEM23Set(emuDcdcModeEM23_Sw);
+    EMU_DCDCModeSet(emuDcdcMode_Bypass);
+    g_dcdc_switches++;
+    break;
+  case DCDC_TO_REGULATION:
     EMU_DCDCModeEM23Set(emuDcdcModeEM23_LowPower);
     EMU_DCDCModeSet(emuDcdcMode_LowNoise);
-    g_dcdc_bypass = 0u;
     g_dcdc_switches++;
-    s_good_reads = 0u;
+    break;
+  case DCDC_KEEP:
+  default:
+    break;
   }
+  g_dcdc_bypass = s_dcdc.bypass ? 1u : 0u;
 }
 
 static bool send_packet(uint32_t counter, uint8_t flags, uint8_t rst_cause, uint8_t status)
 {
   const uint16_t mv = s_batt_mv;
   g_batt_mv = mv;
-  if (mv != 0u && mv < LOW_BATT_MV) {           /* 0 = no reading yet: no flag */
-    flags |= PKT_FLAG_LOW_BATT;
-  }
+  flags = policy_batt_flags(flags, mv);
   const pkt_fields_t f = {
     .counter = counter,
     .flags = flags,
@@ -490,14 +467,11 @@ int main(void)
     WDOGn_Feed(WDOG0);
     handle_button();
 
-    if ((int32_t)(power_now_ticks() - next_hb) >= 0) {
+    if (policy_due(power_now_ticks(), next_hb)) {
       g_cp92_code = cp92_read_code();              /* ~15 ms EM0 per heartbeat */
       g_cp92_reads++;
       send_status(PKT_SMOKE_HEARTBEAT | (s_btn_reported ? PKT_SMOKE_TEST : 0u));
-      next_hb += hb_ticks;
-      if ((int32_t)(power_now_ticks() - next_hb) >= 0) {
-        next_hb = power_now_ticks() + hb_ticks;    /* fell behind: no catch-up burst */
-      }
+      next_hb = policy_next_deadline(power_now_ticks(), next_hb, hb_ticks);   /* no catch-up burst */
 #ifdef IC301_TEST
       /* Bench probe: short chirp after every heartbeat, then time how long PA4 stays low. */
       if (ic301_play(0x0Bu, 0x0Cu)) {
@@ -523,19 +497,15 @@ int main(void)
       }
     }
 
-    uint32_t deadline = next_hb;
-    if ((int32_t)(power_now_ticks() + feed_ticks - deadline) < 0) {
-      deadline = power_now_ticks() + feed_ticks;   /* wake in time to feed the watchdog */
-    }
+    /* wake in time to feed the watchdog */
+    uint32_t deadline = policy_earlier(next_hb, power_now_ticks() + feed_ticks);
 #ifdef PB11_TEST
     /* Bench probe: one trigger pulse every 4 s, independent of the heartbeat. */
-    if ((int32_t)(power_now_ticks() - next_pb11) >= 0) {
+    if (policy_due(power_now_ticks(), next_pb11)) {
       pb11_pulse();
       next_pb11 = power_now_ticks() + power_ms_to_ticks(PB11_PERIOD_MS);
     }
-    if ((int32_t)(next_pb11 - deadline) < 0) {
-      deadline = next_pb11;
-    }
+    deadline = policy_earlier(deadline, next_pb11);
 #endif
     (void)power_sleep_until(deadline, true);       /* early return: button edge */
   }
