@@ -5,6 +5,8 @@ emulated flash. They need a host gcc (present on the Ubuntu CI runners); the tes
 where none is installed (e.g. plain Windows).
 """
 import os
+import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -16,8 +18,14 @@ SRC = os.path.join(ROOT, "SMOKE_DETECTOR", "firmware", "src")
 GCC = shutil.which("gcc")
 
 
-@pytest.mark.skipif(GCC is None, reason="no host gcc")
+MIN_TESTS = 15
+
+
 def test_smoke_firmware_host(tmp_path):
+    if GCC is None:
+        if sys.platform.startswith("linux"):
+            pytest.fail("no host gcc on Linux: the smoke firmware host tests must run in CI")
+        pytest.skip("no host gcc")
     exe = str(tmp_path / "test_smoke")
     cmd = [GCC, "-std=c99", "-Wall", "-Wextra", "-Werror", "-DHOST_TEST",
            "-I", os.path.join(ROOT, "tests", "smoke_host"), "-I", SRC,
@@ -28,6 +36,12 @@ def test_smoke_firmware_host(tmp_path):
         cmd[1:1] = ["-fsanitize=address,undefined", "-fno-sanitize-recover=all"]
     build = subprocess.run(cmd, check=False, capture_output=True, text=True)
     assert build.returncode == 0, build.stderr
-    run = subprocess.run([exe], check=False, capture_output=True, text=True, timeout=60)
+    argv = [exe]
+    if sys.platform.startswith("linux") and shutil.which("setarch"):
+        # Without address-space randomisation: GCC 13 ASan can crash at start-up on Ubuntu 24.04
+        # runners with high mmap_rnd_bits (the workflow's other ASan jobs lower it with sysctl).
+        argv = ["setarch", platform.machine(), "-R", exe]
+    run = subprocess.run(argv, check=False, capture_output=True, text=True, timeout=60)
     assert run.returncode == 0, run.stdout + run.stderr
-    assert "0 failures" in run.stdout
+    m = re.search(r"^(\d+) tests, 0 failures$", run.stdout, re.MULTILINE)
+    assert m and int(m.group(1)) >= MIN_TESTS, run.stdout

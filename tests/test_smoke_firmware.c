@@ -51,6 +51,8 @@ static int g_tests = 0;
 
 uint32_t g_host_flash[2u * PAGE_WORDS];
 static int s_fail_write_at = -1;   /* fail the n-th MSC_WriteWord (0-based), -1 = never */
+static bool s_fail_all_writes;      /* every write returns an error */
+static int s_stuck_write_at = -1;   /* the n-th write reports OK but does not change the flash */
 static int s_fail_erase_at = -1;
 static int s_writes, s_erases;
 static int s_msc_open;
@@ -61,8 +63,10 @@ static uint32_t *page_b(void) { return &g_host_flash[PAGE_WORDS]; }
 static void flash_reset(void)
 {
   memset(g_host_flash, 0xFF, sizeof(g_host_flash));
-  s_fail_write_at = s_fail_erase_at = -1;
+  s_fail_write_at = s_fail_erase_at = s_stuck_write_at = -1;
+  s_fail_all_writes = false;
   s_writes = s_erases = s_msc_open = 0;
+  ctr_log_test_reset();              /* each test starts like a fresh boot */
 }
 
 static bool in_flash(const uint32_t *p)
@@ -78,8 +82,12 @@ MSC_Status_TypeDef MSC_WriteWord(uint32_t *address, void const *data, uint32_t n
   if (!in_flash(address) || numBytes != 4u) {
     return mscReturnInvalidAddr;
   }
-  if (s_writes++ == s_fail_write_at) {
+  const int n = s_writes++;
+  if (s_fail_all_writes || n == s_fail_write_at) {
     return mscReturnTimeOut;
+  }
+  if (n == s_stuck_write_at) {
+    return mscReturnOk;              /* reports success, flash unchanged: readback must catch it */
   }
   uint32_t v;
   memcpy(&v, data, 4u);
@@ -250,10 +258,41 @@ static void test_ctr_failed_write(void)
 {
   uint32_t ctr = 0;
   flash_reset();
-  s_fail_write_at = 0;
+  s_fail_all_writes = true;
   CHECK(!ctr_log_init(&ctr));             /* never send a counter that is not logged */
+  CHECK_EQ(ctr, 1u << 8);
+  CHECK(!ctr_log_reserve(ctr));           /* still failing: still refused */
   CHECK_EQ(page_a()[0], 0xFFFFFFFFu);
-  CHECK(!ctr_log_reserve(ctr));
+  s_fail_all_writes = false;
+  CHECK(ctr_log_reserve(ctr));            /* flash works again: the block is logged first */
+  CHECK_EQ(page_a()[0], 1u);
+}
+
+static void test_ctr_write_not_sticking(void)
+{
+  uint32_t ctr = 0;
+  flash_reset();
+  s_stuck_write_at = 0;                   /* MSC says OK, the word stays erased */
+  CHECK(!ctr_log_init(&ctr));             /* the readback refuses it */
+  CHECK_EQ(page_a()[0], 0xFFFFFFFFu);
+}
+
+static void test_ctr_rollover_onto_stale_page(void)
+{
+  /* State after a power cut during rollover that later filled the new page too: both pages are
+   * full. The stale page must be erased before the new block is written into it (NOR: writing
+   * over old data only clears bits, and the readback would fail). */
+  uint32_t ctr = 0;
+  flash_reset();
+  for (uint32_t i = 0; i < PAGE_WORDS; i++) {
+    page_a()[i] = i + 1u;
+    page_b()[i] = PAGE_WORDS + i + 1u;
+  }
+  CHECK(ctr_log_init(&ctr));
+  CHECK_EQ(ctr, (2u * PAGE_WORDS + 1u) << 8);
+  CHECK_EQ(page_a()[0], 2u * PAGE_WORDS + 1u);
+  CHECK_EQ(page_a()[1], 0xFFFFFFFFu);
+  CHECK_EQ(page_b()[0], 0xFFFFFFFFu);
 }
 
 static void test_ctr_corrupt_word_ignored(void)
@@ -289,6 +328,8 @@ int main(void)
   RUN(test_ctr_page_rollover);
   RUN(test_ctr_power_cut_during_rollover);
   RUN(test_ctr_failed_write);
+  RUN(test_ctr_write_not_sticking);
+  RUN(test_ctr_rollover_onto_stale_page);
   RUN(test_ctr_corrupt_word_ignored);
   RUN(test_ctr_exhausted);
   printf("%d tests, %d failures\n", g_tests, g_failures);

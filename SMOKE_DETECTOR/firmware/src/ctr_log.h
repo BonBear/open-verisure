@@ -19,4 +19,8 @@ bool ctr_log_init(uint32_t *counter);
  * a new block first). Never send a counter for which this returned false. */
 bool ctr_log_reserve(uint32_t counter);
 
+#ifdef HOST_TEST
+void ctr_log_test_reset(void);
+#endif
+
 #endif /* CTR_LOG_H */

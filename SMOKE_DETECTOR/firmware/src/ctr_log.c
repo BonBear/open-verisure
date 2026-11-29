@@ -88,6 +88,14 @@ bool ctr_log_init(uint32_t *counter)
   return true;
 }
 
+#ifdef HOST_TEST
+/* Host tests only (tests/test_smoke_firmware.c): forget the logged block, as after a reboot. */
+void ctr_log_test_reset(void)
+{
+  s_logged_block = 0u;
+}
+#endif
+
 bool ctr_log_reserve(uint32_t counter)
 {
   const uint32_t block = counter >> 8;

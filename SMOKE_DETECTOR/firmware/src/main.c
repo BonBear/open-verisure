@@ -25,6 +25,7 @@
 #include "battery.h"
 #include "button.h"
 #include "chamber_scan.h"
+#include "cp92_probe.h"
 #include "ctr_log.h"
 #include "ic301.h"
 #include "packet.h"
@@ -383,7 +384,7 @@ int main(void)
 #endif
   pins_init();
   s_rst = reset_cause();
-#if !defined(CHAMBER_SCAN) && !defined(RADIO_TEST_CW)
+#if !defined(CHAMBER_SCAN) && !defined(RADIO_TEST_CW) && !defined(CP92_PROBE)
   /* Armed before the rest of boot: a hang or a failed radio/counter-log init (the for(;;) stops
    * below) ends in a reset and a retry instead of a silent, dead detector. The probe builds
    * never return to the main loop and do not feed it, so they run without a watchdog. */
@@ -428,6 +429,9 @@ int main(void)
   g_status = 1u;
 #ifdef CHAMBER_SCAN
   chamber_scan_run();              /* bench probe: never returns */
+#endif
+#ifdef CP92_PROBE
+  cp92_probe_run();                /* bench probe: never returns */
 #endif
 #ifdef RADIO_TEST_CW
   /* Bench probe: CW on 868.950 MHz; phases of 6 s: 0 none, 1 weak pull-up on all candidate
