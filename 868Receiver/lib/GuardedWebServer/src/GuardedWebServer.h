@@ -180,7 +180,7 @@ private:
     bool _haveClient = false;
     unsigned long _statusChange = 0;
 
-    Route _routes[GWS_MAX_ROUTES];
+    Route _routes[GWS_MAX_ROUTES] = {};   // value-initialised: unused slots stay null
     uint8_t _routeCount = 0;
     const Route* _route = nullptr;
     THandlerFunction _notFound = nullptr;
@@ -197,7 +197,7 @@ private:
     uint8_t _argCount = 0;
     KeyValue _respHeaders[GWS_MAX_RESP_HEADERS];
     uint8_t _respHeaderCount = 0;
-    HTTPRaw _raw;
+    HTTPRaw _raw = {};
     bool _rawActive = false;
 };
 
