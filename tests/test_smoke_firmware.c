@@ -9,7 +9,8 @@
  *   gcc -Wall -Wextra -Werror -fsanitize=address,undefined -DHOST_TEST -I tests/smoke_host \
  *       -I SMOKE_DETECTOR/firmware/src tests/test_smoke_firmware.c \
  *       SMOKE_DETECTOR/firmware/src/packet.c SMOKE_DETECTOR/firmware/src/battery.c \
- *       SMOKE_DETECTOR/firmware/src/ctr_log.c SMOKE_DETECTOR/firmware/src/policy.c  *       -o test_smoke && ./test_smoke
+ *       SMOKE_DETECTOR/firmware/src/ctr_log.c SMOKE_DETECTOR/firmware/src/policy.c \
+ *       -o test_smoke && ./test_smoke
  */
 #include <stdbool.h>
 #include <stdint.h>

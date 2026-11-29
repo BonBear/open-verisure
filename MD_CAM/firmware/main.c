@@ -469,11 +469,16 @@ static void ctr_boot(void) {
 
 #define BF_TICKS_PER_S 36        // delay_ms(10) takes ~27.5 ms here (delay_ms runs ~2.75x slow)
 /* Seconds -> loop ticks. SDCC's int is 16 bits, so "s * BF_TICKS_PER_S" overflows silently above
- * ~910 s: TICKS() computes in 32 bits and the static asserts below keep every 16-bit tick count in
- * range (TICKS_U32() for the few that need 32 bits). Constant operands fold at compile time.
- * SDCC reports a failed _Static_assert as warning 215; the CI build fails on any SDCC warning. */
+ * ~910 s: TICKS() computes in 32 bits and casts to the 16-bit tick counters; TICKS_U32() is for
+ * the few counts that need 32 bits. Both fold at compile time. TICKS_FIT() (after the BF_*_S
+ * settings below) must list every seconds value used with TICKS(): a value above 0xFFFF ticks
+ * makes a typedef'd array size negative, which SDCC rejects with an error (a failed
+ * _Static_assert would only be warning 215, and the flash scripts do not stop on warnings). */
 #define TICKS_U32(s) ((uint32_t)(s) * BF_TICKS_PER_S)
 #define TICKS(s)     ((uint16_t)TICKS_U32(s))
+#define TICKS_FIT_(cond, line) typedef char ticks_fit_##line[(cond) ? 1 : -1]
+#define TICKS_FIT2(cond, line) TICKS_FIT_(cond, line)
+#define TICKS_FIT(s) TICKS_FIT2(TICKS_U32(s) <= 0xFFFFu, __LINE__)
 
 /* ============================================================================
  * Duty-cycle self-accounting (7 x 10-min buckets; band 50 = 0.1%, band 54 = 10%)
@@ -717,17 +722,19 @@ static void transmit_big_chunk(uint8_t type, uint16_t chunk_idx, uint8_t chunk_l
 #define BF_ACK_POLL_TICKS TICKS(2)               // ~2 s, so a lost poll or answer costs 2 s, not the picture;
                                  // also the one-shot recheck poll after an ACK poll (s_ack_recheck)
 #define BF_KEEP_ON_S 15        // Blackfin stays powered this long after a picture (~0.14 A), so its
-_Static_assert(TICKS_U32(BF_PIR_HOLD_S) <= 0xFFFFu, "BF_PIR_HOLD_S too long for 16-bit ticks");
-_Static_assert(TICKS_U32(BF_POLL_S) <= 0xFFFFu, "BF_POLL_S too long for 16-bit ticks");
-_Static_assert(TICKS_U32(BF_POLL_DISARMED_S) <= 0xFFFFu, "BF_POLL_DISARMED_S too long for 16-bit ticks");
-_Static_assert(TICKS_U32(BF_HOLD_S) <= 0xFFFFu, "BF_HOLD_S too long for 16-bit ticks");
-_Static_assert(TICKS_U32(BF_ACK_MAX_S) <= 0xFFFFu, "BF_ACK_MAX_S too long for 16-bit ticks");
-_Static_assert(TICKS_U32(BF_KEEP_ON_S) <= 0xFFFFu, "BF_KEEP_ON_S too long for 16-bit ticks");
-_Static_assert(TICKS_U32(600U) <= 0xFFFFu, "10 min buckets/gaps must fit 16-bit ticks");
                                  // SDRAM keeps the delta reference and a 0xD3 request within that
                                  // time is sent as a delta; 0 = power off right after each picture
                                  // (120 s until 2026-11-16: it cost ~17 As per picture, ~20x a cold picture
                                  // of ~6 s now; to be decided again after measuring with the Otii)
+TICKS_FIT(BF_PIR_HOLD_S);
+TICKS_FIT(BF_POLL_S);
+TICKS_FIT(BF_POLL_DISARMED_S);
+TICKS_FIT(BF_HOLD_S);
+TICKS_FIT(BF_ACK_MAX_S);
+TICKS_FIT(BF_KEEP_ON_S);
+TICKS_FIT(600U);   /* TAMPER_CALM, TAMPER_PIC_GAP, DUTY_BUCKET_TICKS */
+TICKS_FIT(300U);   /* TAMPER_MAX_GAP */
+TICKS_FIT(30U);    /* paused picture gap while band 54 is over budget */
 #define PIC_TOK_REQ_MARKER      0xBB
 #define PIC_TOK_REL_MARKER      0xB1
 #define PIC_TOK_REL_OK          0x00

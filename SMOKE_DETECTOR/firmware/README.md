@@ -34,6 +34,7 @@ At every boot, after the battery read, the green (`PD13`) and red (`PD15`) LEDs 
 | `src/chamber_scan.c` | Bench probe (`-DCHAMBER_SCAN` only): pulses PC6 and samples 24 GPIOs with the ADC, results in `g_scan` over SWD |
 | `src/battery.c` | AVDD measurement and battery percentage |
 | `src/power.c` | LFXO/RTCC setup, EM2 sleep until an RTCC deadline, early wake on request (button) |
+| `src/policy.c` | Hardware-free main-loop decisions (DC-DC bypass hysteresis, low-battery flag, RTCC deadlines), host-tested |
 | `src/cp92.c` | CP92 read before every heartbeat: PF2 on, ~15 ms settle, 8 ADC samples of `PF3` (VDD reference) into `g_cp92_code` for SWD (not sent yet) |
 | `src/button.c` | Test button on `PA0` (active low): both-edge GPIO interrupt that wakes the sleep |
 | `radio/openverisure_868.radioconf` | PHY input for the Silicon Labs radio configurator |
