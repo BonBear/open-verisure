@@ -55,7 +55,7 @@ bool radio_init(void)
 
   RAIL_TxPowerConfig_t pa = {
     .mode = RAIL_TX_POWER_MODE_SUBGIG,
-    .voltage = 3000,      /* mV, PA supply = battery */
+    .voltage = 1800,      /* mV, PA supply = DC-DC output */
     .rampTime = 10,       /* us */
   };
   if (RAIL_ConfigTxPower(s_rail, &pa) != RAIL_STATUS_NO_ERROR ||
