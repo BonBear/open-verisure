@@ -21,7 +21,7 @@ low-battery flag below 2400 mV). Between packets the MCU sleeps in EM2: the RTCC
 reset stay in EM0 so SWD can attach (flashing also worked while asleep on the bench).
 Not done yet: smoke chamber, test button, speaker, watchdog, event-driven packets, DC-DC bypass near the end of battery life (Series 1 has no automatic bypass). The firmware starts the DC-DC (`EMU_DCDCInit`, 1.8 V) before the HFXO: DVDD, RFVDD and the TX balun feed sit on the DC-DC output (4.7 µH inductor `4R7` between VREGSW pin 38 and DVDD pin 40), and the HFXO never became ready on a board where the reset-default path left that rail at 0 V. Measured on the bench board at 3.0 V (2026-11-29): EM0 debug window ~4.8 mA, EM2 between packets ~2.0–2.4 µA, TX peaks ~25–36 mA (stock firmware: ~2–3 µA floor, 5–16 µA average). A sticky high-current state (EM0 ~23 mA, DECOUPLE at 2.67 V) was seen once; it persisted across short Otii power cycles and cleared after the board was left unpowered (cause not proven, latch-up suspected).
 At every boot, after the battery read, the green (`PD13`) and red (`PD15`) LEDs blink together twice (150 ms on / 150 ms off) as a battery and boot check; `PF2` is held low only during the blink because the LEDs sit on its switched rail.
-`pins_init()` holds PC6 low: PC6 high switches the battery load-test MOSFET on (~220 mA through R1/R56). The chamber itself is sequenced by `IC301`/`IC81`, not by the EFR32 (see `../docs/re_worksheet.md` section 7a).
+`pins_init()` holds PC6 low: PC6 high switches the battery load-test MOSFET on (~220 mA through R1/R56). It also holds `PB11` (IC301 pin 21) as an input with a weak pull-down, so a floating line does not start chamber cycles (all builds except `CHAMBER_SCAN`, which samples it as a plain input). `IC301`/`IC81` sequence the chamber measurement, but the EFR32 sets the cadence with a `PB11` pulse (see "PB11 chamber trigger" below): without it the chamber is never measured, so the default build does not measure smoke yet.
 
 | File | Content |
 | :--- | :--- |
@@ -137,10 +137,11 @@ Smoke test (same day, smoke from a blown-out match): IC301 switches from a windo
 one after every pulse (4 s) while smoke is in the chamber, and back to 8 s about 50 s later.
 `PA4` and `PB12` stayed idle and no alarm sounded (below the alarm threshold).
 
-All builds hold `PB11` as an input with a weak pull-down from boot, so a floating line cannot
-start IC301 chamber cycles; only `PB11_TEST` drives it (during its pulse). Bench check of the
-default build on `3EA8W6D6` (60 s): `PB11` and `IC81` pin 12 stay low with no chamber windows,
-and packets keep authenticating.
+Bench check of the default build (PB11 pull-down, no pulses) on `3EA8W6D6` for 60 s: `PB11` and
+`IC81` pin 12 stay low with no chamber windows, and packets keep authenticating. A pull-down does
+not block every spike: one extra window followed a sub-µs edge on pin 21 in the smoke test.
+
+### CI and build notes
 
 CI (job "Smoke detector" in `.github/workflows/build.yml`) runs the default and `RADIO_TEST_CW` builds on Ubuntu (the `CHAMBER_SCAN`, `IC301_TEST` and `PB11_TEST` bench builds are not built in CI) with the
 packaged `gcc-arm-none-eabi` and `src/config.h.example`; it takes the RAIL library out of

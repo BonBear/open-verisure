@@ -140,6 +140,11 @@ static void pins_init(void)
   GPIO_PinModeSet(gpioPortD, 13, gpioModeInputPull, 0);
   GPIO_PinModeSet(gpioPortD, 15, gpioModeInputPull, 0);
   GPIO_PinModeSet(gpioPortF, 2, gpioModeInputPull, 1);
+  /* PB11 -> IC301 pin 21 (chamber trigger): weak pull-down, since a floating line lets pickup
+   * start a chamber cycle. Not push-pull: IC301 may also drive the line (short pulses seen on
+   * W6D6 with PB11 unconfigured, 2026-11-29). PB11_TEST drives it only during its pulse;
+   * CHAMBER_SCAN samples it as a plain input. */
+  GPIO_PinModeSet(PB11_PORT, PB11_PIN, gpioModeInputPull, 0);
 }
 
 /* Boot indication: the green (PD13) and red (PD15) LEDs blink together twice. Both LEDs are fed
@@ -214,10 +219,6 @@ int main(void)
   }
   clocks_init();
   ic301_init();                    /* PB12 idles high, PA4 input */
-  /* Hold PB11 low with a weak pull-down (all builds): left floating, pickup on IC301 pin 21
-   * can start a chamber cycle. Not push-pull: IC301 may also drive the line (short pulses seen
-   * on W6D6 with PB11 unconfigured, 2026-11-29). PB11_TEST drives it only during its pulse. */
-  GPIO_PinModeSet(PB11_PORT, PB11_PIN, gpioModeInputPull, 0);
 
   uint32_t ctr;
   if (!ctr_log_init(&ctr)) {
