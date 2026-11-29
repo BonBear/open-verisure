@@ -41,7 +41,7 @@ jobs:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
           path: ~/.platformio
-          key: pio-${{ hashFiles('868Receiver/platformio.ini') }}
+          key: pio-release-${{ hashFiles('868Receiver/platformio.ini', 'requirements.txt') }}
       - name: Install SDCC ${{ env.SDCC_VERSION }}
         run: |
           curl -fsSL -o sdcc.tar.bz2 \
