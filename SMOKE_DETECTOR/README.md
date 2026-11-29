@@ -39,7 +39,7 @@ button until the LED flashes red fast.
 | Speaker & `CN301` | `M36BN20-A 8Ω 0.5W` | 36 mm 8 Ω dynamic speaker plugged into 3-pin JST `CN301` (outer 2 pins used) | **Confirmed** (`CN301` → `IC301`) |
 | Optical chamber | black disc (`LED81`, `PD81`) | Photoelectric smoke chamber; **`LED81`** anode via a diode to `BAT+`, cathode → `IC81` pin 16; **`PD81` → `IC81`** pins 9–11 | **DMM confirmed** |
 | Power pads | `01`/`03`/`29`, `02`/`04`/`27`, `VCC`, `VCA` | `01`/`03`/`29` = `BAT+`, `02`/`04`/`27` = `GND`, `VCC` = 3.0 V always-on, `VCA` = 0 V in idle | **DMM & voltage confirmed** |
-| `LED41` / `LED42` / `LED43` | under curved reflector mask | `LED41` and `LED42` populated with SOT-23 drivers (`44`/`YK`); `LED43` unpopulated | Confirmed |
+| `LED41` / `LED42` / `LED43` | under curved reflector mask | `LED41` and `LED42` populated with SOT-23 drivers (`44`/`YK`); `LED43` unpopulated. Green = EFR32 `PD13`, red = `PD15` (active high); they light only while `PF2` is low (the `PF2` load switch feeds their rail, see `CP92`). Which of the two is green is not mapped yet | **Bench confirmed** (2026-11-29) |
 | `R1` + `R56` | `270` 2512 (27 Ω) ×2 | 27 Ω ∥ 27 Ω = 13.5 Ω (measured 14 Ω) to `BAT+`; switched to GND by a 3-pin SOT-23 MOSFET whose gate is EFR32 `PC6` via 9 kΩ = **~222 mA battery load test** (not the IR LED) | **DMM confirmed** |
 | Test button | — | GND ↔ EFR32 pin 25 (`PA0`, back pad `SW`) via 22 Ω, external pull-up = active low; stock firmware needs a ~10 s hold | **DMM confirmed** |
 | PCB | `K2226`, UL `94V-0` | 4-layer board | Confirmed |

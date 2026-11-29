@@ -20,6 +20,7 @@ low-battery flag below 2400 mV). Between packets the MCU sleeps in EM2: the RTCC
 32.768 kHz LFXO (LFRCO fallback) wakes it and RAIL is put to sleep around it. The first 5 s after
 reset stay in EM0 so SWD can attach (flashing also worked while asleep on the bench).
 Not done yet: smoke chamber, test button, speaker, watchdog, event-driven packets, DC-DC bypass near the end of battery life (Series 1 has no automatic bypass). The firmware starts the DC-DC (`EMU_DCDCInit`, 1.8 V) before the HFXO: DVDD, RFVDD and the TX balun feed sit on the DC-DC output (4.7 µH inductor `4R7` between VREGSW pin 38 and DVDD pin 40), and the HFXO never became ready on a board where the reset-default path left that rail at 0 V. Measured on the bench board at 3.0 V (2026-11-29): EM0 debug window ~4.8 mA, EM2 between packets ~2.0–2.4 µA, TX peaks ~25–36 mA (stock firmware: ~2–3 µA floor, 5–16 µA average). A sticky high-current state (EM0 ~23 mA, DECOUPLE at 2.67 V) was seen once; it persisted across short Otii power cycles and cleared after the board was left unpowered (cause not proven, latch-up suspected).
+At every boot, after the battery read, the green (`PD13`) and red (`PD15`) LEDs blink together twice (150 ms on / 150 ms off) as a battery and boot check; `PF2` is held low only during the blink because the LEDs sit on its switched rail.
 `pins_init()` holds PC6 low: PC6 high switches the battery load-test MOSFET on (~220 mA through R1/R56). The chamber itself is sequenced by `IC301`/`IC81`, not by the EFR32 (see `../docs/re_worksheet.md` section 7a).
 
 | File | Content |

@@ -115,6 +115,26 @@ static void pins_init(void)
   GPIO_PinModeSet(gpioPortF, 2, gpioModeInputPull, 1);
 }
 
+/* Boot indication: the green (PD13) and red (PD15) LEDs blink together twice. Both LEDs are fed
+ * from the switched rail behind the PF2 load switch (active low, also powers CP92), so PF2 is held
+ * low only while blinking (bench 2026-11-29: PD13/PD15 high with PF2 high only glow faintly). */
+#define BOOT_BLINKS      2u
+#define BOOT_BLINK_MS    150u
+
+static void boot_blink(void)
+{
+  GPIO_PinModeSet(gpioPortF, 2, gpioModePushPull, 0);           /* LED rail on */
+  for (uint32_t i = 0; i < BOOT_BLINKS; i++) {
+    GPIO_PinModeSet(gpioPortD, 13, gpioModePushPull, 1);
+    GPIO_PinModeSet(gpioPortD, 15, gpioModePushPull, 1);
+    delay_ms(BOOT_BLINK_MS);
+    GPIO_PinModeSet(gpioPortD, 13, gpioModeInputPull, 0);
+    GPIO_PinModeSet(gpioPortD, 15, gpioModeInputPull, 0);
+    delay_ms(BOOT_BLINK_MS);
+  }
+  GPIO_PinModeSet(gpioPortF, 2, gpioModeInputPull, 1);          /* back to the pins_init level */
+}
+
 /* Battery voltage sent with the next packet. Read at boot and then right after each TX: a
  * read within ~1 ms of EM2 wake comes out ~40-120 mV low (bench 2026-11-27: 2968 mV at wake,
  * 3009 mV re-read 5 ms after TX), while TX gives the supply that time without extra awake time. */
@@ -218,6 +238,7 @@ int main(void)
 #endif
 
   s_batt_mv = battery_read_mv();                   /* boot: radio idle since reset */
+  boot_blink();                                    /* after the read: LEDs load the battery */
   bool first = true;
   bool first_sleep = true;
   for (;;) {
