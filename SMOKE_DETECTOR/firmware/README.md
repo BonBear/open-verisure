@@ -133,6 +133,10 @@ starting 6.45 ms after the pulse, the same timing as the stock firmware. So the 
 chamber cycle through `PB11` and IC301 sequences `IC81`; how the result comes back is still open.
 Packets keep reaching the gateway (AUTHENTICATED).
 
+Smoke test (same day, smoke from a blown-out match): IC301 switches from a window every 8 s to
+one after every pulse (4 s) while smoke is in the chamber, and back to 8 s about 50 s later.
+`PA4` and `PB12` stayed idle and no alarm sounded (below the alarm threshold).
+
 CI (job "Smoke detector" in `.github/workflows/build.yml`) runs the default and `RADIO_TEST_CW` builds on Ubuntu (the `CHAMBER_SCAN` probe is not built or analysed in CI) with the
 packaged `gcc-arm-none-eabi` and `src/config.h.example`; it takes the RAIL library out of
 `gecko-sdk.zip` with `.github/scripts/fetch_zip_member.py` (HTTP range requests, no 1.3 GB download).
