@@ -13,6 +13,7 @@
 
 #include "em_chip.h"
 #include "em_cmu.h"
+#include "em_core.h"
 #include "em_crypto.h"
 #include "em_device.h"
 #include "em_emu.h"
@@ -62,6 +63,15 @@ volatile uint32_t g_ic301_tx_ok;      /* IC301_TEST: ic301_play frames sent / fa
 volatile uint32_t g_ic301_tx_fail;
 volatile uint32_t g_ic301_busy_ms;    /* ms PA4 was low after the last command */
 #endif
+/* PB11 (EFR32 pin 31) -> IC301 pin 21: chamber trigger line, see README "PB11 chamber trigger". */
+#define PB11_PORT       gpioPortB
+#define PB11_PIN        11u
+#ifdef PB11_TEST
+#define PB11_PULSE_US   10u       /* busy-wait target; measured 14-17 us with the mode-set overhead
+                                   * (stock firmware: ~10.6 us), both trigger IC301 */
+#define PB11_PERIOD_MS  4000u     /* stock firmware: one pulse every 4.000 s (the packet adds ~10 ms) */
+volatile uint32_t g_pb11_pulses;  /* PB11_TEST: trigger pulses sent */
+#endif
 
 /* Busy wait on the RAIL microsecond timer. The DWT cycle counter is not used: a debugger
  * that disconnects clears DEMCR.TRCENA and stops it (the loop then never ended). */
@@ -73,6 +83,23 @@ static void delay_ms(uint32_t ms)
     }
   }
 }
+
+#ifdef PB11_TEST
+/* Bench probe: one high pulse on PB11 (EFR32 pin 31 -> IC301 pin 21), the chamber trigger
+ * seen in the stock firmware. Interrupts are masked so the pulse stays short (14-17 us). */
+static void pb11_pulse(void)
+{
+  CORE_DECLARE_IRQ_STATE;
+  CORE_ENTER_CRITICAL();
+  GPIO_PinModeSet(PB11_PORT, PB11_PIN, gpioModePushPull, 1);
+  const uint32_t start = radio_time_us();
+  while ((radio_time_us() - start) < PB11_PULSE_US) {
+  }
+  GPIO_PinModeSet(PB11_PORT, PB11_PIN, gpioModeInputPull, 0);   /* back to weak pull-down */
+  CORE_EXIT_CRITICAL();
+  g_pb11_pulses++;
+}
+#endif
 
 static uint8_t reset_cause(void)
 {
@@ -113,6 +140,11 @@ static void pins_init(void)
   GPIO_PinModeSet(gpioPortD, 13, gpioModeInputPull, 0);
   GPIO_PinModeSet(gpioPortD, 15, gpioModeInputPull, 0);
   GPIO_PinModeSet(gpioPortF, 2, gpioModeInputPull, 1);
+  /* PB11 -> IC301 pin 21 (chamber trigger): weak pull-down, since a floating line lets pickup
+   * start a chamber cycle. Not push-pull: IC301 may also drive the line (short pulses seen on
+   * W6D6 with PB11 unconfigured, 2026-11-29). PB11_TEST drives it only during its pulse;
+   * CHAMBER_SCAN samples it as a plain input. */
+  GPIO_PinModeSet(PB11_PORT, PB11_PIN, gpioModeInputPull, 0);
 }
 
 /* Boot indication: the green (PD13) and red (PD15) LEDs blink together twice. Both LEDs are fed
@@ -267,6 +299,14 @@ int main(void)
       delay_ms(DEBUG_WINDOW_MS);
       first_sleep = false;
     }
+#ifdef PB11_TEST
+    /* Bench probe: three 4 s trigger periods per packet (packet period ~12 s in this build). */
+    for (uint32_t k = 0; k < 3u; k++) {
+      pb11_pulse();
+      power_sleep_ms(PB11_PERIOD_MS);
+    }
+#else
     power_sleep_ms(SEND_PERIOD_MS);
+#endif
   }
 }
