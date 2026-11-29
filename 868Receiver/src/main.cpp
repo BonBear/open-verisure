@@ -42,6 +42,7 @@
 #include "picture_token.h"
 #include "duty_cycle.h"
 #include "ha_discovery.h"
+#include "poll_answer.h"
 #include "smoke_packet.h"
 #include "gateway_diag.h"
 #include "radio_task.h"
@@ -53,6 +54,7 @@
 
 #include "hardware_pins.h"
 
+static_assert(POLL_ANSWER_PACKET_LEN == VERISURE_PACKET_LEN, "poll_answer.h packet length");
 static_assert(PIC_TOKEN_MAX_CAMERAS == DOWNLINK_MAX_CAMERAS,
               "picture token and downlink slots are per camera: keep equal");
 static_assert(DUTY_MAX_CAMERAS == DOWNLINK_MAX_CAMERAS,
@@ -149,6 +151,42 @@ static void calRecordPair(const uint8_t id[8], int16_t rssi1, int8_t fe1, int16_
 }
 
 /**
+ * @brief Deadline guard shared by every downlink answer: true (and counted, logged) when the
+ *        frame is too old for an answer to arrive within the device's short RX window.
+ */
+static bool pollAnswerLate(const char* tag, const char* deviceId, const char* what,
+                           uint32_t frameStartUs) {
+    uint32_t ageUs = 0;
+    if (pollAnswerInTime(radioNowUs(), frameStartUs, POLL_ANSWER_MAX_AGE_MS, &ageUs)) return false;
+    g_radioLoopDiag.pollLate++;
+    Serial.printf("%s %s: %s skipped, frame is %lu ms old (limit %u ms)\n", tag, deviceId, what,
+                  (unsigned long)(ageUs / 1000), (unsigned)POLL_ANSWER_MAX_AGE_MS);
+    return true;
+}
+
+/**
+ * @brief Hands a sealed answer to the radio task (recording its age for the diagnostics).
+ *        evalDelay applies the RADIO_EVAL "polldelay" CLI setting.
+ * @return false when the radio command queue was full (logged).
+ */
+static bool queuePollAnswer(const char* tag, const char* deviceId, const char* what,
+                            const uint8_t pkt[POLL_ANSWER_PACKET_LEN], uint32_t frameStartUs,
+                            bool evalDelay) {
+    const uint32_t sendAgeUs = radioNowUs() - frameStartUs;
+    if (sendAgeUs > g_radioLoopDiag.maxPollAnswerAgeUs) g_radioLoopDiag.maxPollAnswerAgeUs = sendAgeUs;
+#ifdef RADIO_EVAL
+    if (evalDelay && g_radioEvalPollDelayMs) delay(g_radioEvalPollDelayMs);   // CLI polldelay: provoke txLate
+#else
+    (void)evalDelay;
+#endif
+    if (!radioRequestTx(pkt, frameStartUs)) {
+        Serial.printf("%s %s: %s not queued (radio command queue full)\n", tag, deviceId, what);
+        return false;
+    }
+    return true;
+}
+
+/**
  * @brief Answer a camera poll (see downlink.h) with the alarm state and any queued
  *        picture command. Called right after the poll was authenticated, because the
  *        camera only listens for ~0.1 s.
@@ -171,13 +209,7 @@ static void answerCameraPollNow(const VerisureTelemetry& t, uint32_t frameStartU
     imageReceiverPollSeen(t.deviceId);   // may queue a resend for a picture that lost its end
     // Deadline guard: BEFORE the key derivation and downlinkCommandForPoll, so that a pending
     // resend/command is not consumed by an answer that is skipped (it stays queued for the next poll)
-    const uint32_t ageUs = radioNowUs() - frameStartUs;
-    if (ageUs > POLL_ANSWER_MAX_AGE_MS * 1000UL) {
-        g_radioLoopDiag.pollLate++;
-        Serial.printf("[Downlink] %s: poll answer skipped, poll frame is %lu ms old (limit %u ms)\n",
-                      t.deviceId, (unsigned long)(ageUs / 1000), (unsigned)POLL_ANSWER_MAX_AGE_MS);
-        return;
-    }
+    if (pollAnswerLate("[Downlink]", t.deviceId, "poll answer", frameStartUs)) return;
     if (!cryptoDeriveDeviceKey(ConfigManager::get().masterKey, t.deviceId, key)) return;
     uint8_t cmd = downlinkCommandForPoll(t.deviceId, state, &first, &map);
     const bool advPch = (cmd != DOWNLINK_CMD_RESEND) && ConfigManager::get().pchEnabled &&
@@ -186,21 +218,8 @@ static void answerCameraPollNow(const VerisureTelemetry& t, uint32_t frameStartU
                         ? (uint8_t)(DL_FLAG_TOKEN | (advPch ? DL_FLAG_PCH : 0))
                         : 0;
     downlinkBuildPlain(t.counter, armed, cmd, first, map, plain, flags, DL_PCH_CH_869525);
-    memcpy(pkt, t.deviceId, 8);
-    bool ok = cryptoEncryptPayload(key, plain, &pkt[8]);
-    memset(key, 0, sizeof(key));
-    if (!ok) return;
-    {
-        const uint32_t sendAgeUs = radioNowUs() - frameStartUs;
-        if (sendAgeUs > g_radioLoopDiag.maxPollAnswerAgeUs) g_radioLoopDiag.maxPollAnswerAgeUs = sendAgeUs;
-    }
-#ifdef RADIO_EVAL
-    if (g_radioEvalPollDelayMs) delay(g_radioEvalPollDelayMs);   // CLI polldelay: provoke txLate
-#endif
-    if (!radioRequestTx(pkt, frameStartUs)) {
-        Serial.printf("[Downlink] %s: poll answer not queued (radio command queue full)\n", t.deviceId);
-        return;
-    }
+    if (!pollAnswerSeal(t.deviceId, key, plain, pkt)) return;
+    if (!queuePollAnswer("[Downlink]", t.deviceId, "poll answer", pkt, frameStartUs, true)) return;
     if (cmd != DOWNLINK_CMD_RESEND) imageReceiverNotePollAnswer(t.deviceId, advPch);
     pictureTokenOnPollAnswered(t.deviceId, cmd == DOWNLINK_CMD_RESEND, (uint32_t)millis());
     g_radioLoopDiag.pollAnswers++;
@@ -238,13 +257,7 @@ static void answerCameraTokenReqNow(const VerisureTelemetry& t, uint32_t frameSt
         Serial.printf("[Token] %s token request without persistent counter: not answered\n", t.deviceId);
         return;
     }
-    const uint32_t ageUs = radioNowUs() - frameStartUs;
-    if (ageUs > POLL_ANSWER_MAX_AGE_MS * 1000UL) {
-        g_radioLoopDiag.pollLate++;
-        Serial.printf("[Token] %s: 0xBB answer skipped, frame is %lu ms old (limit %u ms)\n",
-                      t.deviceId, (unsigned long)(ageUs / 1000), (unsigned)POLL_ANSWER_MAX_AGE_MS);
-        return;
-    }
+    if (pollAnswerLate("[Token]", t.deviceId, "0xBB answer", frameStartUs)) return;
     if (!cryptoDeriveDeviceKey(ConfigManager::get().masterKey, t.deviceId, key)) return;
 
     const uint32_t nowMs = (uint32_t)millis();
@@ -260,23 +273,9 @@ static void answerCameraTokenReqNow(const VerisureTelemetry& t, uint32_t frameSt
                                     (granted ? DL_FLAG_GRANT : DL_FLAG_HOLD));
     const bool armed = downlinkArmed();
     downlinkBuildPlain(t.counter, armed, 0, 0, 0, plain, flags, DL_PCH_CH_869525);
-    memcpy(pkt, t.deviceId, 8);
-    bool ok = cryptoEncryptPayload(key, plain, &pkt[8]);
-    memset(key, 0, sizeof(key));
-    if (!ok) {
-        if (granted && !wasActiveHolder) pictureTokenRelease(t.deviceId, nowMs);
-        return;
-    }
-    {
-        const uint32_t sendAgeUs = radioNowUs() - frameStartUs;
-        if (sendAgeUs > g_radioLoopDiag.maxPollAnswerAgeUs) g_radioLoopDiag.maxPollAnswerAgeUs = sendAgeUs;
-    }
-#ifdef RADIO_EVAL
-    if (g_radioEvalPollDelayMs) delay(g_radioEvalPollDelayMs);
-#endif
-    if (!radioRequestTx(pkt, frameStartUs)) {
-        Serial.printf("[Token] %s: 0xBB answer not queued (radio command queue full)\n", t.deviceId);
-        if (granted && !wasActiveHolder) pictureTokenRelease(t.deviceId, nowMs);
+    if (!pollAnswerSeal(t.deviceId, key, plain, pkt) ||
+        !queuePollAnswer("[Token]", t.deviceId, "0xBB answer", pkt, frameStartUs, true)) {
+        if (granted && !wasActiveHolder) pictureTokenRelease(t.deviceId, nowMs);   // nothing sent
         return;
     }
     imageReceiverNotePollAnswer(t.deviceId, advPch);
@@ -304,13 +303,7 @@ static void answerSirenPoll(const VerisureTelemetry& t, uint32_t frameStartUs) {
                       t.deviceId);
         return;
     }
-    const uint32_t ageUs = radioNowUs() - frameStartUs;
-    if (ageUs > POLL_ANSWER_MAX_AGE_MS * 1000UL) {
-        g_radioLoopDiag.pollLate++;
-        Serial.printf("[Downlink] %s: siren poll answer skipped, frame is %lu ms old (limit %u ms)\n",
-                      t.deviceId, (unsigned long)(ageUs / 1000), (unsigned)POLL_ANSWER_MAX_AGE_MS);
-        return;
-    }
+    if (pollAnswerLate("[Downlink]", t.deviceId, "siren poll answer", frameStartUs)) return;
     if (!cryptoDeriveDeviceKey(ConfigManager::get().masterKey, t.deviceId, key)) return;
     uint16_t first = 0;
     uint32_t map = 0;
@@ -320,18 +313,8 @@ static void answerSirenPoll(const VerisureTelemetry& t, uint32_t frameStartUs) {
     uint8_t sirenFlags = DL_SFLAG_FAST_WAKE_VALID |
                          (downlinkGetSirenFastWake(t.deviceId) ? DL_SFLAG_FAST_WAKE_ON : 0);
     downlinkBuildPlain(t.counter, armed, cmd, dur, map, plain, 0, tone, sirenFlags);
-    memcpy(pkt, t.deviceId, 8);
-    bool ok = cryptoEncryptPayload(key, plain, &pkt[8]);
-    memset(key, 0, sizeof(key));
-    if (!ok) return;
-    {
-        const uint32_t sendAgeUs = radioNowUs() - frameStartUs;
-        if (sendAgeUs > g_radioLoopDiag.maxPollAnswerAgeUs) g_radioLoopDiag.maxPollAnswerAgeUs = sendAgeUs;
-    }
-    if (!radioRequestTx(pkt, frameStartUs)) {
-        Serial.printf("[Downlink] %s: siren poll answer not queued (radio command queue full)\n", t.deviceId);
-        return;
-    }
+    if (!pollAnswerSeal(t.deviceId, key, plain, pkt)) return;
+    if (!queuePollAnswer("[Downlink]", t.deviceId, "siren poll answer", pkt, frameStartUs, false)) return;
     radioCancelWake(t.deviceId);
     g_radioLoopDiag.pollAnswers++;
     Serial.printf("[Downlink] -> %s (siren): armed %d, cmd 0x%02X (dur %u s, tone %u, poll %lu, state 0x%02X)\n",

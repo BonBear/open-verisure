@@ -1,0 +1,59 @@
+/*
+ * Hardware-free decisions of the GW-SD3 main loop: DC-DC bypass hysteresis, packet flags and the
+ * RTCC deadline arithmetic. main.c performs the actions; tests/test_smoke_firmware.c covers the
+ * decisions on the host.
+ */
+#ifndef POLICY_H
+#define POLICY_H
+
+#include <stdbool.h>
+#include <stdint.h>
+
+/* Low-battery flag threshold (post-TX AVDD reading). The board's supervisor pulls RESETn below
+ * ~2.65 V (bench 2026-11-29), so the warning must go out well above that: at 2750 mV a CR-2/3AZ
+ * still has some capacity left, and the flag is set on every packet from then on. */
+#define LOW_BATT_MV  2750u
+
+/* DC-DC bypass near the end of battery life. Series 1 has no automatic bypass: below ~2.4 V
+ * input (LN <= 100 mA, LP <= 10 mA) the buck drops out of regulation, so firmware switches
+ * DVDD/RFVDD straight to the battery. One post-TX reading below DCDC_BYPASS_MV enters bypass
+ * (the safe direction); DCDC_RETURN_READS readings in a row at or above DCDC_RETURN_MV return to
+ * regulation (Li-MnO2 recovers at rest and with temperature).
+ * Note: on GW-SD3 the board's supervisor resets the EFR32 below ~2.65 V, so with the pin reset
+ * enabled (production) the bypass threshold is normally not reached; it matters if that changes. */
+#define DCDC_BYPASS_MV     2500u
+#define DCDC_RETURN_MV     2650u
+#ifndef DCDC_RETURN_READS
+#define DCDC_RETURN_READS  6u
+#endif
+
+typedef struct {
+  bool     bypass;       /* DC-DC currently in bypass */
+  uint32_t good_reads;   /* consecutive readings >= DCDC_RETURN_MV while in bypass */
+} dcdc_state_t;
+
+typedef enum {
+  DCDC_KEEP,             /* no change */
+  DCDC_TO_BYPASS,        /* switch DVDD to the battery */
+  DCDC_TO_REGULATION,    /* back to low-noise regulation */
+} dcdc_action_t;
+
+/* Decides the DC-DC mode after a battery reading (mv = 0: no reading, no change). dcdc_ok = false
+ * means EMU_DCDCInit was refused and the board stays in bypass for good. Updates *st to the new
+ * mode; the caller performs the returned action. */
+dcdc_action_t policy_dcdc(dcdc_state_t *st, bool dcdc_ok, uint16_t mv);
+
+/* Adds PKT_FLAG_LOW_BATT for a reading below LOW_BATT_MV (mv = 0: no reading yet, no flag). */
+uint8_t policy_batt_flags(uint8_t flags, uint16_t mv);
+
+/* True once the RTCC tick counter has reached deadline (wrap-safe up to half the counter range). */
+bool policy_due(uint32_t now, uint32_t deadline);
+
+/* Next heartbeat deadline after one is sent: deadline + period, or now + period when the loop fell
+ * a whole period behind (no catch-up burst). */
+uint32_t policy_next_deadline(uint32_t now, uint32_t deadline, uint32_t period);
+
+/* The earlier of two future deadlines (wrap-safe). */
+uint32_t policy_earlier(uint32_t a, uint32_t b);
+
+#endif /* POLICY_H */
