@@ -1,0 +1,296 @@
+/**
+ * @file test_smoke_firmware.c
+ * @brief Host unit tests for the GW-SD3 smoke detector firmware (SMOKE_DETECTOR/firmware/src):
+ *        packet layout and CRC-16, battery percentage, and the persistent counter log on an
+ *        emulated flash (NOR write semantics, failed writes/erases, power cut between steps).
+ *
+ * Run through pytest (tests/test_smoke_firmware.py), or by hand:
+ *   gcc -Wall -Wextra -Werror -fsanitize=address,undefined -DHOST_TEST -I tests/smoke_host \
+ *       -I SMOKE_DETECTOR/firmware/src tests/test_smoke_firmware.c \
+ *       SMOKE_DETECTOR/firmware/src/packet.c SMOKE_DETECTOR/firmware/src/battery.c \
+ *       SMOKE_DETECTOR/firmware/src/ctr_log.c -o test_smoke && ./test_smoke
+ */
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+
+#include "battery.h"
+#include "ctr_log.h"
+#include "em_device.h"
+#include "em_msc.h"
+#include "packet.h"
+
+static int g_failures = 0;
+static int g_tests = 0;
+
+#define CHECK(cond) do { \
+    if (!(cond)) { \
+        fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); \
+        g_failures++; \
+        return; \
+    } \
+} while (0)
+
+#define CHECK_EQ(a, b) do { \
+    unsigned long _va = (unsigned long)(a); \
+    unsigned long _vb = (unsigned long)(b); \
+    if (_va != _vb) { \
+        fprintf(stderr, "FAIL %s:%d: %s = 0x%lX, expected 0x%lX\n", \
+                __FILE__, __LINE__, #a, _va, _vb); \
+        g_failures++; \
+        return; \
+    } \
+} while (0)
+
+#define RUN(fn) do { g_tests++; fn(); } while (0)
+
+/* ---------------------------------------------------------------- emulated flash (em_msc.h) */
+
+#define PAGE_WORDS  (FLASH_PAGE_SIZE / 4u)
+
+uint32_t g_host_flash[2u * PAGE_WORDS];
+static int s_fail_write_at = -1;   /* fail the n-th MSC_WriteWord (0-based), -1 = never */
+static int s_fail_erase_at = -1;
+static int s_writes, s_erases;
+static int s_msc_open;
+
+static uint32_t *page_a(void) { return &g_host_flash[0]; }
+static uint32_t *page_b(void) { return &g_host_flash[PAGE_WORDS]; }
+
+static void flash_reset(void)
+{
+  memset(g_host_flash, 0xFF, sizeof(g_host_flash));
+  s_fail_write_at = s_fail_erase_at = -1;
+  s_writes = s_erases = s_msc_open = 0;
+}
+
+static bool in_flash(const uint32_t *p)
+{
+  return p >= g_host_flash && p < g_host_flash + 2u * PAGE_WORDS;
+}
+
+void MSC_Init(void) { s_msc_open++; }
+void MSC_Deinit(void) { s_msc_open--; }
+
+MSC_Status_TypeDef MSC_WriteWord(uint32_t *address, void const *data, uint32_t numBytes)
+{
+  if (!in_flash(address) || numBytes != 4u) {
+    return mscReturnInvalidAddr;
+  }
+  if (s_writes++ == s_fail_write_at) {
+    return mscReturnTimeOut;
+  }
+  uint32_t v;
+  memcpy(&v, data, 4u);
+  *address &= v;                     /* NOR: a write can only clear bits */
+  return mscReturnOk;
+}
+
+MSC_Status_TypeDef MSC_ErasePage(uint32_t *startAddress)
+{
+  if (startAddress != page_a() && startAddress != page_b()) {
+    return mscReturnInvalidAddr;
+  }
+  if (s_erases++ == s_fail_erase_at) {
+    return mscReturnTimeOut;
+  }
+  memset(startAddress, 0xFF, FLASH_PAGE_SIZE);
+  return mscReturnOk;
+}
+
+/* ---------------------------------------------------------------- packet.c */
+
+static void test_crc16_check_value(void)
+{
+  /* poly 0x8005, init 0xFFFF, MSB first, no reflection/xorout = CRC-16/CMS: check 0xAEE7 */
+  const uint8_t msg[] = "123456789";
+  CHECK_EQ(pkt_crc16(msg, 9u), 0xAEE7u);
+  CHECK_EQ(pkt_crc16(msg, 0u), 0xFFFFu);
+}
+
+static void test_plain_layout(void)
+{
+  const pkt_fields_t f = {
+    .counter = 0x12345678u, .flags = PKT_FLAG_ALARM | PKT_FLAG_BOOT, .rst_cause = PKT_RST_WATCHDOG,
+    .batt_pct = 57u, .batt_mv = 2843u, .diag0 = PKT_TYPE_SMOKE_STATUS,
+    .diag1 = PKT_SMOKE_TEST | PKT_SMOKE_HEARTBEAT,
+  };
+  uint8_t p[16];
+  pkt_build_plain("3EA8W6D6", &f, p);
+  CHECK_EQ(p[0], 0x56u);
+  CHECK_EQ(p[1], 0x78u);
+  CHECK_EQ(p[2], 0x01u | 0x08u | PKT_FLAG_CTR32 | (2u << 6));
+  CHECK_EQ(p[3], 57u);
+  CHECK_EQ((p[4] << 8) | p[5], 2843u);
+  CHECK(memcmp(&p[6], "3EA8", 4u) == 0);
+  CHECK(p[10] == 'V' && p[11] == 'S');
+  CHECK_EQ(p[12], 0x5Du);
+  CHECK_EQ(p[13], 0x0Cu);
+  CHECK_EQ(p[14], 0x34u);
+  CHECK_EQ(p[15], 0x12u);
+}
+
+static void test_plain_masks_reserved_bits(void)
+{
+  /* flags above bit 4 and reset causes above 3 must not leak into CTR32 / the cause field */
+  const pkt_fields_t f = { .counter = 1u, .flags = 0xFFu, .rst_cause = 0xFFu };
+  uint8_t p[16];
+  pkt_build_plain("AAAAAAAA", &f, p);
+  CHECK_EQ(p[2], 0x1Fu | PKT_FLAG_CTR32 | 0xC0u);
+  /* the door shock flag (bit 1) stays whatever the caller passes; smoke code never sets it */
+}
+
+static void test_frame(void)
+{
+  uint8_t cipher[16];
+  uint8_t frame[PKT_AIR_LEN];
+  for (unsigned i = 0; i < 16u; i++) {
+    cipher[i] = (uint8_t)(0xA0u + i);
+  }
+  pkt_build_frame("3EA8W6D6", cipher, frame);
+  CHECK(memcmp(frame, "3EA8W6D6", 8u) == 0);
+  CHECK(memcmp(&frame[8], cipher, 16u) == 0);
+  const uint16_t crc = pkt_crc16(frame, PKT_LEN);
+  CHECK_EQ(frame[24], crc >> 8);
+  CHECK_EQ(frame[25], crc & 0xFFu);
+  /* a receiver running the CRC over the whole frame incl. the CRC gets 0 */
+  CHECK_EQ(pkt_crc16(frame, PKT_AIR_LEN), 0u);
+}
+
+/* ---------------------------------------------------------------- battery.c */
+
+static void test_battery_pct(void)
+{
+  CHECK_EQ(battery_pct(3300u), 100u);
+  CHECK_EQ(battery_pct(3000u), 100u);
+  CHECK_EQ(battery_pct(2999u), 99u);
+  CHECK_EQ(battery_pct(2825u), 50u);
+  CHECK_EQ(battery_pct(BATT_EMPTY_MV + 1u), 0u);
+  CHECK_EQ(battery_pct(BATT_EMPTY_MV), 0u);
+  CHECK_EQ(battery_pct(2000u), 0u);
+  CHECK_EQ(battery_pct(0u), 0u);
+  for (uint32_t mv = 2000u; mv < 3100u; mv++) {          /* monotonic, never above 100 */
+    CHECK(battery_pct((uint16_t)mv) <= 100u);
+    CHECK(battery_pct((uint16_t)mv) <= battery_pct((uint16_t)(mv + 1u)));
+  }
+}
+
+/* ---------------------------------------------------------------- ctr_log.c */
+
+static void test_ctr_first_boot(void)
+{
+  uint32_t ctr = 0;
+  flash_reset();
+  CHECK(ctr_log_init(&ctr));
+  CHECK_EQ(ctr, 1u << 8);                 /* block 0 is never used */
+  CHECK_EQ(page_a()[0], 1u);
+  CHECK_EQ(s_msc_open, 0);
+  /* counters inside the logged block need no flash write */
+  const int w = s_writes;
+  CHECK(ctr_log_reserve(ctr));
+  CHECK(ctr_log_reserve(ctr + 255u));
+  CHECK_EQ(s_writes, w);
+}
+
+static void test_ctr_reboot_continues(void)
+{
+  uint32_t ctr = 0;
+  flash_reset();
+  CHECK(ctr_log_init(&ctr));
+  CHECK(ctr_log_reserve(ctr + 256u));     /* next block gets logged */
+  CHECK_EQ(page_a()[1], 2u);
+  CHECK(ctr_log_init(&ctr));              /* "reboot": never reuse a sent block */
+  CHECK_EQ(ctr, 3u << 8);
+  CHECK_EQ(page_a()[2], 3u);
+}
+
+static void test_ctr_never_backwards(void)
+{
+  uint32_t ctr = 0;
+  flash_reset();
+  CHECK(ctr_log_init(&ctr));
+  CHECK(ctr_log_reserve(ctr + 512u));     /* block 3 */
+  CHECK(!ctr_log_reserve(ctr));           /* block 1 again: refused */
+  CHECK(!ctr_log_reserve(0x000000FFu));   /* block 0 (32-bit wrap): refused */
+}
+
+static void test_ctr_page_rollover(void)
+{
+  uint32_t ctr = 0;
+  flash_reset();
+  for (uint32_t i = 0; i < PAGE_WORDS; i++) {
+    page_a()[i] = i + 1u;                 /* page A full, newest block = PAGE_WORDS */
+  }
+  CHECK(ctr_log_init(&ctr));
+  CHECK_EQ(ctr, (PAGE_WORDS + 1u) << 8);
+  CHECK_EQ(page_b()[0], PAGE_WORDS + 1u); /* written to the other page first ... */
+  CHECK_EQ(page_a()[0], 0xFFFFFFFFu);     /* ... then the full page is erased */
+  CHECK(ctr_log_init(&ctr));
+  CHECK_EQ(ctr, (PAGE_WORDS + 2u) << 8);
+  CHECK_EQ(page_b()[1], PAGE_WORDS + 2u);
+}
+
+static void test_ctr_power_cut_during_rollover(void)
+{
+  uint32_t ctr = 0;
+  flash_reset();
+  for (uint32_t i = 0; i < PAGE_WORDS; i++) {
+    page_a()[i] = i + 1u;
+  }
+  s_fail_erase_at = 0;                    /* B written, erase of A "lost" (power cut) */
+  CHECK(!ctr_log_init(&ctr));
+  CHECK_EQ(page_b()[0], PAGE_WORDS + 1u);
+  s_fail_erase_at = -1;
+  CHECK(ctr_log_init(&ctr));              /* both pages hold data: highest block wins */
+  CHECK_EQ(ctr, (PAGE_WORDS + 2u) << 8);
+}
+
+static void test_ctr_failed_write(void)
+{
+  uint32_t ctr = 0;
+  flash_reset();
+  s_fail_write_at = 0;
+  CHECK(!ctr_log_init(&ctr));             /* never send a counter that is not logged */
+  CHECK_EQ(page_a()[0], 0xFFFFFFFFu);
+  CHECK(!ctr_log_reserve(ctr));
+}
+
+static void test_ctr_corrupt_word_ignored(void)
+{
+  uint32_t ctr = 0;
+  flash_reset();
+  page_a()[0] = 5u;
+  page_a()[1] = 0x12345678u;              /* above CTR_BLOCK_MAX: not a block, e.g. a torn write */
+  CHECK(ctr_log_init(&ctr));
+  CHECK_EQ(ctr, 6u << 8);
+  CHECK_EQ(page_a()[2], 6u);
+}
+
+static void test_ctr_exhausted(void)
+{
+  uint32_t ctr = 0;
+  flash_reset();
+  page_a()[0] = 0x00FFFFFFu;              /* last block used: nothing may be sent any more */
+  CHECK(!ctr_log_init(&ctr));
+  CHECK_EQ(page_a()[1], 0xFFFFFFFFu);
+}
+
+int main(void)
+{
+  RUN(test_crc16_check_value);
+  RUN(test_plain_layout);
+  RUN(test_plain_masks_reserved_bits);
+  RUN(test_frame);
+  RUN(test_battery_pct);
+  RUN(test_ctr_first_boot);
+  RUN(test_ctr_reboot_continues);
+  RUN(test_ctr_never_backwards);
+  RUN(test_ctr_page_rollover);
+  RUN(test_ctr_power_cut_during_rollover);
+  RUN(test_ctr_failed_write);
+  RUN(test_ctr_corrupt_word_ignored);
+  RUN(test_ctr_exhausted);
+  printf("%d tests, %d failures\n", g_tests, g_failures);
+  return g_failures ? 1 : 0;
+}

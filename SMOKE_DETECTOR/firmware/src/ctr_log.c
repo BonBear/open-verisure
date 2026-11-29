@@ -1,11 +1,14 @@
 #include "ctr_log.h"
 
+#include <stdint.h>
+
 #include "em_device.h"
 #include "em_msc.h"
 
 #define CTR_PAGE_SIZE   FLASH_PAGE_SIZE
-#define CTR_PAGE_A      (FLASH_BASE + FLASH_SIZE - 2u * CTR_PAGE_SIZE)
-#define CTR_PAGE_B      (FLASH_BASE + FLASH_SIZE - 1u * CTR_PAGE_SIZE)
+/* uintptr_t so the host tests can map the pages onto a RAM array (same width on the target). */
+#define CTR_PAGE_A      ((uintptr_t)FLASH_BASE + FLASH_SIZE - 2u * CTR_PAGE_SIZE)
+#define CTR_PAGE_B      ((uintptr_t)FLASH_BASE + FLASH_SIZE - 1u * CTR_PAGE_SIZE)
 #define CTR_WORDS       (CTR_PAGE_SIZE / 4u)
 #define CTR_EMPTY       0xFFFFFFFFu
 #define CTR_BLOCK_MAX   0x00FFFFFFu
@@ -14,7 +17,7 @@
 static uint32_t s_logged_block;
 
 /* Highest block in a page and the index of the first free word (CTR_WORDS when full). */
-static uint32_t page_scan(uint32_t base, uint32_t *free_idx)
+static uint32_t page_scan(uintptr_t base, uint32_t *free_idx)
 {
   const volatile uint32_t *w = (const volatile uint32_t *)base;
   uint32_t max = 0u;
@@ -29,13 +32,13 @@ static uint32_t page_scan(uint32_t base, uint32_t *free_idx)
   return max;
 }
 
-static bool flash_write(uint32_t addr, uint32_t value)
+static bool flash_write(uintptr_t addr, uint32_t value)
 {
   return MSC_WriteWord((uint32_t *)addr, &value, sizeof(value)) == mscReturnOk &&
          *(const volatile uint32_t *)addr == value;   /* read back: a failed write never counts */
 }
 
-static bool flash_erase(uint32_t addr)
+static bool flash_erase(uintptr_t addr)
 {
   return MSC_ErasePage((uint32_t *)addr) == mscReturnOk;
 }
@@ -48,8 +51,8 @@ static bool log_block(uint32_t block)
   const uint32_t max_a = page_scan(CTR_PAGE_A, &free_a);
   const uint32_t max_b = page_scan(CTR_PAGE_B, &free_b);
   const bool use_a = (max_a >= max_b);
-  const uint32_t cur = use_a ? CTR_PAGE_A : CTR_PAGE_B;
-  const uint32_t oth = use_a ? CTR_PAGE_B : CTR_PAGE_A;
+  const uintptr_t cur = use_a ? CTR_PAGE_A : CTR_PAGE_B;
+  const uintptr_t oth = use_a ? CTR_PAGE_B : CTR_PAGE_A;
   const uint32_t cur_free = use_a ? free_a : free_b;
   const uint32_t oth_free = use_a ? free_b : free_a;
   bool ok;
