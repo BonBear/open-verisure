@@ -21,7 +21,7 @@ for the next packet, since a read right after EM2 wake is up to ~120 mV low;
 low-battery flag below 2750 mV, battery percentage 0 % at 2650 mV, see "Low battery" below). Between packets the MCU sleeps in EM2: the RTCC on the
 32.768 kHz LFXO (LFRCO fallback) wakes it and RAIL is put to sleep around it. The first 5 s after
 reset stay in EM0 so SWD can attach (flashing also worked while asleep on the bench).
-Not done yet: smoke chamber result (production `PB11` trigger), tamper (the `TPR` pad is not traced), alarm sound. The firmware starts the DC-DC (`EMU_DCDCInit`, 1.8 V) before the HFXO: DVDD, RFVDD and the TX balun feed sit on the DC-DC output (4.7 µH inductor `4R7` between VREGSW pin 38 and DVDD pin 40), and the HFXO never became ready on a board where the reset-default path left that rail at 0 V. Measured on the bench board at 3.0 V (2026-11-29): EM0 debug window ~4.8 mA, EM2 between packets ~2.0–2.4 µA, TX peaks ~25–36 mA (stock firmware: ~2–3 µA floor, 5–16 µA average). EM2 A/B in one recording (2026-11-29, `3EA8W6D6`, 3.0 V, current firmware): the floor is 7.6 µA with the Saleae Logic 4 clipped on and **1.6 µA** after the clips were removed (the ~1 MΩ inputs on the high `PB12`/`PA4` lines drew 6.0 µA), 2.9 µA mean between packets. Short ~0.27 mA, ~3.5 ms pulses about every 360 ms (in pairs 2 ms apart) are the DC-DC's low-power refresh in EM2: an A/B build that toggled LN and bypass every 20 s in one recording (3.0 V, probes on) showed them only in DC-DC mode, and DC-DC still averaged ~0.6 µA less than bypass (8.85 vs 9.45 µA mean). A sticky high-current state (EM0 ~23 mA, DECOUPLE at 2.67 V) was seen once; it persisted across short Otii power cycles and cleared after the board was left unpowered (cause not proven, latch-up suspected).
+Not done yet: smoke chamber result (production `PB11` trigger), tamper (the `TPR` pad is not traced), alarm sound. The firmware starts the DC-DC (`EMU_DCDCInit`, 1.8 V) before the HFXO: DVDD, RFVDD and the TX balun feed sit on the DC-DC output (4.7 µH inductor `4R7` between VREGSW pin 38 and DVDD pin 40), and the HFXO never became ready on a board where the reset-default path left that rail at 0 V. Measured on the bench board at 3.0 V (2026-11-29): EM0 debug window ~4.8 mA, EM2 between packets ~2.0–2.4 µA, TX peaks ~25–36 mA (stock firmware: ~2–3 µA floor, 5–16 µA average). EM2 A/B in one recording (2026-11-29, `3EA8W6D6`, 3.0 V, current firmware): the floor is 7.6 µA with the Saleae Logic 4 clipped on and **1.6 µA** after the clips were removed (the ~1 MΩ inputs on the high `PB12`/`PA4` lines drew 6.0 µA), 2.9 µA mean between packets. Short ~0.27 mA, ~3.5 ms pulses about every 360 ms (in pairs 2 ms apart) are the DC-DC's low-power refresh in EM2: an A/B build that toggled LN and bypass every 20 s in one recording (3.0 V, probes on) showed them only in DC-DC mode, and DC-DC still averaged ~0.6 µA less than bypass (8.85 vs 9.45 µA mean). The EM2 settings are already at emlib's lowest-power choice: every `em234LoadCurrent_uA` below 75 µA selects the same (lowest) LP comparator bias, `LPVREFDUTYEN` is on and the hysteresis comes from DEVINFO; only a lower EM2 DVDD would save more, at the risk of a DVDD brown-out, so it is left at 1.8 V. A sticky high-current state (EM0 ~23 mA, DECOUPLE at 2.67 V) was seen once; it persisted across short Otii power cycles and cleared after the board was left unpowered (cause not proven, latch-up suspected).
 At every boot, after the battery read, the green (`PD13`) and red (`PD15`) LEDs blink together twice (150 ms on / 150 ms off) as a battery and boot check; `PF2` is held low only during the blink because the LEDs sit on its switched rail.
 `pins_init()` holds PC6 low: PC6 high switches the battery load-test MOSFET on (~220 mA through R1/R56). It also holds `PB11` (IC301 pin 21) as an input with a weak pull-down, so a floating line does not start chamber cycles (all builds except `CHAMBER_SCAN`, which samples it as a plain input). `IC301`/`IC81` sequence the chamber measurement, but the EFR32 sets the cadence with a `PB11` pulse (see "PB11 chamber trigger" below): without it the chamber is never measured, so the default build does not measure smoke yet.
 
@@ -102,6 +102,7 @@ make BUILD=build/pb11 EXTRA_CFLAGS=-DPB11_TEST    # bench: PB11 chamber trigger 
 make BUILD=build/bench EXTRA_CFLAGS=-DHEARTBEAT_PERIOD_S=10   # production code with a 10 s heartbeat
 make BUILD=build/noem2 EXTRA_CFLAGS="-DHEARTBEAT_PERIOD_S=10 -DBENCH_NO_EM2"  # EM1 instead of EM2 (never deploy)
 make BUILD=build/pinoff EXTRA_CFLAGS="-DHEARTBEAT_PERIOD_S=10 -DBENCH_PIN_RESET_OFF"  # ignore RESETn (never deploy)
+make BUILD=build/cp92 EXTRA_CFLAGS=-DCP92_PROBE   # bench: CP92 sensor probe, results over SWD (never deploy)
 ```
 
 `-DBENCH_NO_EM2` blocks EM2 (`EMU_EM2Block`), so the MCU sleeps in EM1 with the HF bus clock on.
@@ -124,6 +125,22 @@ low over SWD): a 1.5 s hold gave three `"test":"ON"` packets ~200-250 ms apart, 
 `"test":"OFF"` packets on release; a 0.1 s tap gave the release burst right after the press burst
 (not at the next heartbeat). Heartbeats kept their 10.0 s spacing.
 
+### CP92 sensor probe (`-DCP92_PROBE`)
+
+`src/cp92_probe.c` power-cycles `CP92` (load switch on `PF2`, active low) and records what `PF3`
+does: its idle level with no pull / pull-up / pull-down, edges after power-on and after host start
+pulses (1 ms and 18 ms low, as AM2302/DHT11 single-bus sensors expect), and an ADC trace of `PF3`.
+Results stay in `g_cp92_*` for SWD; the build runs without the watchdog.
+
+Bench result (2026-11-29, `3EA8W6D6`): `PF3` is **not a digital data line**. The sensor never drives
+it digitally (it follows the internal pull), the start pulses get no single-bus reply, and edges
+with the weak pull-up take 2.4-3.2 ms. Read with the ADC (no pull), `PF3` rises with a ~2-3 ms RC
+after power-on and settles within ~10 ms at a steady 835 ± 3 mV at 3.0 V (no drift over 2 s). The
+output is **ratiometric**: 0.2783 x VDD at 3.0 V and 0.2791 x VDD at 3.2 V. That fits a ratiometric
+humidity sensor (HIH-style: 0.279 would be ~19 % RH) or an NTC divider; a breath or warm-air test
+is needed to tell which quantity it is and to calibrate it. The stock firmware's ~45 ms `PF3`
+"pulse" is consistent with this power-on/settle/sample window.
+
 ### Low battery and watchdog
 
 The board's supervisor resets the EFR32 below ~2.65 V (see below), so the low-battery flag is set
@@ -132,7 +149,7 @@ below `LOW_BATT_MV` = 2750 mV (post-TX AVDD reading) and `battery_pct()` maps 26
 `low_battery: ON`, 20 %, 2723 mV. The boot reading right after a debugger reset can read ~30 mV
 high, so the flag may only appear from the second packet.
 
-`WDOG0` runs from the 1 kHz ULFRCO (also in EM2) with the longest period (256k cycles, ~256 s). It is armed right after the reset-cause read, so a hang or a failed radio/counter-log init at boot also resets and retries; the `CHAMBER_SCAN` and `RADIO_TEST_CW` probes never feed it and run without it.
+`WDOG0` runs from the 1 kHz ULFRCO (also in EM2) with the longest period (256k cycles, ~256 s). It is armed right after the reset-cause read, so a hang or a failed radio/counter-log init at boot also resets and retries; the `CHAMBER_SCAN`, `RADIO_TEST_CW` and `CP92_PROBE` probes never feed it and run without it.
 The main loop feeds it on every pass and never sleeps longer than `WDOG_FEED_MS` (60 s), so a hang
 in EM0 or a lost RTCC wake ends in a reset with cause "watchdog" in the next boot packet. Bench
 checks: `-DBENCH_WDOG_HANG -DWDOG_PERIOD=wdogPeriod_8k -DWDOG_FEED_MS=2000` hangs after the third

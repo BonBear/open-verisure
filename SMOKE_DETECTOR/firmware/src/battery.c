@@ -1,5 +1,6 @@
 #include "battery.h"
 
+#ifndef HOST_TEST   /* host tests (tests/test_smoke_firmware.c) only cover battery_pct() */
 #include "em_adc.h"
 #include "em_cmu.h"
 
@@ -47,6 +48,8 @@ uint16_t battery_read_mv(void)
   }
   return (uint16_t)((sum * ADC_FULLSCALE_MV) / (BATT_SAMPLES * 4095u));
 }
+
+#endif /* HOST_TEST */
 
 uint8_t battery_pct(uint16_t mv)
 {

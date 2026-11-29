@@ -109,7 +109,7 @@ Continuity traced on the bench (EFR32 QFN-48 pin numbers):
 | Net | Traced connection |
 | :--- | :--- |
 | `CP92` power | `CP92` pins 2+3 ← 3-pin load switch (`YK`, above `TP23`) output; switch input = VCC (EFR32 pin 34), switch control ← EFR32 pin 3 (`PF2`). Switch output reads 0 V in idle (sensor power-gated). |
-| `CP92` data | `CP92` pin 8 → EFR32 pin 4 (`PF3`); pins 9+10 GND; pins 1, 4–7 NC. Single data line → not I2C. |
+| `CP92` data | `CP92` pin 8 → EFR32 pin 4 (`PF3`); pins 9+10 GND; pins 1, 4–7 NC. Not I2C and not a digital single-bus: analog ratiometric output, ~835 mV at 3.0 V (0.278 x VDD), settles ~10 ms after power-on (`-DCP92_PROBE`, 2026-11-29). |
 | `IC301` control | `IC301` pin 21 → EFR32 pin 31 (`PB11`); pins 19+20 VCC. |
 | `IC301` ↔ `IC6` (DMM 2026-11-27) | `IC301` pin 5 → `IC6` pin 2 (`DO`) 0 Ω; pin 6 → `IC6` pin 6 (`CLK`) 0 Ω; pin 10 → `IC6` pin 5 (`DI`); pin 11 → `IC6` pin 1 (`/CS`) 47 Ω; pin 32 no link found (the earlier 1 Ω to `IC6` `GND` was the probe short). `IC301` is the SPI master and reads the sound clips from `IC6` itself. |
 | `IC301` → EFR32 reset (DMM 2026-11-28) | `IC301` pin 12 → diode anode; diode cathode (marking `A`, next to `IC6`) → pad `32` → debug pad `RES` = EFR32 `RESETn` (pin 12). Forward 0.6 V; no resistor to `GND` on either side (`RES` and pin 12 read OL; the earlier 2 kΩ was a probe short). `IC301` can only pull `RES` high, never reset the EFR32; most likely a pull-down on `RES` (factory jig or debugger) pulls pin 12 low so `IC301` sees it. |
