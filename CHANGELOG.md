@@ -9,6 +9,9 @@ All notable changes to this project. The format follows
 
 ### CI
 
+- Smoke detector firmware host tests (`tests/test_smoke_firmware.c`: packet layout, CRC-16,
+  `battery_pct`, counter log on an emulated NOR flash with failure injection) run in the pytest
+  job with ASan/UBSan. (#89)
 - New job "Smoke detector (EFR32FG14, arm-none-eabi-gcc)": builds `SMOKE_DETECTOR/firmware`
   (normal and carrier-test build, warnings are errors) against a cached sparse Gecko SDK v4.4.6;
   the RAIL library is cut out of the 1.3 GB release zip with HTTP range requests
@@ -32,6 +35,20 @@ All notable changes to this project. The format follows
   shows the detector as a door sensor.
 - HFXO `CTUNE` trimmed to `0x100` (`HFXO_CTUNE`): carrier error at the gateway went from −28.6 kHz
   to 0.0 kHz on the bench unit.
+- Test button (`PA0`) wakes the detector from EM2: a press or release sends an event of three
+  packets (new counter each) with the test bit set or cleared, plus a short chirp on press.
+  Heartbeat every 3600 s in production (`HEARTBEAT_PERIOD_S`, 10 s in bench builds). (#87)
+- Watchdog (`WDOG0` on the ULFRCO, ~256 s, armed at boot, fed at least every 60 s, also in EM2). (#88)
+- Low-battery flag below 2750 mV and 0 % at 2650 mV: a board-side supervisor pulls `RESETn` low
+  below ~2.65 V (1 ms pulses) and holds it low below ~2.3 V. Production keeps the pin reset; the
+  DC-DC bypass below 2500 mV is implemented but not reached with it. (#87, #88)
+- `CP92` turns out to be an analog, ratiometric output on `PF3`; the production build reads it
+  before every heartbeat into `g_cp92_code` (SWD only until RH vs. temperature is known). (#89, #90)
+- Bench builds: `PB11_TEST` counts external `PB11` edges, `BENCH_NO_EM2`, `BENCH_PIN_RESET_OFF`,
+  `CP92_PROBE`; `make variants` builds all of them. `tools/flash.py` resets and halts before
+  programming so the watchdog cannot interrupt it. (#87-#90)
+- Bench numbers on `3EA8W6D6`: EM2 floor 1.6 µA without logic-analyser probes (7.6 µA with them);
+  the ~360 ms EM2 current pulses are the DC-DC low-power refresh. (#87, #88)
 
 ### Tools
 
