@@ -62,6 +62,13 @@ volatile uint32_t g_ic301_tx_ok;      /* IC301_TEST: ic301_play frames sent / fa
 volatile uint32_t g_ic301_tx_fail;
 volatile uint32_t g_ic301_busy_ms;    /* ms PA4 was low after the last command */
 #endif
+#ifdef PB11_TEST
+#define PB11_PORT       gpioPortB
+#define PB11_PIN        11u
+#define PB11_PULSE_US   10u       /* stock firmware: ~10.6 us high pulse */
+#define PB11_PERIOD_MS  4000u     /* stock firmware: one pulse every 4.000 s */
+volatile uint32_t g_pb11_pulses;  /* PB11_TEST: trigger pulses sent */
+#endif
 
 /* Busy wait on the RAIL microsecond timer. The DWT cycle counter is not used: a debugger
  * that disconnects clears DEMCR.TRCENA and stops it (the loop then never ended). */
@@ -73,6 +80,22 @@ static void delay_ms(uint32_t ms)
     }
   }
 }
+
+#ifdef PB11_TEST
+/* Bench probe: one high pulse on PB11 (EFR32 pin 31 -> IC301 pin 21), the chamber trigger
+ * seen in the stock firmware. Interrupts are masked so the pulse width stays ~10 us. */
+static void pb11_pulse(void)
+{
+  __disable_irq();
+  GPIO_PinModeSet(PB11_PORT, PB11_PIN, gpioModePushPull, 1);
+  const uint32_t start = radio_time_us();
+  while ((radio_time_us() - start) < PB11_PULSE_US) {
+  }
+  GPIO_PinModeSet(PB11_PORT, PB11_PIN, gpioModeInputPull, 0);   /* back to weak pull-down */
+  __enable_irq();
+  g_pb11_pulses++;
+}
+#endif
 
 static uint8_t reset_cause(void)
 {
@@ -187,6 +210,11 @@ int main(void)
   }
   clocks_init();
   ic301_init();                    /* PB12 idles high, PA4 input */
+#ifdef PB11_TEST
+  /* Idle as input with a weak pull-down, driven only during the pulse: IC301 pin 21 may also
+   * drive this line (short pulses seen on W6D6 with PB11 unconfigured, 2026-11-29). */
+  GPIO_PinModeSet(PB11_PORT, PB11_PIN, gpioModeInputPull, 0);
+#endif
 
   uint32_t ctr;
   if (!ctr_log_init(&ctr)) {
@@ -267,6 +295,14 @@ int main(void)
       delay_ms(DEBUG_WINDOW_MS);
       first_sleep = false;
     }
+#ifdef PB11_TEST
+    /* Bench probe: three 4 s trigger periods per packet (packet period ~12 s in this build). */
+    for (uint32_t k = 0; k < 3u; k++) {
+      pb11_pulse();
+      power_sleep_ms(PB11_PERIOD_MS);
+    }
+#else
     power_sleep_ms(SEND_PERIOD_MS);
+#endif
   }
 }

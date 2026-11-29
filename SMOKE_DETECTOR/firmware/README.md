@@ -95,6 +95,7 @@ make BUILD=build/chamber EXTRA_CFLAGS=-DCHAMBER_SCAN  # bench GPIO/ADC chamber p
 
 ```bash
 make BUILD=build/ic301 EXTRA_CFLAGS=-DIC301_TEST  # bench: chirp after every packet (never deploy)
+make BUILD=build/pb11 EXTRA_CFLAGS=-DPB11_TEST    # bench: PB11 chamber trigger every 4 s (never deploy)
 ```
 
 ### IC301 sound chip UART (`src/ic301.c`)
@@ -118,6 +119,19 @@ it the only change is the `PB12`/`PA4` pin setup.
 Bench result (2026-11-29, `3EA8W6D6`, speaker fitted, 3.0 V): the chirp is audible after every
 packet, `g_ic301_tx_ok` counts with no failures, `g_ic301_busy_ms` reads 100 ms (as with the stock
 firmware), and EM2 with `PB12` high stays at ~1.5–2 µA.
+
+### PB11 chamber trigger (`-DPB11_TEST`)
+
+With `-DPB11_TEST` the main loop sends a ~10 µs high pulse on `PB11` (pin 31 → IC301 pin 21)
+every 4 s, three per packet (packet period ~12 s in this build), and counts them in
+`g_pb11_pulses`. `PB11` idles as an input with a weak pull-down and is driven only during the
+pulse, because IC301 pin 21 may also drive the line.
+
+Bench result (2026-11-29, `3EA8W6D6`, 3.0 V, Saleae): the pulses measure 14–17 µs every 4.000 s,
+and IC301 answers every second pulse (8 s period) with a 2546 µs high window on `IC81` pin 12
+starting 6.45 ms after the pulse, the same timing as the stock firmware. So the EFR32 runs the
+chamber cycle through `PB11` and IC301 sequences `IC81`; how the result comes back is still open.
+Packets keep reaching the gateway (AUTHENTICATED).
 
 CI (job "Smoke detector" in `.github/workflows/build.yml`) runs the default and `RADIO_TEST_CW` builds on Ubuntu (the `CHAMBER_SCAN` probe is not built or analysed in CI) with the
 packaged `gcc-arm-none-eabi` and `src/config.h.example`; it takes the RAIL library out of
