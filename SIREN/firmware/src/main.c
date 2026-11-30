@@ -292,7 +292,7 @@ static void siren_handle_downlink_cmd(uint8_t cmd, uint8_t arg, uint8_t tone) {
             dur = (arg == 0U) ? ((t == 1U) ? 2U : 1U) : (uint16_t)arg;
             s_sound_repeat = (dur > SIREN_IC2_RETRIG_S) ? 1U : 0U;
         }
-        if (s_sound_repeat == 0U) {
+        if (arg > 0U || s_sound_repeat == 0U) {
             dur++;
         }
         if (dur > SIREN_MAX_SOUND_S) {
@@ -437,13 +437,29 @@ static void wait_wor_align(uint16_t tar_start, uint8_t rx_in_ms) {
 
 static int send_packet_at(uint8_t pkt_type, uint8_t pkt_arg, uint8_t listen_dl,
                           uint16_t tar_start, uint8_t rx_in_ms) {
-    uint16_t batt_mv = hal_read_batt_mv();
+    uint16_t batt_mv;
     uint32_t ctr = 0UL;
     uint8_t frame[24];
     uint8_t is_por = 0U;
     int tx_ok;
 
+    if (s_wor_active != 0U) {
+        cc1101_exit_wor_to_main();
+        s_wor_active = 0U;
+    } else {
+        if (listen_dl == 0U) {
+            hal_wor_arm_irq(0U);
+            __disable_interrupt();
+            __nop();
+            g_wor_irq = 0U;
+            __enable_interrupt();
+        }
+        cc1101_wake();
+    }
+
+    batt_mv = hal_read_batt_mv();
     if (ctr_next(batt_mv, &ctr) != 0) {
+        siren_radio_park();
         return -1;
     }
 
@@ -454,12 +470,6 @@ static int send_packet_at(uint8_t pkt_type, uint8_t pkt_arg, uint8_t listen_dl,
 
     build_uplink_frame(ctr, batt_mv, is_por, pkt_type, pkt_arg, frame);
 
-    if (s_wor_active != 0U) {
-        cc1101_exit_wor_to_main();
-        s_wor_active = 0U;
-    } else {
-        cc1101_wake();
-    }
     wait_wor_align(tar_start, rx_in_ms);
     tx_ok = cc1101_tx(frame);
     if (tx_ok == 0 && listen_dl != 0U) {

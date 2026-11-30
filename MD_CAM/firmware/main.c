@@ -337,8 +337,8 @@ bool radio_send_dma(void) {
  * @brief Enter PM2 until the Sleep Timer tick or a PIR edge on P1_7.
  * @pre CPU runs on HS RCOSC (clock_rcosc()).
  */
-static void enter_pm2(void) {
-    uint8_t pir_level;
+static void enter_pm2(bool pir_wake) {
+    uint8_t pir_level = 0;
     uint8_t d;
 
     // Switch to HS RCOSC and give at least one 32 kHz period before disabling interrupts
@@ -350,21 +350,28 @@ static void enter_pm2(void) {
 
     EA = 0;
 
-    // Arm P1_7 for the edge AWAY from the current level (P1ICON = PICTL bit 1)
-    pir_level = P1_7;
-    if (pir_level) {
-        PICTL |= 0x02;  // Falling edge: motion starts
+    if (pir_wake) {
+        // Arm P1_7 for the edge AWAY from the current level (P1ICON = PICTL bit 1)
+        pir_level = P1_7;
+        if (pir_level) {
+            PICTL |= 0x02;  // Falling edge: motion starts
+        } else {
+            PICTL &= ~0x02; // Rising edge: motion ends
+        }
+        P1IEN = 0x80;
+        P1IFG = 0x00;
+        P1IF = 0;
+        IEN2 |= 0x10;       // P1IE
     } else {
-        PICTL &= ~0x02; // Rising edge: motion ends
+        P1IEN = 0x00;
+        P1IFG = 0x00;
+        P1IF = 0;
+        IEN2 &= ~0x10;
     }
-    P1IEN = 0x80;
-    P1IFG = 0x00;
-    P1IF = 0;
-    IEN2 |= 0x10;       // P1IE
 
     // Race check: level changed while arming, or a tick, edge, or HW IRQ is already pending
-    if (P1_7 != pir_level || g_tick || g_pir_edge ||
-        (IRCON & 0x80) || (IRCON2 & 0x08)) {
+    if ((pir_wake && (P1_7 != pir_level || (IRCON2 & 0x08))) ||
+        g_tick || g_pir_edge || (IRCON & 0x80)) {
         EA = 1;
         return;
     }
@@ -1160,14 +1167,38 @@ static void bf_power_off(void) {
 // the tamper switch and count. Whatever needs the crystal switches to it first: transmit()
 // (so cam_poll too), bf_power_on() and battery_guard(); bf_on is only set by bf_power_on(),
 // so the delay_ms() path with the Blackfin on runs on the crystal.
-static uint16_t cam_sleep(void) {
+static uint16_t cam_sleep_mode(bool pir_wake) {
+    uint8_t already_tick;
+
+    EA = 0;
+    already_tick = g_tick;
     g_tick = 0;
     g_pir_edge = 0;
+    EA = 1;
+    if (already_tick) {
+        WDT_FEED();
+        return (uint16_t)(BF_TICKS_PER_S / 2);
+    }
     if (!(CLKCON & 0x40))   // on the crystal: switch (clock_rcosc would start it otherwise)
         clock_rcosc();
-    enter_pm2();
+    enter_pm2(pir_wake);
     WDT_FEED();
-    return g_tick ? (uint16_t)(BF_TICKS_PER_S / 2) : 1;   // one 0.5 s tick
+    EA = 0;
+    already_tick = g_tick;
+    g_tick = 0;
+    EA = 1;
+    return already_tick ? (uint16_t)(BF_TICKS_PER_S / 2) : 1;   // one 0.5 s tick
+}
+
+static uint16_t cam_sleep(void) {
+    return cam_sleep_mode(true);
+}
+
+static void cam_sleep_ticks(uint16_t rem) {
+    while (rem) {
+        uint16_t dt = cam_sleep_mode(false);
+        rem = (dt >= rem) ? 0 : (rem - dt);
+    }
 }
 #endif
 
@@ -1221,12 +1252,17 @@ static void cam_tamper_step(void) {
         cam.tamper_cnt = 0;
     }
     if (cam.tamper_cnt >= 2 && !cam.tamper_gap) {
-        s_tamper = !s_tamper;
+        const bool next_tamper = !s_tamper;
+        s_tamper = next_tamper;
+        transmit(cam.active, false, 0xB5, next_tamper);
+        if (s_tx_held) {
+            s_tamper = !next_tamper;
+            return;
+        }
         cam.tamper_cnt = 0;
         cam.tamper_gap = cam.tamper_backoff;
         cam.tamper_backoff = cam.tamper_backoff < TAMPER_MAX_GAP / 2 ? cam.tamper_backoff * 2 : TAMPER_MAX_GAP;
         cam.tamper_calm = 0;
-        transmit(cam.active, false, 0xB5, s_tamper);
         // armed and taken off the wall: one alarm picture of whoever does it (at most one per
         // TAMPER_PIC_GAP). Poll first, as for motion, so a camera that was disarmed (polls
         // every ~2 minutes) gets a fresh alarm state
@@ -1467,15 +1503,15 @@ static void cam_alarm_loop(void) {
  * nor sends: it sleeps in PM2 and measures again about every BOOT_RECHECK_S. */
 #define BOOT_MIN_MV      2300             // the low-battery flag is set below BAT_LOW_IDLE_MV
 #define BOOT_RECHECK_S   60
+TICKS_FIT(BOOT_RECHECK_S);
+TICKS_FIT(30U);
 
 static void battery_guard(void) {
-    uint8_t i;
     for (;;) {
         clock_xosc();                // cam_sleep leaves the HS RCOSC on; ADC and ctr_boot use the crystal
         if (read_battery_idle_mv() >= BOOT_MIN_MV)
             break;
-        for (i = 0; i < 2 * BOOT_RECHECK_S; i++)
-            cam_sleep();             // 0.5 s sleep-timer ticks (or a PIR edge)
+        cam_sleep_ticks(TICKS(BOOT_RECHECK_S));
     }
 }
 #endif
@@ -1497,9 +1533,7 @@ void main(void) {
     // after a watchdog reset first sleep ~30 s: a fault that resets the chip again and again
     // would otherwise write a counter entry and send a packet every second (log wear, radio)
     if (s_rst_cause == 2) {
-        uint8_t i;
-        for (i = 0; i < 60; i++)
-            cam_sleep();             // 0.5 s sleep-timer ticks (or a PIR edge)
+        cam_sleep_ticks(TICKS(30U));
     }
     battery_guard();
 #endif

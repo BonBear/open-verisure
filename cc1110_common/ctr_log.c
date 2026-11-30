@@ -164,6 +164,8 @@ static bool ctr_log(uint32_t block) {
  *  @return false: do not send the packet (its block is above ctr_limit: it could not be logged
  *  and would be used again after a reset). */
 static bool ctr_use(uint32_t block) {
+    if (block > CTR_BLOCK_MAX)
+        return false;
     if (block >= ctr_limit)
         ctr_log(block);
     return block <= ctr_limit;

@@ -355,8 +355,8 @@ TEST(ctr_block_max_stops_the_counter) {
         unsigned ops = emu_stats.ops;
         REQUIRE(d.packet(first, &send));
         CHECK(send);
-        REQUIRE(d.packet((max + 1) << 8, &send));   // 0xFF000000: not logged, but sent
-        CHECK(send);
+        REQUIRE(d.packet((max + 1) << 8, &send));   // 0xFF000000: above CTR_BLOCK_MAX, held
+        CHECK(!send);
         REQUIRE(d.packet((max + 2) << 8, &send));   // 0xFF000100: held
         CHECK(!send);
         REQUIRE(d.log(max + 1, &ok));

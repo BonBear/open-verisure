@@ -12,7 +12,7 @@
  * 1. Microcontroller & Radio:
  *    - SoC: Texas Instruments CC1110F32 (8051 CPU, 32 KB Flash, 4 KB XRAM); runs on the
  *      27 MHz crystal while awake, on the HS RC oscillator around PM2 sleep
- *    - Power: PM2 sleep (~26 uA idle) with a 0.5 s sleep-timer tick; port interrupts on
+ *    - Power: PM2 sleep (~4.7 uA idle) with a 0.5 s sleep-timer tick; port interrupts on
  *      reed (P1_7), shock (P1_2) and tamper (P0_1) wake it. Watchdog ~1 s, heartbeat
  *      every HEARTBEAT_INTERVAL_SEC (3600 s). Below BOOT_MIN_MV (2.3 V) at boot nothing is
  *      logged or sent; the battery is measured again about every minute.
@@ -659,9 +659,10 @@ void main(void) {
         bool send_immediate = false;
         bool shock_event = false;
         bool is_heartbeat = false;
+        bool reed_changed = false;
+        bool held = false;
 
         if (first_packet) {
-            first_packet = false;
             send_immediate = true;   // the first packet after boot/reset goes out at once
         } else {
             uint8_t p0f, p1f, tick;
@@ -686,15 +687,11 @@ void main(void) {
             if (curr_reed != last_reed) {
                 s_reed_calm = 0;
                 if (!s_reed_gap) {
-                    last_reed = curr_reed;
+                    reed_changed = true;
                     send_immediate = true;
-                    s_reed_gap = s_reed_backoff;
-                    s_reed_backoff = (s_reed_backoff < REED_MAX_GAP / 2U)
-                        ? (uint16_t)(s_reed_backoff * 2U) : REED_MAX_GAP;
                 }
             }
             if (curr_tamper != last_tamper) {
-                last_tamper = curr_tamper;
                 send_immediate = true;
             }
             // shock: an edge on P1_2 seen by the ISR, or its level changed since the last look
@@ -720,17 +717,14 @@ void main(void) {
 
             // Sample current hardware sensor states for telemetry packet
             uint8_t reed_val = P1_7;
+            uint8_t tamper_val = P0_1;
             bool is_open = (reed_val != 0);
             bool is_shock = (shock_event || shock_hold > 0);
-            bool is_tamper = (P0_1 != 0);
+            bool is_tamper = (tamper_val != 0);
 
             bool is_currently_safe = (!is_open && !is_shock && !is_tamper);
             bool returned_to_safe = (send_immediate && is_currently_safe && !prev_safe);
             bool entered_alert = (send_immediate && !is_currently_safe);
-
-            last_reed = reed_val;
-            prev_safe = is_currently_safe;
-            hb_ticks = 0;
 
             // Measure battery voltage and calculate percentage
             uint16_t batt_mv = read_battery_idle_mv();   // right after PM2: settle first
@@ -746,6 +740,7 @@ void main(void) {
             // a new block of 256 is logged in flash before it is used; a block that cannot be
             // logged (and is not the one after the newest entry) is not sent (see ctr_use)
             bool ctr_ok = ctr_use(ctr >> 8);
+            held = !ctr_ok;
 
             uint8_t flags = 0;
             if (is_open) flags |= 0x01;                       // Bit 0: Reed switch open
@@ -768,16 +763,28 @@ void main(void) {
             aes_load_key(DEVICE_AES_KEY);
             aes_encrypt_block(plain, &tx_buf[8]);
             if (ctr_ok) {
+                first_packet = false;
+                hb_ticks = 0;
+                last_reed = reed_val;
+                last_tamper = tamper_val;
+                prev_safe = is_currently_safe;
+                if (reed_changed) {
+                    s_reed_gap = s_reed_backoff;
+                    s_reed_backoff = (s_reed_backoff < REED_MAX_GAP / 2U)
+                        ? (uint16_t)(s_reed_backoff * 2U) : REED_MAX_GAP;
+                }
                 ctr++;
                 if (boot_pkts < 0xFF) boot_pkts++;
             }
 
             // 4. Green LED on a heartbeat or back to safe, red when entering an alert; both off
             //    while idle
-            if (is_heartbeat || returned_to_safe) {
-                P0_4 = 1; // Green LED ON
-            } else if (entered_alert) {
-                P0_2 = 1; // Red LED ON
+            if (ctr_ok) {
+                if (is_heartbeat || returned_to_safe) {
+                    P0_4 = 1; // Green LED ON
+                } else if (entered_alert) {
+                    P0_2 = 1; // Red LED ON
+                }
             }
 
             P2_1 = !P2_1;  // Toggle DD pin for oscilloscope / logic analyzer hookup
@@ -796,18 +803,21 @@ void main(void) {
             p1_2_prev = P1_2;
             EA = 1;
 
-            delay_ms(40);
-            P0_4 = 0;      // Turn off Green LED
-            P0_2 = 0;      // Turn off Red LED
+            if (ctr_ok) {
+                delay_ms(40);
+                P0_4 = 0;      // Turn off Green LED
+                P0_2 = 0;      // Turn off Red LED
 
-            // For immediate trigger events, apply a short 60 ms refractory period to prevent RF channel flooding
-            if (send_immediate) {
-                delay_ms(60);
+                // For immediate trigger events, apply a short 60 ms refractory period to prevent RF channel flooding
+                if (send_immediate) {
+                    delay_ms(60);
+                }
             }
             clock_rcosc();
         }
 
-        enter_pm2(p1_2_prev, last_reed, last_tamper, s_reed_gap == 0);   // CPU on the HS RCOSC here
+        enter_pm2(p1_2_prev, held ? P1_7 : last_reed, held ? P0_1 : last_tamper,
+                  !held && s_reed_gap == 0);   // CPU on the HS RCOSC here
         WDT_FEED();
         // pull-ups back on for reed and tamper before they are read (enter_pm2 drops them
         // for a closed switch). Without the crystal start there is no 4 ms gap any more, so

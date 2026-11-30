@@ -169,9 +169,9 @@ int main(void)
             result = 2;
             st[6] = r;
         }
-    } else if (a < FLASH_MIN || len == 0 || len > 0x4000 || a + len > FLASH_MAX) {
+    } else if (a < FLASH_MIN || a >= FLASH_MAX || len == 0 || len > 0x4000 || len > FLASH_MAX - a) {
         result = 1;
-    } else if (st[7] == ERASE_OK && (a < ERASE_MIN || a + len > ERASE_MAX)) {
+    } else if (st[7] == ERASE_OK && (a < ERASE_MIN || a >= ERASE_MAX || len > ERASE_MAX - a)) {
         result = 5;
     } else if (st[7] == ERASE_OK && !erase_range(a, len, ERASE_MIN, ERASE_MAX)) {
         result = 4;

@@ -5,6 +5,7 @@
 
 #include "cc1101.h"
 #include "hal_msp430.h"
+#include <msp430.h>
 
 /* CC1101 Configuration Registers */
 #define CC_IOCFG2    0x00U
@@ -474,10 +475,22 @@ void cc1101_wor_set_id(const char *device_id) {
     cc1101_wor_derive_id(device_id, &s_wor_addr, &s_wor_tag);
 }
 
+static void wor_clear_irq_flag(void) {
+    uint16_t sr;
+    __asm__ volatile ("mov r2, %0" : "=r" (sr));
+    __disable_interrupt();
+    __nop();
+    g_wor_irq = 0U;
+    if ((sr & GIE) != 0U) {
+        __enable_interrupt();
+    }
+}
+
 void cc1101_enter_wor(void) {
     uint8_t i;
 
     hal_wor_arm_irq(0U);
+    wor_clear_irq_flag();
     cc1101_wake();
     for (i = 0U; i < (uint8_t)(sizeof(s_wor_cfg) / sizeof(s_wor_cfg[0])); i++) {
         (void)cc_write_reg(s_wor_cfg[i].reg, s_wor_cfg[i].val);
@@ -493,6 +506,7 @@ void cc1101_exit_wor_to_main(void) {
     uint8_t i;
 
     hal_wor_arm_irq(0U);
+    wor_clear_irq_flag();
     cc1101_wake();
     for (i = 0U; i < (uint8_t)(sizeof(s_norm_cfg) / sizeof(s_norm_cfg[0])); i++) {
         (void)cc_write_reg(s_norm_cfg[i].reg, s_norm_cfg[i].val);
