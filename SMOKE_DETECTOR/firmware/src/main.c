@@ -46,7 +46,9 @@ _Static_assert(sizeof(DEVICE_ID) == 9u, "DEVICE_ID must be exactly 8 characters"
  * tolerates one missed heartbeat). Bench probes default to 10 s; any build can override it with
  * EXTRA_CFLAGS=-DHEARTBEAT_PERIOD_S=10. */
 #ifndef HEARTBEAT_PERIOD_S
-#if defined(PB11_TEST) || defined(IC301_TEST)
+#if defined(SOUND_SWEEP)
+#define HEARTBEAT_PERIOD_S  12u      /* longest IC301 sound ~7 s plus a clear gap */
+#elif defined(PB11_TEST) || defined(IC301_TEST)
 #define HEARTBEAT_PERIOD_S  10u
 #else
 #define HEARTBEAT_PERIOD_S  3600u

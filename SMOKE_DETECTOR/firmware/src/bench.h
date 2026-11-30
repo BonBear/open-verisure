@@ -4,6 +4,8 @@
  * bench build. Flags (see README "Build & flash"):
  *   PB11_TEST            chamber trigger pulse on PB11 every 4 s + external edge counter
  *   IC301_TEST           short chirp after every heartbeat, PA4 busy time
+ *   SOUND_SWEEP          one IC301 sound per heartbeat: sounds 1-14 in Swedish, then sound 1 in
+ *                        variants 0-15 (repeats), PA4 busy time
  *   CHAMBER_SCAN         GPIO/ADC chamber probe (chamber_scan.c), never returns
  *   CP92_PROBE           CP92 sensor probe (cp92_probe.c), never returns
  *   RADIO_TEST_CW        868.950 MHz carrier with GPIO pull phases, never returns
@@ -50,7 +52,7 @@ static inline uint32_t bench_deadline(uint32_t deadline) { return deadline; }
 #endif
 
 /* After each heartbeat packet; heartbeats = count including this one. */
-#if defined(IC301_TEST) || defined(BENCH_WDOG_HANG)
+#if defined(IC301_TEST) || defined(SOUND_SWEEP) || defined(BENCH_WDOG_HANG)
 void bench_after_heartbeat(uint32_t heartbeats);
 #else
 static inline void bench_after_heartbeat(uint32_t heartbeats) { (void)heartbeats; }

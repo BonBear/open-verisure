@@ -134,7 +134,7 @@ Language of each record (Whisper language ID on voice A, confirmed by its transc
 | 06 | French | 14 | Portuguese |
 | 07 | German | 15 | Chinese |
 
-`IC301` play command `81 a b` (section 7b): `a` is the sound number (the stock test sent `0x0B` = chirp, then `0x0C` = soft tone, matching the busy times above). `b` (`0x0C` in the stock frames) is probably the record (language) number; not verified yet (`0x0C` would be Italian, and the stock frames only played tones that are the same in all records). Bench plan: on `3EA8W6D6` with the speaker fitted, play `a` = 1..14 with `b` = `0x0C`, then sound 1 with `b` = 0..15; if `b` is the language, `b` = `0x01` should say "Varning! Brand!".
+`IC301` play command `81 a b` (section 7b): `a` is the sound number (the stock test sent `0x0B` = chirp, then `0x0C` = soft tone, matching the busy times above). `b` (`0x0C` in the stock frames) is probably the record (language) number; not verified yet (`0x0C` would be Italian, and the stock frames only played tones that are the same in all records). Bench plan: flash the `-DSOUND_SWEEP` build (firmware README) on `3EA8W6D6` with the speaker fitted; it plays `a` = 1..14 with `b` = `0x01`, then sound 1 with `b` = 0..15; if `b` is the language, `b` = `0x01` should say "Varning! Brand!".
 
 ## 5. Identified & mapped ICs / peripherals
 
