@@ -45,7 +45,7 @@ jobs:
       - name: Install g++, make and mbedTLS
         run: |
           sudo apt-get update
-          sudo apt-get install -y libmbedtls-dev g++ make
+          sudo apt-get -o Acquire::Retries=3 install -y libmbedtls-dev g++ make
       - name: Fewer mmap random bits for AddressSanitizer
         # ASan of GCC 13 can crash at start-up with the kernel's 32 bits (Ubuntu 24.04 runners)
         run: sudo sysctl vm.mmap_rnd_bits=28
@@ -163,7 +163,7 @@ jobs:
         # Ubuntu 24.04 ships nano.specs in libnewlib-arm-none-eabi (no separate nano package)
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y -q gcc-arm-none-eabi libnewlib-arm-none-eabi make
+          sudo apt-get -o Acquire::Retries=3 install -y -q gcc-arm-none-eabi libnewlib-arm-none-eabi make
           arm-none-eabi-gcc --version | head -1
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         id: sdk-cache
@@ -278,7 +278,7 @@ jobs:
         # no official Linux binaries: the Ubuntu 24.04 package, pinned to an exact version
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y -q "cppcheck=${CPPCHECK_APT_VERSION}"
+          sudo apt-get -o Acquire::Retries=3 install -y -q "cppcheck=${CPPCHECK_APT_VERSION}"
           cppcheck --version
       - name: Run cppcheck
         # warning and portability checks only (style is left to review); any finding fails the job.
