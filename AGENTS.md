@@ -22,7 +22,7 @@ Edit shared role instructions only in `.agents/roles/<role>.md` (never in `.clau
 
 1. **Phase 1 — Spec (`hardware_analyst`):** Use before implementing changes to RF protocol, crypto/KDF, peripherals, registers, or ESP32-S2 pinmux (ADC1 vs Wi-Fi coexistence).
 2. **Phase 2 — Implement (`embedded_coder`):** Minimal, non-blocking code; no `malloc`/heap fragmentation in firmware; short ISRs with `volatile` shared state; preserve existing comments/style.
-3. **Phase 3 — Verify (`qa_tester`):** Run only the fast, targeted build/tests for the changed component (warning-free `pio`/SDCC, affected `pytest`/host tests, `check_secrets.py`, and `cppcheck` when installed). Let GitHub Actions run the full matrix.
+3. **Phase 3 — Verify (`qa_tester`):** Run only the fast, targeted build/tests for the changed component (warning-free `pio`/SDCC, affected `pytest`/host tests, `check_secrets.py`, `cppcheck` via `.github/scripts/run_cppcheck.sh`, and `gitleaks` on branch commits / `--staged` only — never `--no-git` locally). Let GitHub Actions run the full matrix.
 4. **Phase 4 — Review (`code_reviewer`, risk-tiered):**
    - **Sensitive changes** (RF protocol, crypto/KDF/replay, ISRs/DMA, flash/counter log, firmware memory safety, credentials/auth, CI/security gates): run `code_reviewer` on `pro`/`opus`.
    - **Low-risk changes** (helper/bench scripts, portal UI, LUT/constant tweaks, build tooling): run `code_reviewer` on `flash`/`sonnet` (Claude Code: `effort="medium"`; 1 concise pass).

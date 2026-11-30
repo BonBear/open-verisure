@@ -49,7 +49,7 @@ private:
 
 /* ---- Test access to the simulated flash ------------------------------------------------------ */
 struct HostNvsEntry {
-    char type;                    // 'c' char, 'S' ushort, 'L' ulong, 's' string, 'b' bytes
+    char type = 0;                // 'c' char, 'S' ushort, 'L' ulong, 's' string, 'b' bytes
     std::vector<uint8_t> data;
 };
 using HostNvsNamespace = std::map<std::string, HostNvsEntry>;
