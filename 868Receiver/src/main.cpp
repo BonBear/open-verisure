@@ -46,6 +46,7 @@
 #include "smoke_packet.h"
 #include "gateway_diag.h"
 #include "radio_task.h"
+#include "rx_frame.h"
 #ifdef RADIO_EVAL
 #include "sniff_format.h"
 #endif
@@ -59,24 +60,6 @@ static_assert(PIC_TOKEN_MAX_CAMERAS == DOWNLINK_MAX_CAMERAS,
               "picture token and downlink slots are per camera: keep equal");
 static_assert(DUTY_MAX_CAMERAS == DOWNLINK_MAX_CAMERAS,
               "duty cycle and downlink slots are per camera: keep equal");
-
-/** @brief CRC-16 as the CC1101 computes it (poly 0x8005, init 0xFFFF, no whitening). */
-static uint16_t ccCrc16(const uint8_t* d, size_t n) {
-    uint16_t crc = 0xFFFF;
-    while (n--) {
-        uint8_t b = *d++;
-        for (int i = 0; i < 8; i++) {
-            if (((crc & 0x8000) >> 8) ^ (b & 0x80)) crc = (crc << 1) ^ 0x8005;
-            else crc <<= 1;
-            b <<= 1;
-        }
-    }
-    return crc;
-}
-
-static bool crcAt(const uint8_t* f, size_t n) {
-    return ccCrc16(f, n) == (((uint16_t)f[n] << 8) | f[n + 1]);
-}
 
 unsigned long lastEventTime = 0;
 unsigned long lastHeartbeat = 0;
@@ -111,11 +94,6 @@ void pchCalGetStats(PchCalStats* out) {
     } else {
         out->suggestedOffset = ConfigManager::get().freqOffset2;
     }
-}
-
-static bool calMatchTime(uint32_t aUs, uint32_t bUs) {
-    int32_t diff = (int32_t)(aUs - bUs);
-    return diff >= -50000L && diff <= 50000L;
 }
 
 /**
@@ -381,21 +359,19 @@ static void handleRadioFrame(const RadioFrame& item) {
     const uint8_t* frame = item.data;
     byte rawRssi = frame[RX_PKT_LEN];
     byte rawLqi  = frame[RX_PKT_LEN + 1];
-    // Frequency offset the CC1101 estimated for this packet (FREQEST, two's complement,
-    // f_xosc / 2^14 = 1.587 kHz per step), read at the start of the frame
-    float freqErrKhz = item.freqEst * (26000.0f / 16384.0f);
-
-    // Convert raw RSSI byte to dBm (CC1101 datasheet section 17.3)
-    int packetRssi = (rawRssi >= 128) ? ((rawRssi - 256) / 2) - 74 : (rawRssi / 2) - 74;
+    // Frequency offset the CC1101 estimated for this packet, read at the start of the frame
+    float freqErrKhz = rxFreqErrKhz(item.freqEst);
+    int packetRssi = rxRssiDbm(rawRssi);
     const uint8_t* activeMasterKey = ConfigManager::get().masterKey;
 
-    bool crcBig = crcAt(frame, BIG_PACKET_LEN);
-    bool crcSmall = crcAt(frame, VERISURE_PACKET_LEN);
+    bool crcBig = rxCrcAt(frame, BIG_PACKET_LEN);
+    bool crcSmall = rxCrcAt(frame, VERISURE_PACKET_LEN);
+    const RxRoute route = rxFrameRoute((item.flags & RADIO_FLAG_CAL) != 0, item.module, crcBig, crcSmall);
 
-    if (item.flags & RADIO_FLAG_CAL) {
+    if (route == RX_ROUTE_CAL) {
         // Calibration frames are only measured against module #1; never pass to crypto/replay/MQTT/downlink
         if (crcBig || crcSmall) {
-            if (s_lastMod0.valid && calMatchTime(item.startUs, s_lastMod0.startUs) &&
+            if (s_lastMod0.valid && rxCalMatchTime(item.startUs, s_lastMod0.startUs) &&
                 memcmp(s_lastMod0.id, frame, 8) == 0) {
                 calRecordPair(frame, s_lastMod0.rssi, s_lastMod0.freqEst, (int16_t)packetRssi, item.freqEst);
                 s_lastMod0.valid = false;
@@ -411,7 +387,7 @@ static void handleRadioFrame(const RadioFrame& item) {
     }
 
     if ((crcBig || crcSmall) && item.module == 0) {
-        if (s_pendingCal.valid && calMatchTime(item.startUs, s_pendingCal.startUs) &&
+        if (s_pendingCal.valid && rxCalMatchTime(item.startUs, s_pendingCal.startUs) &&
             memcmp(s_pendingCal.id, frame, 8) == 0) {
             calRecordPair(frame, (int16_t)packetRssi, item.freqEst, s_pendingCal.rssi, s_pendingCal.freqEst);
             s_pendingCal.valid = false;
@@ -424,9 +400,9 @@ static void handleRadioFrame(const RadioFrame& item) {
         }
     }
 
-    if (crcBig || (item.module == 0 && crcSmall)) g_gatewayDiag.rxCrcOk++;
+    if (route == RX_ROUTE_BIG || route == RX_ROUTE_SMALL) g_gatewayDiag.rxCrcOk++;
 
-    if (crcBig) {
+    if (route == RX_ROUTE_BIG) {
         if (!cryptoProcessBigPacket(frame, activeMasterKey, item.channel)) {
 #ifdef RADIO_EVAL
             if (g_sniffMode == SNIFF_UNKNOWN) sniffDump(item, crcBig, crcSmall, packetRssi, rawLqi & 0x7F, freqErrKhz);
@@ -434,7 +410,7 @@ static void handleRadioFrame(const RadioFrame& item) {
             printTimestamp(now);
             Serial.printf("[Security] Module #%u big packet rejected (invalid key or type).\n", modNum);
         }
-    } else if (item.module == 0 && crcSmall) {
+    } else if (route == RX_ROUTE_SMALL) {
         VerisureTelemetry telem;
         if (cryptoProcessPacket(frame, packetRssi, rawLqi & 0x7F, activeMasterKey, &telem)) {
             if (haIsMotionCameraSensor(telem.deviceId)) {
