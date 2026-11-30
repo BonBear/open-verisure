@@ -92,3 +92,13 @@ def test_relink_without_remote(tmp_path):
     (tmp_path / "a.md").write_text("[gone](missing.md)", encoding="utf-8")
     assert make_release.relink(str(tmp_path), None) == 0
     assert (tmp_path / "a.md").read_text(encoding="utf-8") == "[gone](missing.md)"
+
+
+def test_relink_and_broken_links_preserve_uppercase_scheme(tmp_path):
+    top = tmp_path / "pkg"
+    top.mkdir()
+    md = top / "README.md"
+    md.write_text("[web](HTTPS://example.com/a.md) [mail](MAILTO:a@b.c)", encoding="utf-8")
+    assert make_release.relink(str(top), "https://github.com/o/r/blob/abc/") == 0
+    assert md.read_text(encoding="utf-8") == "[web](HTTPS://example.com/a.md) [mail](MAILTO:a@b.c)"
+    assert make_release.broken_links(str(top)) == []

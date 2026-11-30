@@ -158,7 +158,9 @@ static const __code uint8_t DEVICE_AES_KEY[16] = {{
 
 #endif // CONFIG_H
 """
-    os.makedirs(os.path.dirname(output_path), exist_ok=True)
+    parent = os.path.dirname(os.path.abspath(output_path))
+    if parent:
+        os.makedirs(parent, exist_ok=True)
     with open(output_path, "w", encoding="utf-8") as f:
         f.write(content)
     print(f"[+] Wrote configuration to: {output_path}")

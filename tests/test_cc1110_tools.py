@@ -36,6 +36,15 @@ def test_write_config_bad_id_exits(tmp_path):
         cc1110_tools.write_config("2JHL 2MV", str(tmp_path / "config.h"), TEST_MASTER_HEX)
 
 
+def test_write_config_bad_master_hex_exits(tmp_path):
+    out = tmp_path / "config.h"
+    with pytest.raises(SystemExit):
+        cc1110_tools.write_config(TEST_DEVICE_ID, str(out), "not-hex")
+    with pytest.raises(SystemExit):
+        cc1110_tools.write_config(TEST_DEVICE_ID, str(out), "0011")
+    assert not out.exists()
+
+
 def test_write_config_from_secrets(tmp_path, monkeypatch, capsys):
     s = tmp_path / "secrets.h"
     s.write_text(f'#define MASTER_KEY_HEX "{TEST_MASTER_HEX}"\n', encoding="utf-8")
@@ -76,6 +85,7 @@ BAD_ANSWERS = [
     (500, "internal error"),
     (200, "<html>not json</html>"),
     (200, '{"known": true}'),
+    (200, '{"known": true, "counter": "not-an-int"}'),
 ]
 
 

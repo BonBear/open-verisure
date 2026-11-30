@@ -105,12 +105,13 @@ def relink(top, blob):
             if not f.endswith(".md"):
                 continue
             p = os.path.join(d, f)
-            s = open(p, encoding="utf-8", newline="").read()
+            with open(p, encoding="utf-8", newline="") as fh:
+                s = fh.read()
 
             def fix(m):
                 nonlocal count
                 link, anchor = m.group(2), m.group(3) or ""
-                if re.match(r"[a-z]+:", link) or os.path.exists(os.path.normpath(os.path.join(d, link))):
+                if re.match(r"[a-zA-Z]+:", link) or os.path.exists(os.path.normpath(os.path.join(d, link))):
                     return m.group(0)
                 rel = os.path.relpath(os.path.normpath(os.path.join(d, link)), top).replace(os.sep, "/")
                 if rel.startswith(".."):
@@ -120,7 +121,8 @@ def relink(top, blob):
 
             s2 = re.sub(r"(\]\()([^)#\s]+)(#[^)]*)?\)", fix, s)
             if s2 != s:
-                open(p, "w", encoding="utf-8", newline="").write(s2)
+                with open(p, "w", encoding="utf-8", newline="") as fh:
+                    fh.write(s2)
     return count
 
 
@@ -132,9 +134,11 @@ def broken_links(top):
             if not f.endswith(".md"):
                 continue
             p = os.path.join(d, f)
-            for m in re.finditer(r"\]\(([^)#\s]+)(#[^)]*)?\)", open(p, encoding="utf-8").read()):
+            with open(p, encoding="utf-8") as fh:
+                content = fh.read()
+            for m in re.finditer(r"\]\(([^)#\s]+)(#[^)]*)?\)", content):
                 link = m.group(1)
-                if re.match(r"[a-z]+:", link):
+                if re.match(r"[a-zA-Z]+:", link):
                     continue
                 if not os.path.exists(os.path.normpath(os.path.join(d, link))):
                     out.append(f"{os.path.relpath(p, top)} -> {link}")
@@ -144,7 +148,8 @@ def broken_links(top):
 def check(zip_path, name):
     tmp = tempfile.mkdtemp(prefix="ov-release-")
     try:
-        zipfile.ZipFile(zip_path).extractall(tmp)
+        with zipfile.ZipFile(zip_path) as zf:
+            zf.extractall(tmp)
         top = os.path.join(tmp, name)
         links = broken_links(top)
         print(f"[{'!' if links else '+'}] links to files outside the package: {len(links)}")

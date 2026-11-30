@@ -764,3 +764,23 @@ def test_cli_probe_locked_prints_status(monkeypatch, capsys):
     assert "device locked" in out
     assert fake.commands[-1] == "RELEASE"
 
+
+def test_xfer_temporarily_extends_serial_timeout():
+    class _TimeoutPort:
+        def __init__(self):
+            self.timeout = 2.0
+            self.seen_timeout = None
+
+        def write(self, data: bytes) -> int:
+            return len(data)
+
+        def readline(self) -> bytes:
+            self.seen_timeout = self.timeout
+            return b"OK\r\n"
+
+    port = _TimeoutPort()
+    bridge = bsl_flash.BslBridge(port)
+    bridge.xfer(b"\x80\x18\x04\x04", 0, timeout_ms=5000)
+    assert port.seen_timeout == pytest.approx(5.5)
+    assert port.timeout == 2.0
+

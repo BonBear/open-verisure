@@ -25,9 +25,11 @@ PARITIES = ("odd", "even", "none")
 
 def load_transitions(path):
     """Returns (channel names, list of (time, levels tuple))."""
-    with open(path, newline="", encoding="utf-8") as f:
+    with open(path, newline="", encoding="utf-8-sig") as f:
         reader = csv.reader(f)
-        header = next(reader)
+        header = next(reader, None)
+        if not header:
+            raise ValueError(f"{path}: empty CSV")
         rows = []
         for row in reader:
             if not row:
@@ -61,6 +63,8 @@ class Line:
 
 def decode(edges, baud=115200.0, bits=8, parity="odd", t_min=None):
     """Decodes frames; returns a list of dicts (time, value, parity_ok, stop_ok)."""
+    if baud <= 0:
+        raise ValueError("baud must be > 0")
     if parity not in PARITIES:
         raise ValueError(f"parity must be one of {PARITIES}")
     line = Line(edges)
@@ -111,7 +115,18 @@ def main(argv=None):
     ap.add_argument("--max-edges", type=int, default=40, help="pulses listed per channel")
     args = ap.parse_args(argv)
 
-    names, rows = load_transitions(args.csv)
+    if args.baud <= 0:
+        print(f"invalid --baud {args.baud}: must be > 0", file=sys.stderr)
+        return 2
+    if args.max_edges < 0:
+        print(f"invalid --max-edges {args.max_edges}: must be >= 0", file=sys.stderr)
+        return 2
+
+    try:
+        names, rows = load_transitions(args.csv)
+    except (OSError, ValueError) as e:
+        print(str(e), file=sys.stderr)
+        return 2
     if args.edges:
         for ch, name in enumerate(names):
             ps = pulses(channel_edges(rows, ch))

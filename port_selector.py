@@ -16,10 +16,18 @@ Usage:
     python port_selector.py
 """
 
+import os
 import sys
 from typing import Optional, List
 import serial.tools.list_ports
 from serial.tools.list_ports_common import ListPortInfo
+
+
+def _match_port(preferred: str, device: str) -> bool:
+    pref = preferred.strip()
+    if os.name == "nt":
+        return device.upper() == pref.upper()
+    return device == pref or os.path.realpath(device) == os.path.realpath(pref)
 
 
 def get_available_ports() -> List[ListPortInfo]:
@@ -114,13 +122,15 @@ def select_com_port(
 
     # Check if preferred_port exists in active ports
     if preferred_port:
-        clean_pref = preferred_port.strip().upper()
         for p in ports:
-            if p.device.upper() == clean_pref:
+            if _match_port(preferred_port, p.device):
                 return p.device
-        # Preferred port was specified, but is not connected
-        print(f"\n[!] Warning: Specified port '{preferred_port}' was not found.")
-        print("    Listing available ports instead:\n")
+        # Preferred port was explicitly specified, but is not connected: never fall back
+        print(f"\n[-] Error: Specified port '{preferred_port}' was not found among available ports:")
+        for p in ports:
+            print(f"    {p.device} ({get_device_hint(p)})")
+        print()
+        return None
 
     # 2. Exactly one port detected
     if len(ports) == 1:
@@ -135,7 +145,8 @@ def select_com_port(
         kw = hint_keyword.lower()
         for i, p in enumerate(ports):
             hint = get_device_hint(p).lower()
-            if kw in hint or kw in p.description.lower() or kw in p.device.lower():
+            desc = (p.description or "").lower()
+            if kw in hint or kw in desc or kw in p.device.lower():
                 default_idx = i
                 break
 
