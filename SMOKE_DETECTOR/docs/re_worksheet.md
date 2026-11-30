@@ -119,7 +119,7 @@ The 14 sounds (record 0 timings; the voice parts differ per record). Voice text 
 | 11 | chirp | 0.1 s | - |
 | 12 | soft tone | 0.5 s | - |
 | 13 | 2 × chirp | 0.3 s | - |
-| 14 | suffix alone | ~1.1 s | "in another room" (Swedish transcript unclear) |
+| 14 | suffix alone | ~1.1 s | "i annat rum" ("in another room", bench-confirmed 2026-11-30) |
 
 Language of each record (Whisper language ID on voice A, confirmed by its transcript; 03 and 12 also by ear):
 
@@ -134,7 +134,7 @@ Language of each record (Whisper language ID on voice A, confirmed by its transc
 | 06 | French | 14 | Portuguese |
 | 07 | German | 15 | Chinese |
 
-`IC301` play command `81 a b` (section 7b): `a` is the sound number (the stock test sent `0x0B` = chirp, then `0x0C` = soft tone, matching the busy times above). `b` (`0x0C` in the stock frames) is probably the record (language) number; not verified yet (`0x0C` would be Italian, and the stock frames only played tones that are the same in all records). Bench plan: flash the `-DSOUND_SWEEP` build (firmware README) on `3EA8W6D6` with the speaker fitted; it plays `a` = 1..14 with `b` = `0x01`, then sound 1 with `b` = 0..15; if `b` is the language, `b` = `0x01` should say "Varning! Brand!".
+`IC301` play command `81 a b` (section 7b): `a` is the sound number (1–14; confirmed on `3EA8W6D6` with `-DSOUND_SWEEP` on 2026-11-30: all 14 sounds played cleanly in Swedish, confirming suffix `0x0E` = `"i annat rum"`). Sweeping `b` across `0x00`..`0x0F` on sound `0x01` produced **no language change and no audible volume change** (every step played Swedish at the same volume), so `b` is neither language nor volume. Language is therefore either stored persistently inside `IC301` or selected via a separate, still-unknown UART command (leaving `b`'s exact purpose open).
 
 ## 5. Identified & mapped ICs / peripherals
 
@@ -240,7 +240,7 @@ Repeat after a hard power cut (Otii core killed, then powered again): the unit b
 
 - [x] Dump `IC6` (`W25Q16JL`, 2 MiB): sound table + audio clips only, no firmware (see section 4).
 - [ ] (Optional) Find the exact voice ADPCM variant (IMA, ADPCM-A/B all intelligible with noise; not needed while `IC301` plays the clips). Table, scripts, tones, languages and messages are decoded (section 4).
-- [ ] Bench sweep of `81 a b` on `3EA8W6D6`: listen to sounds 1-14 and the 16 voice variants (section 4).
+- [x] Bench sweep of `81 a b` on `3EA8W6D6` (2026-11-30, `-DSOUND_SWEEP`): sounds 1–14 played cleanly in Swedish (`0x0E` = `"i annat rum"`), and `b = 0..15` on sound 1 changed neither language nor volume (section 4).
 - [x] Saleae Logic 4 capture of the stock firmware (see section 7). `IC81` and the `LED81` drive were not resolved.
 - [x] Chamber mapping (2026-11-27, see section 7a): `IC301` sequences `IC81`/`LED81`; `PC6` is a battery load test; test button on `PA0`.
 - [x] Map `IC301` pins 3, 5–25, 30–32 (2026-11-27, see section 7): `PB11` (pin 21) reaches the EFR32 as a signal; pin 12 only feeds `RESETn` through a diode (anode at `IC301`); pins 5/6/10/11 drive `IC6`.
