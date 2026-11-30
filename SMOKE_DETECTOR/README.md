@@ -9,7 +9,7 @@ cross-device overview is in [documentation/device_survey.md](../documentation/de
 Correction 2026-11-27: the bench unit (Unit 1, unlocked and running OpenVerisure firmware) is
 `3EB7KFZQ`; earlier notes had the two serials swapped.
 
-| Field | Unit 1 (bench, custom firmware) | Unit 2 (stock) | Unit 3 (stock) |
+| Field | Unit 1 (unlocked, parked) | Unit 2 (stock reference) | Unit 3 (bench, custom firmware) |
 | :--- | :--- | :--- | :--- |
 | Model | GW-SD3 "Smoke alarm device" | GW-SD3 | GW-SD3 |
 | Part No | 121467 | 121467 | 121467 |
@@ -83,7 +83,8 @@ supply:
   `AAP DEVICE_ERASE`** using the same Raspberry Pi Debug Probe (erases stock flash and unlocks SWD
   for custom OpenVerisure firmware). `IC6` (`W25Q16JL`) has been dumped (Phase 1): it holds only
   sound data, **no firmware**, so the stock application lives only in the locked EFR32 flash and is
-  lost on unlock. Keep Units 2 and 3 (`3EA8VKXK`, `3EA8W6D6`) untouched as a stock reference.
+  lost on unlock. Keep Unit 2 (`3EA8VKXK`) untouched as a stock reference (Unit 3 `3EA8W6D6` was
+  unlocked on 2026-11-29 as the active bench unit after Unit 1's TX series inductor was knocked off).
 - **2026-11-26: Unit 1 (`3EB7KFZQ`) unlocked** with `AAP DEVICE_ERASE` (`AAP_CMDKEY = 0xCFACC118`,
   `AAP_CMD` bit 0, then bit 1 `SYSRESETREQ`). AP0 now reads AHB-AP `0x24770011`. DEVINFO:
   `MSIZE 0x00200100` (256 kB flash, 32 kB SRAM), `PART 0x1D3D00E7` → **`EFR32FG14P231F256GM48`**.

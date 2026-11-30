@@ -22,7 +22,7 @@ it into **Home Assistant** through an **ESP32-S2 + CC1101 gateway**: local, no c
 | :--- | :--- | :--- | :--- |
 | **Gateway** | [`868Receiver/`](868Receiver/README.md) | LOLIN S2 Mini (ESP32-S2) + CC1101 868 MHz | ✅ Working: decrypts sensors, MQTT auto-discovery, camera & siren downlink, picture reassembly |
 | **Door / window sensor** | [`VerisureDoorSensor/`](VerisureDoorSensor/README.md) | Verisure `GW-MC-SHOCK`, TI CC1110F32 | ✅ Working: contact, shock, tamper, battery; PM2 sleep (~26 µA idle), events verified |
-| **Motion camera** | [`MD_CAM/`](MD_CAM/README.md) | Verisure `GW MD CAM2`: CC1110F32 + Blackfin BF512 + OV7955 + IR flash + PIR | ✅ Working: alarm pictures, deltas, IR flash in the dark, PM2 sleep; bench tests pending |
+| **Motion camera** | [`MD_CAM/`](MD_CAM/README.md) | Verisure `GW MD CAM2`: CC1110F32 + Blackfin BF512 + OV7955 + IR flash + PIR | ✅ Working: alarm pictures, deltas, IR flash in the dark, PM2 sleep; e2e verified |
 | **Siren** | [`SIREN/`](SIREN/README.md) | Verisure `GW-SI`: TI MSP430F149 + CC1101 (26 MHz) + OKI L22901-707 | ✅ Working: RF telemetry, downlink `0xA0`/`0xA1`, 6 HA tones (`alarm`, `ding_dong`, `chime`, `double_beep`, `beep`, `tone`), optional CC1101 WOR ~1 s "Fast Wake (Doorbell)" mode (`~21 µA` WOR / `7.6 µA` SPWD), full-volume `CN2` piezo horn + `P1.7` HV boost bench-verified |
 | **Smoke detector** | [`SMOKE_DETECTOR/`](SMOKE_DETECTOR/README.md) | Verisure `GW-SD3`: Silicon Labs EFR32FG14P231 (RAIL) + W25Q16JL + optical chamber | 🚧 In progress: unlocked unit sends authenticated heartbeats (1 h) and test-button events, battery voltage, watchdog, EM2 sleep (~1.6 µA); smoke chamber result, tamper and climate values not yet |
 | **Voicebox** | [`VOICEBOX/`](VOICEBOX/README.md) | Verisure `GW-AUD-VB`: MSP430 + Si4460 | 🔬 Research: photo-based hardware survey, bench measurements pending |
@@ -218,9 +218,9 @@ Pin 1 of `J2` is the square pad with a white dot. Rules:
   Camera picture chunks are AES-CBC without a MAC: someone in radio range cannot read the
   pictures, but can corrupt them, because a modified copy of a real chunk still passes the
   gateway's checks.
-* **Replay protection:** the door sensor and the camera send a 32-bit packet counter that
+* **Replay protection:** every device sends a 32-bit packet counter that
   survives resets (its upper part is logged in flash; the gateway keeps the last value in NVS),
-  so the gateway accepts only newer packets. Camera downlink answers echo the poll's counter, so
+  so the gateway accepts only newer packets. Downlink answers echo the poll's counter, so
   a recorded answer never fits again.
 * **No secrets in git:** `secrets.h` and `config.h` are git-ignored. See [SECURITY.md](SECURITY.md).
 
@@ -234,6 +234,7 @@ Pin 1 of `J2` is the square pad with a white dot. Rules:
 * [Home Assistant & MQTT](documentation/homeassistant_mqtt.md)
 * [Door sensor hardware](documentation/verisure_sensor_hardware.md)
 * [Camera protocol as implemented](MD_CAM/docs/Camera_protocol.md)
+* [Master key rotation](documentation/master_key_rotation.md)
 
 ---
 
