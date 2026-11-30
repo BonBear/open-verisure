@@ -40,23 +40,24 @@ python derive_key.py --id 2JHL2KMX        # prints "Master Key : check value XXX
 
 ## 2. Switch the gateway
 
-The gateway loads its master key from **NVS first**, and from `secrets.h` only while NVS has no
-key. Flashing a new `secrets.h` alone does **not** change the key of a gateway that already
-has one. Use one of these:
+The gateway stores both `"master_key"` and `"compiled_key"` in NVS (`868Receiver/src/config_manager.cpp`).
+Recompiling and flashing with a **new `MASTER_KEY_HEX` in `secrets.h`** automatically detects the
+change against `"compiled_key"` and overwrites the NVS key on boot. You can also switch the key
+without reflashing:
 
+- **Rebuild & flash with new `secrets.h`:** automatically updates the NVS master key on first boot
+  while keeping Wi-Fi, MQTT, portal password, and replay counters.
 - **Serial CLI:** `setkey <32 hex characters>`, typed in your own terminal. It is stored in NVS
   at once.
 - **Web portal:** the setup page's master key field.
-- **Full reset:** rebuild and flash the gateway with the new `secrets.h`, then `reset` on the
-  serial CLI. This erases all NVS settings (Wi-Fi, MQTT, portal password and the replay
-  counters too); anything not in `secrets.h` must then be set again.
 
 Check that `status` shows the new check value. From now on every device that has not been
 reflashed fails authentication: that is expected until step 4.
 
-The gateway's replay state (the last counter per device ID, kept in NVS) does not depend on the
-key. `setkey` and the portal keep it, so the counter seeding in step 4 still works; after a full
-`reset` it is empty and every device is accepted from its next counter again.
+The gateway's replay state (the last counter per device ID, kept in the separate `"replay"` NVS
+namespace) does not depend on the key and is preserved by `setkey`, the portal, reflashing, and
+even CLI `reset` (which only clears the `"gateway"` NVS namespace). That means the counter seeding
+in step 4 keeps working; if you ever need to forget one device's counter, use `replay reset <ID>`.
 
 ## 3. Regenerate the device configs
 

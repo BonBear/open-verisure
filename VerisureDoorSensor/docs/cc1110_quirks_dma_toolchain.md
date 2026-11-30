@@ -53,7 +53,7 @@ makebin -p build/main.ihx build/main.bin
 `CTR_SEED` is the first counter block after a reflash. The script sets it from the gateway (`GET <gateway>/api/replay?id=<ID>`) so the counter continues; built by hand with `1UL`, run `replay reset <ID>` on the gateway's serial console after flashing.
 
 ### 2.2 Flashing through the ESP32 CC-Flasher (`http://cc.local`)
-A separate ESP32 running [ESP_CC_Flasher](https://github.com/atc1441/ESP_CC_Flasher) acts as the CC debugger. `python VerisureDoorSensor/build_and_flash.py` drives its HTTP API:
+A separate ESP32 running [BonBear/ESP_CC_Flasher](https://github.com/BonBear/ESP_CC_Flasher) (fork of `atc1441/ESP_CC_Flasher`, adding `--serial` and ESP32-C3) acts as the CC debugger. `python VerisureDoorSensor/build_and_flash.py` drives its HTTP API:
 1. `POST /cc_init`: enter debug mode and read the chip ID (with `--erase`, `POST /erase_cc` then unlocks a protected chip and `/cc_init` runs again).
 2. `POST /edit`: upload `build/main.bin` to the flasher's file system.
 3. `POST /flash_cc?file=main.bin`: program the CC1110.

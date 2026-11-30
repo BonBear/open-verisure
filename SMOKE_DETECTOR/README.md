@@ -6,8 +6,9 @@ cross-device overview is in [documentation/device_survey.md](../documentation/de
 
 ## Unit data (from the labels)
 
-Correction 2026-11-27: the bench unit (Unit 1, unlocked and running OpenVerisure firmware) is
-`3EB7KFZQ`; earlier notes had the two serials swapped.
+Correction 2026-11-27: Unit 1 (first unlocked unit, now parked after its TX series inductor was
+knocked off) is `3EB7KFZQ`; Unit 3 (`3EA8W6D6`) is the active bench unit running OpenVerisure
+firmware, and Unit 2 (`3EA8VKXK`) stays untouched as the stock reference.
 
 | Field | Unit 1 (unlocked, parked) | Unit 2 (stock reference) | Unit 3 (bench, custom firmware) |
 | :--- | :--- | :--- | :--- |

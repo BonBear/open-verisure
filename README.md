@@ -21,7 +21,7 @@ it into **Home Assistant** through an **ESP32-S2 + CC1101 gateway**: local, no c
 | Component | Folder | Hardware | Status |
 | :--- | :--- | :--- | :--- |
 | **Gateway** | [`868Receiver/`](868Receiver/README.md) | LOLIN S2 Mini (ESP32-S2) + CC1101 868 MHz | ✅ Working: decrypts sensors, MQTT auto-discovery, camera & siren downlink, picture reassembly |
-| **Door / window sensor** | [`VerisureDoorSensor/`](VerisureDoorSensor/README.md) | Verisure `GW-MC-SHOCK`, TI CC1110F32 | ✅ Working: contact, shock, tamper, battery; PM2 sleep (~26 µA idle), events verified |
+| **Door / window sensor** | [`VerisureDoorSensor/`](VerisureDoorSensor/README.md) | Verisure `GW-MC-SHOCK`, TI CC1110F32 | ✅ Working: contact, shock, tamper, battery; PM2 sleep (HS RC 0.5 s tick), events verified |
 | **Motion camera** | [`MD_CAM/`](MD_CAM/README.md) | Verisure `GW MD CAM2`: CC1110F32 + Blackfin BF512 + OV7955 + IR flash + PIR | ✅ Working: alarm pictures, deltas, IR flash in the dark, PM2 sleep; e2e verified |
 | **Siren** | [`SIREN/`](SIREN/README.md) | Verisure `GW-SI`: TI MSP430F149 + CC1101 (26 MHz) + OKI L22901-707 | ✅ Working: RF telemetry, downlink `0xA0`/`0xA1`, 6 HA tones (`alarm`, `ding_dong`, `chime`, `double_beep`, `beep`, `tone`), optional CC1101 WOR ~1 s "Fast Wake (Doorbell)" mode (`~21 µA` WOR / `7.6 µA` SPWD), full-volume `CN2` piezo horn + `P1.7` HV boost bench-verified |
 | **Smoke detector** | [`SMOKE_DETECTOR/`](SMOKE_DETECTOR/README.md) | Verisure `GW-SD3`: Silicon Labs EFR32FG14P231 (RAIL) + W25Q16JL + optical chamber | 🚧 In progress: unlocked unit sends authenticated heartbeats (1 h) and test-button events, battery voltage, watchdog, EM2 sleep (~1.6 µA); smoke chamber result, tamper and climate values not yet |
@@ -100,7 +100,7 @@ plain text, followed by AES-128 with a per-device key derived from one master ke
 | ESP32 DevKit (or ESP32-C3 Super Mini) | ESP_CC_Flasher (CC1110 sensors) or `tools/esp32_msp430_bsl/` (MSP430F149 siren) | Needed once per sensor; jumper wires or pogo pins for the debug header / BSL pads |
 | FT232H USB board | Camera only: the Blackfin's boot flash over JTAG (header J5) | Needed once per camera |
 | Home Assistant with an MQTT broker (Mosquitto) | Entities, automations | MQTT discovery, no YAML |
-| Verisure GW-MC-SHOCK / GW MD CAM2 / GW-SI | The devices | Their 8-character ID is on the label |
+| Verisure GW-MC-SHOCK / GW MD CAM2 / GW-SI / GW-SD3 | The devices | Their 8-character ID is on the label |
 
 Software: Python 3.10+ (CI tests 3.12; `pip install -r requirements.txt`, which includes
 [PlatformIO](https://platformio.org/)), [SDCC](https://sdcc.sourceforge.net/) 4.5 or newer for the

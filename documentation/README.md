@@ -1,6 +1,6 @@
 # Verisure Sub-1GHz & Home Assistant Gateway – Documentation
 
-Welcome to the technical documentation for reverse-engineering and integrating **Verisure CC1110 devices (868.950 MHz): the door/window sensor and the GW MD CAM2 motion camera** into **Home Assistant** via a custom-built **ESP32-S2 Gateway** with MQTT Auto-Discovery.
+Welcome to the technical documentation for reverse-engineering and integrating **Verisure Sub-1GHz devices (868.950 MHz): door/window sensors, motion cameras (`GW MD CAM2`), sirens (`GW-SI`), and smoke detectors (`GW-SD3`)** into **Home Assistant** via a custom-built **ESP32-S2 Gateway** with MQTT Auto-Discovery.
 
 ---
 
@@ -22,6 +22,6 @@ Welcome to the technical documentation for reverse-engineering and integrating *
 The system overview, the parts list and the setup steps are in the main
 [README](../README.md#setup-step-by-step); each device has its own README
 ([gateway](../868Receiver/README.md), [door sensor](../VerisureDoorSensor/README.md),
-[camera](../MD_CAM/README.md)). The documents above are the reference behind them.
-`SIREN/`, `SMOKE_DETECTOR/`, `VOICEBOX/` and the historical logs in `MD_CAM/docs/` are device
-research notes, not setup instructions.
+[camera](../MD_CAM/README.md), [siren](../SIREN/firmware/README.md),
+[smoke detector](../SMOKE_DETECTOR/firmware/README.md)). The documents above are the reference behind them.
+`VOICEBOX/` and the historical logs in `MD_CAM/docs/` are device research notes, not setup instructions.

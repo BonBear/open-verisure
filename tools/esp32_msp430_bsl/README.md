@@ -38,7 +38,9 @@ python tools/esp32_msp430_bsl/bsl_flash.py probe
 python tools/esp32_msp430_bsl/bsl_flash.py probe --port COM5
 ```
 
-Expected output for an MSP430F149 Rev S: `Chip ID: 0xF149 | BSL Version: 0x0160 (v1.60)`.
+Expected output for an MSP430F149 Rev S (ROM BSL v1.10, which lacks `TX BSL Version 0x1E`):
+`BSL SYNC OK (0x90) — device locked or BSL v1.10 (TX BSL Version requires unlock / 0x14 read)`.
+(Devices running BSL v1.60 print `Chip ID: 0xF149 | BSL Version: 0x0160 (v1.60)`.)
 
 ## 3. Erase, Program, and Verify (`flash`)
 
