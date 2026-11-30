@@ -24,6 +24,8 @@ cppcheck "${common[@]}" --platform=unix32 --language=c --std=c99 -I MD_CAM/black
 # the host-test stub Arduino.h defines PROGMEM and String for the analysis; GuardedWebServer (the
 # watchdog-guarded HTTP server in lib/) is analysed together with the gateway sources
 echo "== Gateway (ESP32-S2)"
+# src/generated/index_html.h (portal page) is a git-ignored build product of web/index.html
+python3 868Receiver/web/gen_index_html.py > /dev/null || rc=1
 cppcheck "${common[@]}" --platform=unix32 --language=c++ --std=c++17 -I 868Receiver/src \
     -I 868Receiver/lib/GuardedWebServer/src -I 868Receiver/test_host/stubs \
     868Receiver/src/*.cpp 868Receiver/lib/GuardedWebServer/src/*.cpp || rc=1

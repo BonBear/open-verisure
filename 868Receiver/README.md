@@ -216,6 +216,7 @@ More: [Home Assistant & MQTT](../documentation/homeassistant_mqtt.md).
 | `image_receiver.cpp/h`, `jpeg_splice.cpp/h` | Per-camera picture reassembly and delta splicing |
 | `mqtt_manager.cpp/h`, `ha_discovery.cpp/h` | MQTT client, discovery, commands |
 | `web_portal.cpp/h`, `serial_cli.cpp/h` | Web portal and serial console |
+| `web/index.html`, `web/gen_index_html.py` | The portal page (HTML, CSS and JS inline, as served) and the PlatformIO pre-build script that turns it into the git-ignored `src/generated/index_html.h` (`INDEX_HTML`, PROGMEM); `tests/test_portal_html.py` checks the result |
 | `config_manager.cpp/h`, `sensor_registry.cpp/h` | NVS settings, device cache |
 | `ota_update.cpp/h`, `ota_image.h` | Firmware update over Wi-Fi, image check, rollback |
 | `hardware_pins.h` | CC1101 SPI pins (`CC1101_PIN_CS` + optional `CC1101_PIN_CS2`) |
