@@ -1222,24 +1222,269 @@ static uint16_t cam_sleep(void) {
 }
 #endif
 
-static void cam_alarm_loop(void) {
-    uint16_t poll = BF_POLL_NOW;   // first poll right away
-    uint16_t hold = 0, keep = 0, gap = 0, ack_left = 0;
-    uint32_t idle = 0;
-    uint8_t ev_pic = 0, cmd;
-    bool active = false, bf_on = false, bf_failed = false, was_armed = s_armed;
+/* State of the camera loop (cam_alarm_loop and its steps). Times are in ~28 ms ticks (TICKS;
+ * a 0.5 s PM2 sleep counts BF_TICKS_PER_S / 2), advanced in cam_idle_tick(). */
+static __xdata struct {
+    uint16_t poll;          // ticks since the last poll (BF_POLL_NOW: poll right away)
+    uint16_t hold;          // motion event lasts until this runs out (BF_PIR_HOLD_S after the PIR)
+    uint16_t keep;          // Blackfin stays powered this long (BF_KEEP_ON_S, BF_HOLD_S)
+    uint16_t gap;           // ticks until the next alarm picture may be taken
+    uint16_t ack_left;      // ticks left to wait for the acknowledgement of the open picture
+    uint32_t idle;          // ticks since the last picture (armed idle picture)
+    uint8_t ev_pic;         // pictures of the current motion event (0, 1, 2 = more)
+    bool active;            // motion event running
+    bool bf_on;             // Blackfin powered (set only after bf_power_on)
+    bool bf_failed;         // the last picture failed: power-cycle the Blackfin
+    bool was_armed;         // s_armed in the previous pass
     // A picture stays "open" until a poll answer without a resend request (the gateway has it
     // complete, or has given up), at most BF_ACK_MAX_S: until then the camera polls every
     // BF_ACK_POLL_TICKS, takes no new alarm picture and keeps the Blackfin (the picture's only
     // copy) powered. In an alarm sequence the next picture used to start right after the first
     // resend round and replaced the picture the gateway was still completing (2026-11-16).
-    bool pic_open = false;
-    uint8_t tamper_cnt = 0;
-    uint16_t tamper_gap = 0;                    // ticks until the next 0xB5 may go out
-    uint16_t tamper_backoff = TAMPER_MIN_GAP;   // the gap after the next change (doubles)
-    uint16_t tamper_calm = 0;                   // ticks without a change (resets the backoff)
-    uint16_t tamper_pic_wait = 0;               // ticks until the next tamper picture may be taken
-    bool tamper_pic = false;        // an alarm picture is due for a tamper while armed
+    bool pic_open;
+    uint8_t tamper_cnt;         // equal samples in a row that differ from s_tamper
+    uint16_t tamper_gap;        // ticks until the next 0xB5 may go out
+    uint16_t tamper_backoff;    // the gap after the next change (doubles)
+    uint16_t tamper_calm;       // ticks without a change (resets the backoff)
+    uint16_t tamper_pic_wait;   // ticks until the next tamper picture may be taken
+    bool tamper_pic;            // an alarm picture is due for a tamper while armed
+} cam;
+
+/* Poll now; an answer without a resend request acknowledges the open picture. */
+static void cam_poll_ack(void) {
+    cam.poll = 0;
+    if (cam_poll(cam.active, cam.bf_on) && !s_rs_map && cam.pic_open) {
+        cam.pic_open = false;   // answered without a resend request: the picture is done
+        cam_token_release(PIC_TOK_REL_OK, cam.active);
+    }
+}
+
+/* Tamper: a change counts after two equal samples in a row (0.5 s apart with the Blackfin off).
+ * The gap before the next 0xB5 starts at TAMPER_MIN_GAP and doubles with every change up to
+ * TAMPER_MAX_GAP, back to the start after TAMPER_CALM without one, so a loose mount or a
+ * marginal contact cannot flood the radio or drain the battery; every packet carries the
+ * current state anyway (flags bit 2). */
+static void cam_tamper_step(void) {
+    if (tamper_read() != s_tamper) {
+        if (cam.tamper_cnt < 2)
+            cam.tamper_cnt++;
+    } else {
+        cam.tamper_cnt = 0;
+    }
+    if (cam.tamper_cnt >= 2 && !cam.tamper_gap) {
+        s_tamper = !s_tamper;
+        cam.tamper_cnt = 0;
+        cam.tamper_gap = cam.tamper_backoff;
+        cam.tamper_backoff = cam.tamper_backoff < TAMPER_MAX_GAP / 2 ? cam.tamper_backoff * 2 : TAMPER_MAX_GAP;
+        cam.tamper_calm = 0;
+        transmit(cam.active, false, 0xB5, s_tamper);
+        // armed and taken off the wall: one alarm picture of whoever does it (at most one per
+        // TAMPER_PIC_GAP). Poll first, as for motion, so a camera that was disarmed (polls
+        // every ~2 minutes) gets a fresh alarm state
+        if (s_tamper) {
+            cam_poll_ack();
+            if (s_armed && !cam.tamper_pic_wait)
+                cam.tamper_pic = true;
+        }
+    }
+}
+
+/* PIR (P1_7 low = motion): start a motion event, or extend the running one. */
+static void cam_pir_step(void) {
+    if (P1_7 == 0) {
+        if (!cam.active) {
+            cam.active = true;
+            cam.ev_pic = 0;
+            // poll first (it already carries the motion flag) for a fresh alarm state,
+            // so the gateway is not busy with the B9 packet while the camera listens
+            cam_poll_ack();
+            transmit(true, false, 0xB9, 1);
+        }
+        cam.hold = TICKS(BF_PIR_HOLD_S);
+    }
+}
+
+/* Poll when due, then serve a resend request from the answer. */
+static void cam_poll_step(void) {
+    if (cam.poll >= (cam.pic_open || s_ack_recheck ? BF_ACK_POLL_TICKS :
+                     (s_armed || cam.active || cam.bf_on) ? TICKS(BF_POLL_S) :
+                     TICKS(BF_POLL_DISARMED_S)))
+        cam_poll_ack();
+    if (s_rs_map) {
+        if (cam.bf_on) {
+            bf_resend(s_rs_first, s_rs_map);
+            cam.keep = TICKS(BF_KEEP_ON_S);
+            cam.poll = BF_POLL_NOW;   // poll again right away for the next request
+        }
+        s_rs_map = 0;
+    }
+}
+
+/* What to do in this pass: a downlink command, a picture (tamper, motion, armed idle) or
+ * nothing (0). */
+static uint8_t cam_pick_cmd(void) {
+    uint8_t cmd = 0;
+
+    if (s_armed && !cam.was_armed)
+        cam.idle = 0;               // the armed idle picture counts from arming
+    cam.was_armed = s_armed;
+
+    if (!s_armed)
+        cam.tamper_pic = false;
+    if (s_dl_cmd) {
+        cmd = s_dl_cmd;
+        s_dl_cmd = 0;
+    } else if (cam.tamper_pic && !cam.pic_open) {
+        cam.tamper_pic_wait = TAMPER_PIC_GAP;
+        // as the first picture of a motion event
+#if BF_AUTO_FLASH && BF_IMG_CMD == 0xD3
+        cmd = 0xD5;
+#else
+        cmd = BF_IMG_CMD;
+#endif
+    } else if (s_armed && cam.active && !cam.pic_open && !cam.gap) {
+        cmd = BF_IMG_CMD;
+#if BF_IMG_HIRES_ON_MOTION
+        if (cam.ev_pic == 1)
+            cmd = 0xD2;
+#endif
+#if BF_AUTO_FLASH
+        if (cmd == 0xD3)
+            cmd = 0xD5;
+        else if (cmd == 0xD2)
+            cmd = 0xD6;
+#endif
+        if (cam.ev_pic < 2)
+            cam.ev_pic++;
+    } else if (s_armed && BF_ARMED_IDLE_S &&
+#if DUTY_B54_SOFT_LIMIT
+               !s_b54_over &&
+#endif
+               cam.idle >= TICKS_U32(BF_ARMED_IDLE_S)) {
+        // decided by the preprocessor, as for the tamper picture: a run-time test of the
+        // constant BF_IMG_CMD makes SDCC warn (110, condition always true or false)
+#if BF_AUTO_FLASH && BF_IMG_CMD == 0xD3
+        cmd = 0xD5;
+#else
+        cmd = BF_IMG_CMD;
+#endif
+    }
+    return cmd;
+}
+
+/* Service (MQTT "HOLD"): Blackfin on without a picture, e.g. for flashing it over JTAG
+ * (~90 s), which BF_KEEP_ON_S alone does not cover. */
+static void cam_hold_step(void) {
+    if (!cam.bf_on) {
+        bf_power_on();
+        cam.bf_on = true;
+        s_bat_load_min = read_battery_mv();
+    }
+    cam.bf_failed = false;
+    cam.keep = TICKS(BF_HOLD_S);
+}
+
+/* Take picture cmd (0xD0..0xD6) and open it for the acknowledgement. */
+static void cam_picture_step(uint8_t cmd) {
+    bool pic_ok;
+
+    cam.tamper_pic = false;     // any picture now covers a pending tamper picture
+    // the start packet must go out (pic_ctr_ok): if it would be held, the Blackfin is
+    // not powered for nothing, and the picture counts as failed
+    pic_ok = pic_ctr_ok();
+    if (pic_ok && !cam.bf_on) {
+        bf_power_on();
+#if BF_IMG_TIMING
+        transmit(false, false, 0xB6, s_boot_tries);
+#endif
+        cam.bf_on = true;
+        cam.bf_failed = false;
+        s_bat_load_min = read_battery_mv();   // the Blackfin has booted: ~0.1 A
+    }
+    // keep it powered only after a good picture: a hung Blackfin gets power-cycled
+    if (pic_ok && bf_send_picture(cmd, cam.active)) {
+        cam.keep = TICKS(BF_KEEP_ON_S);
+        cam.pic_open = true;
+        cam.ack_left = TICKS(BF_ACK_MAX_S);
+        cam.bf_failed = false;
+    } else {
+        cam.keep = 0;
+        cam.bf_failed = true;
+    }
+    cam.idle = 0;
+    // poll right after every picture: it carries the resend request or the
+    // acknowledgement (a picture takes seconds over RF, so a disarm waits less too)
+    cam.poll = BF_POLL_NOW;
+    cam.hold = cam.hold > BF_IMG_PIC_TICKS ? cam.hold - BF_IMG_PIC_TICKS : 0;
+#if DUTY_B54_SOFT_LIMIT
+    cam.gap = s_b54_over ? TICKS(30U) : BF_IMG_PAUSE_TICKS;
+#else
+    cam.gap = BF_IMG_PAUSE_TICKS;   // at least ~5 s to the next alarm picture
+#endif
+}
+
+/* Nothing to do: wait (Blackfin off: PM2 until the 0.5 s sleep timer or a PIR edge; on: one
+ * ~28 ms tick) and advance the counters. */
+static void cam_idle_tick(void) {
+    uint16_t n = 1;
+#if BF_SLEEP_IDLE
+    if (!cam.bf_on)
+        n = cam_sleep();
+    else
+#endif
+        delay_ms(10);
+    cam.poll += n;
+    cam.idle += n;
+    duty_tick(n);
+    cam.keep = cam.keep > n ? cam.keep - n : 0;
+    cam.gap = cam.gap > n ? cam.gap - n : 0;
+    cam.tamper_gap = cam.tamper_gap > n ? cam.tamper_gap - n : 0;
+    cam.tamper_pic_wait = cam.tamper_pic_wait > n ? cam.tamper_pic_wait - n : 0;
+    if (cam.tamper_calm < TAMPER_CALM) {
+        cam.tamper_calm += n;
+        if (cam.tamper_calm >= TAMPER_CALM)
+            cam.tamper_backoff = TAMPER_MIN_GAP;
+    }
+    if (cam.pic_open) {
+        cam.ack_left = cam.ack_left > n ? cam.ack_left - n : 0;
+        if (!cam.ack_left) {
+            cam.pic_open = false;   // no acknowledgement within BF_ACK_MAX_S: go on
+            cam_token_release(PIC_TOK_REL_ACK_TIMEOUT, cam.active);
+        }
+    }
+    if (P1_7 != 0)
+        cam.hold = cam.hold > n ? cam.hold - n : 0;
+}
+
+/* End the motion event, and power the Blackfin off when nothing needs it. */
+static void cam_end_step(void) {
+    if (cam.active && !cam.hold && P1_7 != 0) {
+        cam.active = false;
+        transmit(false, false, 0xB9, 0);
+    }
+    // not before a pending recheck poll: a command queued meanwhile should find the reference
+    if (cam.bf_on && !s_dl_cmd && !cam.keep && !cam.pic_open &&
+        (cam.bf_failed || (!s_ack_recheck && (!cam.active || !s_armed)))) {
+        bf_power_off();
+        cam.bf_on = false;
+        cam.bf_failed = false;
+        s_bat_load_mv = s_bat_load_min;   // from now on in the battery % and the low flag
+    }
+}
+
+static void cam_alarm_loop(void) {
+    uint8_t cmd;
+
+    cam.poll = BF_POLL_NOW;   // first poll right away
+    cam.hold = cam.keep = cam.gap = cam.ack_left = 0;
+    cam.idle = 0;
+    cam.ev_pic = 0;
+    cam.active = cam.bf_on = cam.bf_failed = cam.pic_open = false;
+    cam.was_armed = s_armed;
+    cam.tamper_cnt = 0;
+    cam.tamper_gap = cam.tamper_calm = cam.tamper_pic_wait = 0;
+    cam.tamper_backoff = TAMPER_MIN_GAP;
+    cam.tamper_pic = false;
 
     bf_power_off();
 #if BF_SLEEP_IDLE
@@ -1247,207 +1492,22 @@ static void cam_alarm_loop(void) {
 #endif
     // the watchdog runs since the start of main() (~1 s, 32768 periods of 32 kHz)
     for (;;) {
-        // tamper: a change counts after two equal samples in a row (0.5 s apart with the
-        // Blackfin off). The gap before the next 0xB5 starts at TAMPER_MIN_GAP and doubles with
-        // every change up to TAMPER_MAX_GAP, back to the start after TAMPER_CALM without one, so
-        // a loose mount or a marginal contact cannot flood the radio or drain the battery; every
-        // packet carries the current state anyway (flags bit 2)
-        if (tamper_read() != s_tamper) {
-            if (tamper_cnt < 2)
-                tamper_cnt++;
-        } else {
-            tamper_cnt = 0;
-        }
-        if (tamper_cnt >= 2 && !tamper_gap) {
-            s_tamper = !s_tamper;
-            tamper_cnt = 0;
-            tamper_gap = tamper_backoff;
-            tamper_backoff = tamper_backoff < TAMPER_MAX_GAP / 2 ? tamper_backoff * 2 : TAMPER_MAX_GAP;
-            tamper_calm = 0;
-            transmit(active, false, 0xB5, s_tamper);
-            // armed and taken off the wall: one alarm picture of whoever does it (at most one per
-            // TAMPER_PIC_GAP). Poll first, as for motion, so a camera that was disarmed (polls
-            // every ~2 minutes) gets a fresh alarm state
-            if (s_tamper) {
-                poll = 0;
-                if (cam_poll(active, bf_on) && !s_rs_map && pic_open) {
-                    pic_open = false;
-                    cam_token_release(PIC_TOK_REL_OK, active);
-                }
-                if (s_armed && !tamper_pic_wait)
-                    tamper_pic = true;
-            }
-        }
-        if (bf_on) {
+        cam_tamper_step();
+        if (cam.bf_on) {
             uint16_t mv = read_battery_mv();
             if (mv < s_bat_load_min)
                 s_bat_load_min = mv;
         }
-        if (P1_7 == 0) {
-            if (!active) {
-                active = true;
-                ev_pic = 0;
-                // poll first (it already carries the motion flag) for a fresh alarm state,
-                // so the gateway is not busy with the B9 packet while the camera listens
-                poll = 0;
-                if (cam_poll(true, bf_on) && !s_rs_map && pic_open) {
-                    pic_open = false;
-                    cam_token_release(PIC_TOK_REL_OK, true);
-                }
-                transmit(true, false, 0xB9, 1);
-            }
-            hold = TICKS(BF_PIR_HOLD_S);
-        }
-        if (poll >= (pic_open || s_ack_recheck ? BF_ACK_POLL_TICKS :
-                     (s_armed || active || bf_on) ? TICKS(BF_POLL_S) :
-                     TICKS(BF_POLL_DISARMED_S))) {
-            poll = 0;
-            if (cam_poll(active, bf_on) && !s_rs_map && pic_open) {
-                pic_open = false;   // answered without a resend request: the picture is done
-                cam_token_release(PIC_TOK_REL_OK, active);
-            }
-        }
-        if (s_rs_map) {
-            if (bf_on) {
-                bf_resend(s_rs_first, s_rs_map);
-                keep = TICKS(BF_KEEP_ON_S);
-                poll = BF_POLL_NOW;   // poll again right away for the next request
-            }
-            s_rs_map = 0;
-        }
-        if (s_armed && !was_armed)
-            idle = 0;               // the armed idle picture counts from arming
-        was_armed = s_armed;
-
-        cmd = 0;
-        if (!s_armed)
-            tamper_pic = false;
-        if (s_dl_cmd) {
-            cmd = s_dl_cmd;
-            s_dl_cmd = 0;
-        } else if (tamper_pic && !pic_open) {
-            tamper_pic_wait = TAMPER_PIC_GAP;
-            // as the first picture of a motion event
-#if BF_AUTO_FLASH && BF_IMG_CMD == 0xD3
-            cmd = 0xD5;
-#else
-            cmd = BF_IMG_CMD;
-#endif
-        } else if (s_armed && active && !pic_open && !gap) {
-            cmd = BF_IMG_CMD;
-#if BF_IMG_HIRES_ON_MOTION
-            if (ev_pic == 1)
-                cmd = 0xD2;
-#endif
-#if BF_AUTO_FLASH
-            if (cmd == 0xD3)
-                cmd = 0xD5;
-            else if (cmd == 0xD2)
-                cmd = 0xD6;
-#endif
-            if (ev_pic < 2)
-                ev_pic++;
-        } else if (s_armed && BF_ARMED_IDLE_S &&
-#if DUTY_B54_SOFT_LIMIT
-                   !s_b54_over &&
-#endif
-                   idle >= TICKS_U32(BF_ARMED_IDLE_S)) {
-            // decided by the preprocessor, as for the tamper picture: a run-time test of the
-            // constant BF_IMG_CMD makes SDCC warn (110, condition always true or false)
-#if BF_AUTO_FLASH && BF_IMG_CMD == 0xD3
-            cmd = 0xD5;
-#else
-            cmd = BF_IMG_CMD;
-#endif
-        }
-
-        if (cmd == BF_CMD_HOLD) {
-            // service (MQTT "HOLD"): Blackfin on without a picture, e.g. for flashing it over
-            // JTAG (~90 s), which BF_KEEP_ON_S alone does not cover
-            if (!bf_on) {
-                bf_power_on();
-                bf_on = true;
-                s_bat_load_min = read_battery_mv();
-            }
-            bf_failed = false;
-            keep = TICKS(BF_HOLD_S);
-        } else if (cmd) {
-            tamper_pic = false;     // any picture now covers a pending tamper picture
-            // the start packet must go out (pic_ctr_ok): if it would be held, the Blackfin is
-            // not powered for nothing, and the picture counts as failed
-            bool pic_ok = pic_ctr_ok();
-            if (pic_ok && !bf_on) {
-                bf_power_on();
-#if BF_IMG_TIMING
-                transmit(false, false, 0xB6, s_boot_tries);
-#endif
-                bf_on = true;
-                bf_failed = false;
-                s_bat_load_min = read_battery_mv();   // the Blackfin has booted: ~0.1 A
-            }
-            // keep it powered only after a good picture: a hung Blackfin gets power-cycled
-            if (pic_ok && bf_send_picture(cmd, active)) {
-                keep = TICKS(BF_KEEP_ON_S);
-                pic_open = true;
-                ack_left = TICKS(BF_ACK_MAX_S);
-                bf_failed = false;
-            } else {
-                keep = 0;
-                bf_failed = true;
-            }
-            idle = 0;
-            // poll right after every picture: it carries the resend request or the
-            // acknowledgement (a picture takes seconds over RF, so a disarm waits less too)
-            poll = BF_POLL_NOW;
-            hold = hold > BF_IMG_PIC_TICKS ? hold - BF_IMG_PIC_TICKS : 0;
-#if DUTY_B54_SOFT_LIMIT
-            gap = s_b54_over ? TICKS(30U) : BF_IMG_PAUSE_TICKS;
-#else
-            gap = BF_IMG_PAUSE_TICKS;   // at least ~5 s to the next alarm picture
-#endif
-        } else {
-            uint16_t n = 1;
-#if BF_SLEEP_IDLE
-            if (!bf_on)
-                n = cam_sleep();
-            else
-#endif
-                delay_ms(10);
-            poll += n;
-            idle += n;
-            duty_tick(n);
-            keep = keep > n ? keep - n : 0;
-            gap = gap > n ? gap - n : 0;
-            tamper_gap = tamper_gap > n ? tamper_gap - n : 0;
-            tamper_pic_wait = tamper_pic_wait > n ? tamper_pic_wait - n : 0;
-            if (tamper_calm < TAMPER_CALM) {
-                tamper_calm += n;
-                if (tamper_calm >= TAMPER_CALM)
-                    tamper_backoff = TAMPER_MIN_GAP;
-            }
-            if (pic_open) {
-                ack_left = ack_left > n ? ack_left - n : 0;
-                if (!ack_left) {
-                    pic_open = false;   // no acknowledgement within BF_ACK_MAX_S: go on
-                    cam_token_release(PIC_TOK_REL_ACK_TIMEOUT, active);
-                }
-            }
-            if (P1_7 != 0)
-                hold = hold > n ? hold - n : 0;
-        }
-
-        if (active && !hold && P1_7 != 0) {
-            active = false;
-            transmit(false, false, 0xB9, 0);
-        }
-        // not before a pending recheck poll: a command queued meanwhile should find the reference
-        if (bf_on && !s_dl_cmd && !keep && !pic_open &&
-            (bf_failed || (!s_ack_recheck && (!active || !s_armed)))) {
-            bf_power_off();
-            bf_on = false;
-            bf_failed = false;
-            s_bat_load_mv = s_bat_load_min;   // from now on in the battery % and the low flag
-        }
+        cam_pir_step();
+        cam_poll_step();
+        cmd = cam_pick_cmd();
+        if (cmd == BF_CMD_HOLD)
+            cam_hold_step();
+        else if (cmd)
+            cam_picture_step(cmd);
+        else
+            cam_idle_tick();
+        cam_end_step();
     }
 }
 

@@ -176,8 +176,9 @@ def main() -> int:
 
     # 1. polls
     m = log.mark()
-    r = log.wait(poll_rx, 75, m)
-    check("poll", r is not None, r[1].split("] ", 1)[1] if r else "no downlink in 75 s")
+    # disarmed and idle the camera polls only every BF_POLL_DISARMED_S (~120 s)
+    r = log.wait(poll_rx, 130, m)
+    check("poll", r is not None, r[1].split("] ", 1)[1] if r else "no downlink in 130 s")
 
     # 2-8. picture chain. The Blackfin stays on only BF_KEEP_ON_S (15 s) after a picture. Each
     # command is published as soon as the previous one has been delivered, so it can reach the
