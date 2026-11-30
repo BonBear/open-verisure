@@ -299,6 +299,131 @@ static void answerSirenPoll(const VerisureTelemetry& t, uint32_t frameStartUs) {
                   t.deviceId, armed ? 1 : 0, cmd, (unsigned)dur, (unsigned)tone, (unsigned long)t.counter, state);
 }
 
+/**
+ * @brief Answer a smoke detector poll (0x5C) with the alarm state and any queued play/stop command.
+ */
+static void answerSmokePoll(const VerisureTelemetry& t, uint32_t frameStartUs) {
+    uint8_t key[16], plain[16], pkt[VERISURE_PACKET_LEN];
+    uint8_t state = (t.rawP1 & SMOKE_STATUS_ACK) ? DOWNLINK_STATE_ACK : 0;
+    bool armed = downlinkArmed();
+
+    if (!t.hasCounter) {
+        Serial.printf("[Downlink] %s polls without the persistent counter: not answered\n",
+                      t.deviceId);
+        return;
+    }
+    if (pollAnswerLate("[Downlink]", t.deviceId, "smoke poll answer", frameStartUs)) return;
+    if (!cryptoDeriveDeviceKey(ConfigManager::get().masterKey, t.deviceId, key)) return;
+    uint16_t first = 0;
+    uint32_t map = 0;
+    uint8_t smokeSound = 0;
+    uint8_t smokeRepeats = 0;
+    uint8_t smokeInterval = 0;
+    uint8_t cmd = downlinkCommandForPoll(t.deviceId, state, &first, &map,
+                                         &smokeSound, &smokeRepeats, &smokeInterval);
+    uint8_t smokeFlags = DL_SFLAG_FAST_WAKE_VALID |
+                         (downlinkGetSmokeFastWake(t.deviceId) ? DL_SFLAG_FAST_WAKE_ON : 0);
+    downlinkBuildPlain(t.counter, armed, cmd, first, map, plain,
+                       smokeSound, smokeRepeats, smokeFlags, smokeInterval);
+    if (!pollAnswerSeal(t.deviceId, key, plain, pkt)) return;
+    if (!queuePollAnswer("[Downlink]", t.deviceId, "smoke poll answer", pkt, frameStartUs, false)) return;
+    radioCancelWake(t.deviceId);
+    g_radioLoopDiag.pollAnswers++;
+    Serial.printf("[Downlink] -> %s (smoke): armed %d, cmd 0x%02X (sound %u, rep %u, int %u s, poll %lu, status 0x%02X)\n",
+                  t.deviceId, armed ? 1 : 0, cmd, (unsigned)smokeSound, (unsigned)smokeRepeats,
+                  (unsigned)smokeInterval, (unsigned long)t.counter, t.rawP1);
+}
+
+#define CROSS_ROOM_REFRESH_MS 20000UL
+#define CROSS_ROOM_POLL_MS    1000UL
+#define CROSS_ROOM_SOUND_ID   2
+#define CROSS_ROOM_REPEATS    4
+#define CROSS_ROOM_INTERVAL_S 2
+
+struct CrossRoomState {
+    bool active;
+    uint32_t lastDispatchMs;
+    uint8_t mutedCount;
+    char mutedIds[MAX_SENSORS][9];
+    uint8_t targetCount;
+    char targetIds[MAX_SENSORS][9];
+};
+static CrossRoomState s_crossRoom = {};
+
+static bool crossRoomContains(const char ids[][9], uint8_t count, const char* deviceId) {
+    for (uint8_t i = 0; i < count; i++) {
+        if (strncmp(ids[i], deviceId, 8) == 0) return true;
+    }
+    return false;
+}
+
+static void crossRoomAdd(char ids[][9], uint8_t& count, const char* deviceId) {
+    if (!deviceId || deviceId[0] == '\0' || crossRoomContains(ids, count, deviceId)) return;
+    if (count >= MAX_SENSORS) return;
+    strncpy(ids[count], deviceId, 8);
+    ids[count][8] = '\0';
+    count++;
+}
+
+static bool crossRoomIsSmokeRecord(const SensorRecord* rec) {
+    return rec && rec->active && rec->lastTelem.isSmoke &&
+           !haIsMotionCameraSensor(rec->lastTelem.deviceId) &&
+           !haIsSirenSensor(rec->lastTelem.deviceId);
+}
+
+void smokeCrossRoomMute(const char* deviceId) {
+    if (!deviceId || deviceId[0] == '\0' || !s_crossRoom.active) return;
+    crossRoomAdd(s_crossRoom.mutedIds, s_crossRoom.mutedCount, deviceId);
+}
+
+static void smokeCrossRoomCheck(uint32_t nowMs) {
+    bool anyAlarm = false;
+    const int count = sensorRegistryGetCount();
+    for (int i = 0; i < count; i++) {
+        const SensorRecord* rec = sensorRegistryGetByIndex(i);
+        if (crossRoomIsSmokeRecord(rec) && rec->lastTelem.isOpen) {
+            anyAlarm = true;
+            break;
+        }
+    }
+
+    if (anyAlarm) {
+        if (s_crossRoom.active && (uint32_t)(nowMs - s_crossRoom.lastDispatchMs) < CROSS_ROOM_REFRESH_MS) {
+            return;
+        }
+        s_crossRoom.active = true;
+        s_crossRoom.lastDispatchMs = nowMs;
+        for (int i = 0; i < count; i++) {
+            const SensorRecord* rec = sensorRegistryGetByIndex(i);
+            if (!crossRoomIsSmokeRecord(rec) || rec->lastTelem.isOpen) continue;
+            const char* id = rec->lastTelem.deviceId;
+            if (crossRoomContains(s_crossRoom.mutedIds, s_crossRoom.mutedCount, id)) continue;
+            if (!downlinkHasPendingSmokePlay(id)) {
+                if (downlinkRequestSmokePlay(id, CROSS_ROOM_SOUND_ID, CROSS_ROOM_REPEATS,
+                                             CROSS_ROOM_INTERVAL_S)) {
+                    crossRoomAdd(s_crossRoom.targetIds, s_crossRoom.targetCount, id);
+                    if (downlinkGetSmokeFastWake(id) && dutyCycleAllowGwWake(nowMs)) {
+                        radioRequestWake(id);
+                    }
+                }
+            }
+        }
+    } else if (s_crossRoom.active) {
+        s_crossRoom.active = false;
+        s_crossRoom.mutedCount = 0;
+        memset(s_crossRoom.mutedIds, 0, sizeof(s_crossRoom.mutedIds));
+        for (uint8_t i = 0; i < s_crossRoom.targetCount; i++) {
+            const char* id = s_crossRoom.targetIds[i];
+            downlinkRequestSmokeStop(id);
+            if (downlinkGetSmokeFastWake(id) && dutyCycleAllowGwWake(nowMs)) {
+                radioRequestWake(id);
+            }
+        }
+        s_crossRoom.targetCount = 0;
+        memset(s_crossRoom.targetIds, 0, sizeof(s_crossRoom.targetIds));
+    }
+}
+
 #ifdef RADIO_EVAL
 /** Evaluation only (CLI sniff): which frames are dumped as [Sniff#n] lines. Off at boot. */
 volatile uint8_t g_sniffMode = SNIFF_OFF;
@@ -468,10 +593,23 @@ static void handleRadioFrame(const RadioFrame& item) {
                 }
             } else if (smokeIsPacket(telem.rawP0)) {
                 smokeApply(telem, sensorRegistryFind(telem.deviceId));
+                if ((telem.rawP0 == SMOKE_TYPE_POLL || telem.rawP0 == SMOKE_TYPE_STATUS) &&
+                    (telem.smokeStatus & SMOKE_STATUS_HUSHED) != 0) {
+                    smokeCrossRoomMute(telem.deviceId);
+                    if (downlinkHasPendingSmokePlay(telem.deviceId)) {
+                        downlinkRequestSmokeStop(telem.deviceId);
+                    }
+                }
+                if (telem.rawP0 == SMOKE_TYPE_POLL) {
+                    answerSmokePoll(telem, item.startUs);
+                }
             }
             packetCount++;
             sensorRegistryUpdate(telem); // Cache in memory
             mqttPublishTelemetry(telem); // Publish to Home Assistant MQTT
+            if (telem.isSmoke) {
+                smokeCrossRoomCheck((uint32_t)now);
+            }
             printTimestamp(now);
             Serial.printf(">>> [#%04lu] [AUTHENTICATED] Device: \"%s\" | Seq: #%lu <<<\n",
                           packetCount, telem.deviceId, (unsigned long)telem.counter);
@@ -654,6 +792,14 @@ void loop() {
     // which must not happen while chunks are still queued
     radioDrainQueue(0);
     imageReceiverLoop();
+    {
+        static unsigned long s_lastCrossRoomMs = 0;
+        const unsigned long crNow = millis();
+        if (crNow - s_lastCrossRoomMs >= CROSS_ROOM_POLL_MS) {
+            s_lastCrossRoomMs = crNow;
+            smokeCrossRoomCheck((uint32_t)crNow);
+        }
+    }
     {
         char expId[9];
         if (pictureTokenTick((uint32_t)millis(), expId, sizeof(expId))) {

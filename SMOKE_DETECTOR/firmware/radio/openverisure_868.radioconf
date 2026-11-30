@@ -401,6 +401,14 @@
           <channel_number_end>33</channel_number_end>
           <max_power>RAIL_TX_POWER_MAX</max_power>
         </channel_config_entry>
+        <channel_config_entry name="ch869525">
+          <base_frequency>869525000</base_frequency>
+          <channel_spacing>100000</channel_spacing>
+          <physical_channel_offset>SAME_AS_FIRST_CHANNEL</physical_channel_offset>
+          <channel_number_start>34</channel_number_start>
+          <channel_number_end>34</channel_number_end>
+          <max_power>RAIL_TX_POWER_MAX</max_power>
+        </channel_config_entry>
       </channel_config_entries>
     </base_channel_configuration>
   </base_channel_configurations>

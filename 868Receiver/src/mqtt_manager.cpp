@@ -7,6 +7,7 @@
 #include "config_manager.h"
 #include "sensor_registry.h"
 #include "ha_discovery.h"
+#include "smoke_packet.h"
 #include "downlink.h"
 #include "duty_cycle.h"
 #include "radio_task.h"
@@ -272,6 +273,46 @@ static bool isDeviceIdText(const String& s) {
     return true;
 }
 
+static uint8_t smokeToneIdFromName(const String& name) {
+    struct Entry { const char* name; uint8_t id; };
+    static const Entry kSmokeTones[] = {
+        {"smoke_alarm",      1},
+        {"smoke_other_room", 2},
+        {"check_detector",   3},
+        {"check_other_room", 4},
+        {"chirp_3x",         5},
+        {"test_ok",          8},
+        {"gas_alarm",        9},
+        {"chirp",           11},
+        {"soft_tone",       12},
+        {"chirp_2x",        13},
+    };
+    for (size_t i = 0; i < sizeof(kSmokeTones) / sizeof(kSmokeTones[0]); i++) {
+        if (name == kSmokeTones[i].name) return kSmokeTones[i].id;
+    }
+    return 0;
+}
+
+static bool isSmokeCmdEligible(const String& dev, bool isFastWakeSet, const SensorRecord** outRec = nullptr) {
+    if (!isDeviceIdText(dev)) return false;
+    const char* id = dev.c_str();
+    if (haIsMotionCameraSensor(id) || haIsSirenSensor(id)) return false;
+    const SensorRecord* rec = sensorRegistryFind(id);
+    if (outRec) *outRec = rec;
+    if (rec) return rec->lastTelem.isSmoke;
+    return isFastWakeSet || downlinkGetSmokeFastWake(id);
+}
+
+static void handleSmokeStop(const char* dev) {
+    smokeCrossRoomMute(dev);
+    bool ok = downlinkRequestSmokeStop(dev);
+    if (ok && downlinkGetSmokeFastWake(dev) &&
+        dutyCycleAllowGwWake((uint32_t)millis())) {
+        radioRequestWake(dev);
+    }
+    Serial.printf("[Downlink] Smoke STOP for %s %s\n", dev, ok ? "queued" : "NOT queued");
+}
+
 static void onMqttMessage(char* topic, byte* payload, unsigned int len) {
     const GatewayConfig& cfg = ConfigManager::get();
     String base = String(cfg.mqttTopic) + "/";
@@ -405,6 +446,94 @@ static void onMqttMessage(char* topic, byte* payload, unsigned int len) {
         }
         Serial.printf("[Downlink] Siren %s (%u s, tone %u) for %s %s\n",
                       on ? "ON" : "OFF", (unsigned)dur, (unsigned)tone, dev.c_str(), ok ? "queued" : "NOT queued");
+        return;
+    }
+    const String smokeFwSuffix = "/smoke/fast_wake/set";
+    if (rest.endsWith(smokeFwSuffix)) {
+        String dev = rest.substring(0, rest.length() - smokeFwSuffix.length());
+        const SensorRecord* rec = nullptr;
+        if (!isSmokeCmdEligible(dev, true, &rec)) return;
+        bool fwOn = false;
+        if (v == "ON" || v == "1") {
+            fwOn = true;
+        } else if (v == "OFF" || v == "0") {
+            fwOn = false;
+        } else {
+            return;
+        }
+        downlinkSetSmokeFastWake(dev.c_str(), fwOn);
+        Serial.printf("[Downlink] Smoke %s fast_wake=%s (MQTT)\n",
+                      dev.c_str(), fwOn ? "ON" : "OFF");
+        if (!fwOn && rec && rec->lastTelem.fastWakeState == 2 &&
+            dutyCycleAllowGwWake((uint32_t)millis())) {
+            radioRequestWake(dev.c_str());
+        }
+        return;
+    }
+    const String smokeStopSuffix = "/smoke/stop";
+    if (rest.endsWith(smokeStopSuffix)) {
+        String dev = rest.substring(0, rest.length() - smokeStopSuffix.length());
+        if (!isSmokeCmdEligible(dev, false)) return;
+        handleSmokeStop(dev.c_str());
+        return;
+    }
+    const String smokePlaySuffix = "/smoke/play/set";
+    if (rest.endsWith(smokePlaySuffix)) {
+        String dev = rest.substring(0, rest.length() - smokePlaySuffix.length());
+        if (!isSmokeCmdEligible(dev, false)) return;
+        if (v.length() == 0) return;
+
+        uint8_t soundId = 0;
+        uint8_t repeats = 1;
+        uint8_t intervalSec = 2;
+        if (v[0] == '{') {
+            String stateStr = jsonGetString(v, "state");
+            if (stateStr.length() > 0) {
+                if (stateStr == "OFF" || stateStr == "off") {
+                    handleSmokeStop(dev.c_str());
+                    return;
+                }
+                if (stateStr != "ON" && stateStr != "on") return;
+            }
+            if (v.indexOf("\"sound\"") >= 0) {
+                long s = jsonGetInt(v, "sound", -1);
+                if (s < 1 || s > DOWNLINK_SMOKE_MAX_SOUND) return;
+                soundId = (uint8_t)s;
+            } else if (v.indexOf("\"tone\"") >= 0) {
+                soundId = smokeToneIdFromName(jsonGetString(v, "tone"));
+                if (soundId == 0) return;
+            } else {
+                return;
+            }
+            long rep = jsonGetInt(v, "repeats", 1);
+            long itv = jsonGetInt(v, "interval", 2);
+            if (rep < 1) rep = 1;
+            else if (rep > DOWNLINK_SMOKE_MAX_REPEATS) rep = DOWNLINK_SMOKE_MAX_REPEATS;
+            if (itv < 1) itv = 1;
+            else if (itv > DOWNLINK_SMOKE_MAX_INTERVAL) itv = DOWNLINK_SMOKE_MAX_INTERVAL;
+            repeats = (uint8_t)rep;
+            intervalSec = (uint8_t)itv;
+        } else {
+            soundId = smokeToneIdFromName(v);
+            if (soundId == 0) {
+                bool allDigits = (v.length() >= 1 && v.length() <= 2);
+                for (unsigned int i = 0; allDigits && i < v.length(); i++) {
+                    if (!isdigit((unsigned char)v[i])) allDigits = false;
+                }
+                if (!allDigits) return;
+                long n = v.toInt();
+                if (n < 1 || n > DOWNLINK_SMOKE_MAX_SOUND) return;
+                soundId = (uint8_t)n;
+            }
+        }
+        bool ok = downlinkRequestSmokePlay(dev.c_str(), soundId, repeats, intervalSec);
+        if (ok && downlinkGetSmokeFastWake(dev.c_str()) &&
+            dutyCycleAllowGwWake((uint32_t)millis())) {
+            radioRequestWake(dev.c_str());
+        }
+        Serial.printf("[Downlink] Smoke play sound %u (%ux, %u s) for %s %s\n",
+                      (unsigned)soundId, (unsigned)repeats, (unsigned)intervalSec,
+                      dev.c_str(), ok ? "queued" : "NOT queued");
     }
 }
 
@@ -430,8 +559,20 @@ static void publishSensorDiscovery(const char* deviceId, const char* baseTopic, 
 
             s_mqttClient.publish(topic.c_str(), payload.c_str(), true); // Retained message
         }
+        String fwTopic = haDiscoveryBuildSmokeFastWakeTopic(deviceId);
+        String fwPayload = haDiscoveryBuildSmokeFastWakePayload(deviceId, baseTopic);
+        s_mqttClient.publish(fwTopic.c_str(), fwPayload.c_str(), true);
+
+        String stopTopic = haDiscoveryBuildSmokeStopTopic(deviceId);
+        String stopPayload = haDiscoveryBuildSmokeStopPayload(deviceId, baseTopic);
+        s_mqttClient.publish(stopTopic.c_str(), stopPayload.c_str(), true);
+
+        String chirpTopic = haDiscoveryBuildSmokeChirpTopic(deviceId);
+        String chirpPayload = haDiscoveryBuildSmokeChirpPayload(deviceId, baseTopic);
+        s_mqttClient.publish(chirpTopic.c_str(), chirpPayload.c_str(), true);
+
         markDeviceDiscovered(deviceId, true);
-        Serial.printf("[MQTT] Published Home Assistant Discovery for Smoke Detector \"%s\" (%d entities retained)\n", deviceId, count);
+        Serial.printf("[MQTT] Published Home Assistant Discovery for Smoke Detector \"%s\" (%d entities + 1 switch + 2 buttons retained)\n", deviceId, count);
     } else if (isMotionCam) {
         int count = haDiscoveryGetMotionSensorEntityCount();
         for (int i = 0; i < count; i++) {
@@ -490,6 +631,9 @@ static void publishSensorDiscovery(const char* deviceId, const char* baseTopic, 
                 String oldTopic = haDiscoveryBuildTopic(deviceId, sdef);
                 s_mqttClient.publish(oldTopic.c_str(), "", true);
             }
+            s_mqttClient.publish(haDiscoveryBuildSmokeFastWakeTopic(deviceId).c_str(), "", true);
+            s_mqttClient.publish(haDiscoveryBuildSmokeStopTopic(deviceId).c_str(), "", true);
+            s_mqttClient.publish(haDiscoveryBuildSmokeChirpTopic(deviceId).c_str(), "", true);
         }
         int count = haDiscoveryGetSensorEntityCount();
         for (int i = 0; i < count; i++) {
@@ -620,10 +764,16 @@ static void checkMqttConnection() {
         String pictureSet = String(cfg.mqttTopic) + "/+/picture/set";
         String sirenSet = String(cfg.mqttTopic) + "/+/siren/set";
         String sirenFwSet = String(cfg.mqttTopic) + "/+/siren/fast_wake/set";
+        String smokePlaySet = String(cfg.mqttTopic) + "/+/smoke/play/set";
+        String smokeStop = String(cfg.mqttTopic) + "/+/smoke/stop";
+        String smokeFwSet = String(cfg.mqttTopic) + "/+/smoke/fast_wake/set";
         s_mqttClient.subscribe(alarmSet.c_str());
         s_mqttClient.subscribe(pictureSet.c_str());
         s_mqttClient.subscribe(sirenSet.c_str());
         s_mqttClient.subscribe(sirenFwSet.c_str());
+        s_mqttClient.subscribe(smokePlaySet.c_str());
+        s_mqttClient.subscribe(smokeStop.c_str());
+        s_mqttClient.subscribe(smokeFwSet.c_str());
 
         int count = sensorRegistryGetCount();
         for (int i = 0; i < count; i++) {

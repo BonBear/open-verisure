@@ -11,13 +11,16 @@
  * The gateway answers only a poll that passed authentication and the replay filter, with a
  * 24-byte packet: 8 bytes device ID (plain) + AES-128-ECB(device key, plaintext):
  *   [0] 'D'  [1] 'L'  [2..5] the poll's 32-bit counter (big endian)  [6] armed (0/1)
- *   [7] command (0 none, 0xD1..0xD6 take a picture, 0xE8 HOLD, 0xF0 resend, 0xA0/0xA1 siren OFF/ON)
+ *   [7] command (0 none, 0xD1..0xD6 take a picture, 0xE8 HOLD, 0xF0 resend, 0xA0/0xA1 siren OFF/ON,
+ *       0xA2/0xA3 smoke STOP/PLAY)
  *   [8..9] resend (cmd 0xF0): first chunk (big endian), [10..13] resend: bitmap, bit i (byte 10 + i/8,
  *   bit i%8) = chunk first + i is missing.
  *   When cmd == 0xA1 (siren ON): [8] duration in seconds (0 = firmware default: 60 s for alarm,
- *   1-shot natural duration for tones 1..5; else 1..180 s), [9] tone ID (0..5), [10..13] 0.
- *   When cmd != 0xF0 and cmd != 0xA1: [8] flags (DL_FLAG_*), [9] picture channel (0 = 869.525 MHz
- *   when DL_FLAG_PCH is set, else 0), [10..13] 0.  [14] 'V'  [15] 'S'
+ *   1-shot natural duration for tones 1..5; else 1..180 s), [9] tone ID (0..5), [10] sirenFlags, [11..13] 0.
+ *   When cmd == 0xA3 (smoke PLAY): [8] soundId (1..14), [9] repeats (1..60), [10] smokeFlags
+ *   (DL_SFLAG_FAST_WAKE_*), [11] intervalSec (1..60), [12..13] 0.
+ *   When cmd != 0xF0, 0xA1, 0xA3: [8] flags (DL_FLAG_*), [9] picture channel (0 = 869.525 MHz
+ *   when DL_FLAG_PCH is set, else 0), [10] sirenFlags/smokeFlags, [11..13] 0.  [14] 'V'  [15] 'S'
  * The camera accepts it only if the counter is the one of its own last poll. The counter
  * never repeats (it survives resets, see crypto.cpp), so a recorded answer never fits again.
  */
@@ -35,8 +38,8 @@
  *  IMG_MAX_CAMERAS (picture slots) must equal it. */
 #define DOWNLINK_MAX_CAMERAS  4
 
-/** Total concurrent devices (cameras + sirens) with a downlink slot. */
-#define DOWNLINK_MAX_DEVICES  8
+/** Total concurrent devices (cameras + sirens + smoke detectors) with a downlink slot. */
+#define DOWNLINK_MAX_DEVICES  16
 
 /** Battery voltage under load from a poll's state byte, in mV (0 = unknown). */
 static inline uint16_t downlinkLoadMv(uint8_t state) {
@@ -60,8 +63,13 @@ bool downlinkRequestPicture(const char* deviceId, uint8_t cmd);
 #define DOWNLINK_CMD_RESEND    0xF0
 #define DOWNLINK_CMD_SIREN_OFF 0xA0
 #define DOWNLINK_CMD_SIREN_ON  0xA1
+#define DOWNLINK_CMD_SMOKE_STOP 0xA2
+#define DOWNLINK_CMD_SMOKE_PLAY 0xA3
 #define DOWNLINK_SIREN_MAX_SEC 180
 #define DOWNLINK_SIREN_MAX_TONE 5
+#define DOWNLINK_SMOKE_MAX_SOUND    14
+#define DOWNLINK_SMOKE_MAX_REPEATS  60
+#define DOWNLINK_SMOKE_MAX_INTERVAL 60
 
 /** Queue a siren ON/OFF command (0xA1/0xA0) for a siren device; sent with its next poll answer.
  *  tone is 0..5 (unknown values > 5 fall back to 0 "alarm"). When on is true, durationSec is
@@ -69,6 +77,17 @@ bool downlinkRequestPicture(const char* deviceId, uint8_t cmd);
  *  stays 0 for tones 1..5 so the siren firmware selects its natural 1-shot duration.
  *  Returns false for an invalid ID or a full table. */
 bool downlinkRequestSiren(const char* deviceId, bool on, uint8_t durationSec = 60, uint8_t tone = 0);
+
+/** Queue a smoke PLAY command (0xA3) for a smoke detector; soundId must be 1..14, repeats and
+ *  intervalSec are clamped to 1..60. Returns false for an invalid ID, invalid soundId, or full table. */
+bool downlinkRequestSmokePlay(const char* deviceId, uint8_t soundId, uint8_t repeats = 1,
+                              uint8_t intervalSec = 2);
+
+/** Queue a smoke STOP command (0xA2) for a smoke detector. Returns false for an invalid ID or full table. */
+bool downlinkRequestSmokeStop(const char* deviceId);
+
+/** True while an un-ACKed DOWNLINK_CMD_SMOKE_PLAY is pending for this smoke detector. */
+bool downlinkHasPendingSmokePlay(const char* deviceId);
 
 #define DL_FLAG_PCH              0x01
 #define DL_FLAG_GRANT            0x02
@@ -93,12 +112,21 @@ void downlinkCancelResend(const char* deviceId);
 bool downlinkResendPending(const char* deviceId);
 
 /** Command to put in the answer to this poll (0 = none) and, for DOWNLINK_CMD_RESEND, its first
- *  chunk and bitmap. A pending picture command is first sent in the answer to a poll without
- *  DOWNLINK_STATE_ACK (so a later ACK can only be for it) and stays queued until the camera
+ *  chunk and bitmap (or smoke sound/repeats/interval for DOWNLINK_CMD_SMOKE_PLAY).
+ *  A pending picture/siren/smoke command is first sent in the answer to a poll without
+ *  DOWNLINK_STATE_ACK (so a later ACK can only be for it) and stays queued until the device
  *  reports DOWNLINK_STATE_ACK in a later poll; a resend request goes out once. A pending resend
  *  request goes before any command (the camera takes an answer without a resend request as the
  *  acknowledgement of the open picture); the ACK check of a sent command still runs first. */
-uint8_t downlinkCommandForPoll(const char* deviceId, uint8_t cameraState, uint16_t* first, uint32_t* map);
+uint8_t downlinkCommandForPoll(const char* deviceId, uint8_t cameraState, uint16_t* first, uint32_t* map,
+                               uint8_t* outSmokeSound = nullptr, uint8_t* outSmokeRepeats = nullptr,
+                               uint8_t* outSmokeInterval = nullptr);
+
+/** Persist per-device fast_wake (CC1101 WOR) preference in NVS ("downlink" / "fw_<id>"). */
+void downlinkSetFastWake(const char* deviceId, bool enabled);
+
+/** Return persisted per-device fast_wake preference (false by default). */
+bool downlinkGetFastWake(const char* deviceId);
 
 /** Persist per-siren fast_wake (CC1101 WOR) preference in NVS ("downlink" / "fw_<id>"). */
 void downlinkSetSirenFastWake(const char* deviceId, bool enabled);
@@ -106,7 +134,13 @@ void downlinkSetSirenFastWake(const char* deviceId, bool enabled);
 /** Return persisted per-siren fast_wake preference (false by default). */
 bool downlinkGetSirenFastWake(const char* deviceId);
 
+/** Persist per-smoke fast_wake (CC1101 WOR) preference in NVS ("downlink" / "fw_<id>"). */
+void downlinkSetSmokeFastWake(const char* deviceId, bool enabled);
+
+/** Return persisted per-smoke fast_wake preference (false by default). */
+bool downlinkGetSmokeFastWake(const char* deviceId);
+
 /** Build the 16-byte plaintext of a poll answer (see the format above). */
 void downlinkBuildPlain(uint32_t pollCounter, bool armed, uint8_t cmd, uint16_t first, uint32_t map,
                         uint8_t out[16], uint8_t flags = 0, uint8_t channel = 0,
-                        uint8_t sirenFlags = 0);
+                        uint8_t sirenFlags = 0, uint8_t smokeInterval = 0);

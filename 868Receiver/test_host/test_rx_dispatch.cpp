@@ -23,10 +23,14 @@
 #define loop md_loop
 #define sensorRegistryFind md_sensorRegistryFind
 #define sensorRegistryUpdate md_sensorRegistryUpdate
+#define sensorRegistryGetCount md_sensorRegistryGetCount
+#define sensorRegistryGetByIndex md_sensorRegistryGetByIndex
 #define mqttPublishTelemetry md_mqttPublishTelemetry
 #define radioRequestTx md_radioRequestTx
+#define radioRequestWake md_radioRequestWake
 #define radioCancelWake md_radioCancelWake
 #define radioIsCalMode md_radioIsCalMode
+#define smokeCrossRoomMute md_smokeCrossRoomMute
 #define imageReceiverInit md_imageReceiverInit
 #define imageReceiverLoop md_imageReceiverLoop
 #define imageReceiverPollSeen md_imageReceiverPollSeen
@@ -57,6 +61,7 @@ std::vector<uint32_t> g_txStartUs;
 bool g_txQueueFull = false;
 uint32_t g_nowUs = 0;                               // radioNowUs() at boot(): millis() * 1000 on the host
 std::vector<std::string> g_cancelled;               // radioCancelWake()
+std::vector<std::string> g_wakes;                   // radioRequestWake()
 std::vector<VerisureTelemetry> g_published;         // mqttPublishTelemetry()
 std::map<std::string, SensorRecord> g_registry;     // sensorRegistryUpdate()
 std::vector<std::string> g_picStarts;               // imageReceiverNotePicStart()
@@ -70,9 +75,22 @@ bool md_radioRequestTx(const uint8_t pkt[VERISURE_PACKET_LEN], uint32_t frameSta
     g_log.push_back("tx");
     return true;
 }
+bool md_radioRequestWake(const char* id) {
+    if (id) g_wakes.push_back(id);
+    return true;
+}
 void md_radioCancelWake(const char* id) { g_cancelled.push_back(id); }
 bool md_radioIsCalMode() { return false; }
 
+int md_sensorRegistryGetCount() { return (int)g_registry.size(); }
+const SensorRecord* md_sensorRegistryGetByIndex(int idx) {
+    if (idx < 0 || idx >= (int)g_registry.size()) return nullptr;
+    int i = 0;
+    for (auto it = g_registry.begin(); it != g_registry.end(); ++it, ++i) {
+        if (i == idx) return &it->second;
+    }
+    return nullptr;
+}
 const SensorRecord* md_sensorRegistryFind(const char* id) {
     auto it = g_registry.find(id);
     return it == g_registry.end() ? nullptr : &it->second;
@@ -230,6 +248,8 @@ void boot() {
     hostSetMillis(1000);
     g_nowUs = radioNowUs();
     g_cancelled.clear();
+    g_wakes.clear();
+    memset(&s_crossRoom, 0, sizeof(s_crossRoom));
     g_published.clear();
     g_registry.clear();
     g_picStarts.clear();
@@ -551,4 +571,161 @@ TEST(rx_dispatch_pairs_cal_frames_with_module_one_in_either_order) {
     handleRadioFrame(frame(packet("2JHL0003", 0x10, 0x00, 0x00), 0, 0, g_nowUs - 4000, 1));
     pchCalGetStats(&s);
     CHECK_EQ(s.count, 2u);
+}
+
+/* ---- smoke polls and gateway-autonomous cross-room alarm -------------------------------------- */
+
+TEST(rx_dispatch_answers_smoke_poll_and_cancels_wake) {
+    boot();
+    const char* const SMK = "5MKE0001";
+    downlinkSetSmokeFastWake(SMK, true);
+    REQUIRE(downlinkRequestSmokePlay(SMK, 2, 4, 2));
+
+    // Late poll is skipped without consuming the queued command
+    const uint32_t late = g_nowUs - (POLL_ANSWER_MAX_AGE_MS + 1) * 1000UL;
+    handleRadioFrame(frame(packet(SMK, 0x100, SMOKE_TYPE_POLL, SMOKE_STATUS_FAST_WAKE), 0, 0, late));
+    CHECK(g_tx.empty());
+    CHECK_EQ(g_radioLoopDiag.pollLate, 1u);
+    CHECK(downlinkHasPendingSmokePlay(SMK));
+
+    // On-time poll gets the PLAY answer before telemetry publish, and cancels WOR wake
+    g_log.clear();
+    handleRadioFrame(frame(packet(SMK, 0x101, SMOKE_TYPE_POLL,
+                                  SMOKE_STATUS_FAST_WAKE | SMOKE_STATUS_PLAYING)));
+    REQUIRE(g_tx.size() == 1);
+    CHECK(indexOf("tx") >= 0 && indexOf("tx") < indexOf("publish"));
+    REQUIRE(g_cancelled.size() == 1);
+    CHECK_STR(g_cancelled[0].c_str(), SMK);
+    const std::vector<uint8_t> p = openAnswer(g_tx[0], SMK);
+    CHECK_EQ(p[0], 'D');
+    CHECK_EQ(p[1], 'L');
+    CHECK_EQ(answerCounter(p), 0x101u);
+    CHECK_EQ(p[7], DOWNLINK_CMD_SMOKE_PLAY);
+    CHECK_EQ(p[8], 2);
+    CHECK_EQ(p[9], 4);
+    CHECK_EQ(p[10], DL_SFLAG_FAST_WAKE_VALID | DL_SFLAG_FAST_WAKE_ON);
+    CHECK_EQ(p[11], 2);
+    CHECK_EQ(p[14], 'V');
+    CHECK_EQ(p[15], 'S');
+    CHECK_EQ(g_published.back().fastWakeState, 2);
+    CHECK_EQ(g_published.back().smokeStatus, SMOKE_STATUS_FAST_WAKE | SMOKE_STATUS_PLAYING);
+
+    // Poll with ACK clears the command (answer carries cmd == 0) and ACK bit is masked from cache
+    handleRadioFrame(frame(packet(SMK, 0x102, SMOKE_TYPE_POLL,
+                                  SMOKE_STATUS_FAST_WAKE | SMOKE_STATUS_ACK)));
+    REQUIRE(g_tx.size() == 2);
+    const std::vector<uint8_t> p2 = openAnswer(g_tx[1], SMK);
+    CHECK_EQ(p2[7], 0);
+    CHECK(!downlinkHasPendingSmokePlay(SMK));
+    CHECK(!(g_published.back().smokeStatus & SMOKE_STATUS_ACK));
+}
+
+TEST(rx_dispatch_cross_room_alarm_episode_and_mute) {
+    boot();
+    const char* const S1 = "5MKE0001";
+    const char* const S2 = "5MKE0002";
+    const char* const S3 = "5MKE0003";
+    downlinkSetSmokeFastWake(S2, true);
+    downlinkSetSmokeFastWake(S3, false);
+
+    // Register 3 smoke detectors (no alarm)
+    handleRadioFrame(frame(packet(S1, 0x10, SMOKE_TYPE_STATUS, SMOKE_STATUS_HEARTBEAT)));
+    handleRadioFrame(frame(packet(S2, 0x10, SMOKE_TYPE_STATUS, SMOKE_STATUS_HEARTBEAT | SMOKE_STATUS_FAST_WAKE)));
+    handleRadioFrame(frame(packet(S3, 0x10, SMOKE_TYPE_STATUS, SMOKE_STATUS_HEARTBEAT)));
+    CHECK(g_wakes.empty());
+
+    // S1 enters smoke alarm -> S2 & S3 get play(2,4,2); only S2 (fast_wake) gets WOR wake
+    handleRadioFrame(frame(packet(S1, 0x11, SMOKE_TYPE_STATUS, 0x00, 0x01 /* alarm */)));
+    CHECK(!downlinkHasPendingSmokePlay(S1));
+    CHECK(downlinkHasPendingSmokePlay(S2));
+    CHECK(downlinkHasPendingSmokePlay(S3));
+    REQUIRE(g_wakes.size() == 1);
+    CHECK_STR(g_wakes[0].c_str(), S2);
+
+    // Before 20 s: no refresh
+    hostAdvanceMillis(CROSS_ROOM_REFRESH_MS - 1);
+    g_nowUs = radioNowUs();
+    smokeCrossRoomCheck((uint32_t)millis());
+    CHECK_EQ(g_wakes.size(), 1u);
+
+    // At 20 s while S2 is still un-ACKed: do not overwrite / re-wake
+    hostAdvanceMillis(1);
+    g_nowUs = radioNowUs();
+    smokeCrossRoomCheck((uint32_t)millis());
+    CHECK_EQ(g_wakes.size(), 1u);
+
+    // S2 receives PLAY and ACKs it; S3 is manually muted
+    handleRadioFrame(frame(packet(S2, 0x11, SMOKE_TYPE_POLL, SMOKE_STATUS_FAST_WAKE)));
+    handleRadioFrame(frame(packet(S2, 0x12, SMOKE_TYPE_POLL, SMOKE_STATUS_FAST_WAKE | SMOKE_STATUS_ACK)));
+    CHECK(!downlinkHasPendingSmokePlay(S2));
+    handleRadioFrame(frame(packet(S3, 0x11, SMOKE_TYPE_POLL, 0)));
+    handleRadioFrame(frame(packet(S3, 0x12, SMOKE_TYPE_POLL, SMOKE_STATUS_ACK)));
+    smokeCrossRoomMute(S3);
+
+    // At next 20 s refresh: S2 gets refreshed PLAY + wake; muted S3 is skipped
+    hostAdvanceMillis(CROSS_ROOM_REFRESH_MS);
+    g_nowUs = radioNowUs();
+    g_wakes.clear();
+    smokeCrossRoomCheck((uint32_t)millis());
+    CHECK(downlinkHasPendingSmokePlay(S2));
+    CHECK(!downlinkHasPendingSmokePlay(S3));
+    REQUIRE(g_wakes.size() == 1);
+    CHECK_STR(g_wakes[0].c_str(), S2);
+
+    // S1 clears alarm -> S2 and S3 both receive STOP, and S2 gets WOR wake
+    g_wakes.clear();
+    g_tx.clear();
+    handleRadioFrame(frame(packet(S1, 0x12, SMOKE_TYPE_STATUS, SMOKE_STATUS_HEARTBEAT, 0x00)));
+    REQUIRE(g_wakes.size() == 1);
+    CHECK_STR(g_wakes[0].c_str(), S2);
+    uint16_t first = 0;
+    uint32_t map = 0;
+    CHECK_EQ(downlinkCommandForPoll(S2, 0, &first, &map), DOWNLINK_CMD_SMOKE_STOP);
+    CHECK_EQ(downlinkCommandForPoll(S3, 0, &first, &map), DOWNLINK_CMD_SMOKE_STOP);
+
+    // Mute was cleared when episode ended -> new episode targets S3 again
+    handleRadioFrame(frame(packet(S1, 0x13, SMOKE_TYPE_STATUS, 0x00, 0x01 /* alarm */)));
+    CHECK(downlinkHasPendingSmokePlay(S3));
+}
+
+TEST(rx_dispatch_cross_room_hush_mutes_and_cancels_play) {
+    boot();
+    const char* const S1 = "5MKE0001";
+    const char* const S2 = "5MKE0002";
+    downlinkSetSmokeFastWake(S2, true);
+
+    handleRadioFrame(frame(packet(S1, 0x10, SMOKE_TYPE_STATUS, SMOKE_STATUS_HEARTBEAT)));
+    handleRadioFrame(frame(packet(S2, 0x10, SMOKE_TYPE_STATUS, SMOKE_STATUS_HEARTBEAT | SMOKE_STATUS_FAST_WAKE)));
+
+    // S1 alarms -> S2 gets queued PLAY
+    handleRadioFrame(frame(packet(S1, 0x11, SMOKE_TYPE_STATUS, 0x00, 0x01 /* alarm */)));
+    REQUIRE(downlinkHasPendingSmokePlay(S2));
+
+    // User presses physical hush button on S2 -> S2 polls with TEST | HUSHED
+    g_tx.clear();
+    g_wakes.clear();
+    handleRadioFrame(frame(packet(S2, 0x11, SMOKE_TYPE_POLL,
+                                  SMOKE_STATUS_TEST | SMOKE_STATUS_HUSHED | SMOKE_STATUS_FAST_WAKE)));
+    REQUIRE(g_tx.size() == 1);
+    const std::vector<uint8_t> ans = openAnswer(g_tx[0], S2);
+    CHECK(ans[7] != DOWNLINK_CMD_SMOKE_PLAY);
+    CHECK_EQ(ans[7], DOWNLINK_CMD_SMOKE_STOP);
+    CHECK(!downlinkHasPendingSmokePlay(S2));
+
+    // S2 ACKs STOP
+    handleRadioFrame(frame(packet(S2, 0x12, SMOKE_TYPE_POLL,
+                                  SMOKE_STATUS_HUSHED | SMOKE_STATUS_FAST_WAKE | SMOKE_STATUS_ACK)));
+
+    // Subsequent 20 s cross-room refreshes must NOT re-target hushed S2
+    hostAdvanceMillis(CROSS_ROOM_REFRESH_MS);
+    g_nowUs = radioNowUs();
+    g_wakes.clear();
+    smokeCrossRoomCheck((uint32_t)millis());
+    CHECK(!downlinkHasPendingSmokePlay(S2));
+    CHECK(g_wakes.empty());
+
+    // Clearing the episode clears the mute so a later episode targets S2 again
+    handleRadioFrame(frame(packet(S1, 0x12, SMOKE_TYPE_STATUS, SMOKE_STATUS_HEARTBEAT, 0x00)));
+    handleRadioFrame(frame(packet(S1, 0x13, SMOKE_TYPE_STATUS, 0x00, 0x01 /* alarm */)));
+    CHECK(downlinkHasPendingSmokePlay(S2));
 }

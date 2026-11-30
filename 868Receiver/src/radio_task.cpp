@@ -143,7 +143,7 @@ static uint32_t s_txBeginUs = 0;
 static uint32_t s_lastTxEndUs = 0;
 
 // ---- CC1101 Wake-on-Radio (WOR) burst state machine (module 0) ----
-#define WAKE_MAX_TARGETS      4
+#define WAKE_MAX_TARGETS      8
 #define WAKE_MAX_ACTIVE       2
 #define WAKE_MAX_SLICES       28
 #define WAKE_INITIAL_PKTS     10

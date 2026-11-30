@@ -21,17 +21,28 @@
 
 /* plain[12] packet type of the smoke detector. The gateway tells smoke from door sensors by
  * these values (door firmware cannot produce them: bits 0x14 are driven low before sampling).
- * Every smoke packet type must stay within 0x5D..0x5F: the gateway classifies per packet. */
+ * Every smoke packet type must stay within 0x5C..0x5F: the gateway classifies per packet. */
+#define PKT_TYPE_SMOKE_POLL     0x5Cu  /* plain[13] = PKT_SMOKE_* bits; gateway replies with DL */
 #define PKT_TYPE_SMOKE_STATUS   0x5Du  /* plain[13] = PKT_SMOKE_* bits */
 #define PKT_TYPE_SMOKE_CLIMATE  0x5Eu  /* plain[13] = temperature, raw*0.5-40 C, 0xFF = none (reserved) */
 #define PKT_TYPE_SMOKE_HUMIDITY 0x5Fu  /* plain[13] = RH 0..100 %, 0xFF = none (reserved) */
 
-/* plain[13] status bits of PKT_TYPE_SMOKE_STATUS. */
+/* plain[13] status bits of PKT_TYPE_SMOKE_POLL / PKT_TYPE_SMOKE_STATUS. */
 #define PKT_SMOKE_FAULT     0x01u  /* chamber fault */
 #define PKT_SMOKE_DIRTY     0x02u  /* chamber dirty / maintenance */
 #define PKT_SMOKE_TEST      0x04u  /* test button pressed */
 #define PKT_SMOKE_HEARTBEAT 0x08u  /* periodic timer packet (0 = event packet) */
 #define PKT_SMOKE_HUSHED    0x10u  /* alarm hushed */
+#define PKT_SMOKE_ACK       0x20u  /* last downlink had cmd != 0 or fast_wake change */
+#define PKT_SMOKE_PLAYING   0x40u  /* remote/repeat playback state machine active */
+#define PKT_SMOKE_FAST_WAKE 0x80u  /* 869.525 MHz WOR sniff enabled */
+
+/* Encrypted downlink commands and status flags (plain[7] and plain[10]). */
+#define SMOKE_CMD_NONE            0x00u
+#define SMOKE_CMD_STOP            0xA2u
+#define SMOKE_CMD_PLAY            0xA3u
+#define DL_SFLAG_FAST_WAKE_VALID  0x80u
+#define DL_SFLAG_FAST_WAKE_ON     0x01u
 
 /* Reset cause in flags bits 7:6, same codes as the CC1110 devices. */
 #define PKT_RST_POWER_ON  0u
@@ -49,6 +60,15 @@ typedef struct {
   uint8_t  diag1;        /* plain[13] */
 } pkt_fields_t;
 
+typedef struct {
+  uint8_t cmd;          /* 0x00, 0xA2, 0xA3 */
+  uint8_t sound_id;     /* 1..14 for PLAY */
+  uint8_t repeat_count; /* 1..60 for PLAY */
+  uint8_t interval_s;   /* 1..60 for PLAY (default 2 when 0) */
+  bool    fw_valid;
+  bool    fw_on;
+} pkt_downlink_t;
+
 /* Fills the 16-byte plaintext block for device_id (8 characters). */
 void pkt_build_plain(const char *device_id, const pkt_fields_t *f, uint8_t plain[16]);
 
@@ -57,5 +77,14 @@ uint16_t pkt_crc16(const uint8_t *data, uint32_t len);
 
 /* Builds the on-air frame: ID, ciphertext and CRC-16 (big-endian). */
 void pkt_build_frame(const char *device_id, const uint8_t cipher[16], uint8_t frame[PKT_AIR_LEN]);
+
+/* Validates and parses a 16-byte decrypted downlink block against expected_ctr. */
+bool pkt_parse_downlink(const uint8_t plain[16], uint32_t expected_ctr, pkt_downlink_t *out);
+
+/* Derives the 8-bit WOR address and 16-bit tag from the 8-character device_id (FNV-1a). */
+void pkt_wor_derive_id(const char *device_id, uint8_t *out_addr, uint16_t *out_tag);
+
+/* Validates an 8-byte WOR beacon and extracts rx_in_ms (clamped to 200 ms). */
+bool pkt_wor_match(const uint8_t pkt[8], uint8_t addr, uint16_t tag, uint8_t *out_rx_in_ms);
 
 #endif /* PACKET_H */

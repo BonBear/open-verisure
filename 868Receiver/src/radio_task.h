@@ -67,7 +67,7 @@
 #define RADIO_TASK_STACK         4096  // bytes (ESP-IDF), static
 #define RADIO_POLL_TICKS         1     // 1 ms at FREERTOS_HZ 1000
 #define RADIO_QUEUE_DEPTH        256   // 256 x 76 B = 19.5 KB PSRAM (covers MQTT reconnect stalls)
-#define RADIO_CMD_QUEUE_DEPTH    4
+#define RADIO_CMD_QUEUE_DEPTH    16
 #define RADIO_PARTIAL_TIMEOUT_MS 50    // a frame that stops coming in is dropped after this
 #define RADIO_PROBE_INTERVAL_MS  2000  // offline VERSION probe
 #define RADIO_STATUS_INTERVAL_MS 500   // RSSI/MARCSTATE sample, only between frames

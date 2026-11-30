@@ -4,6 +4,7 @@
 #include "em_device.h"
 #include "em_gpio.h"
 
+#include "ic301.h"
 #include "power.h"
 
 #define BTN_PORT  gpioPortA
@@ -18,6 +19,9 @@ void GPIO_EVEN_IRQHandler(void)
   if (flags & (1u << BTN_PIN)) {
     s_edge = true;
     power_wake_request();
+  }
+  if (flags & (1u << IC301_BUSY_PIN)) {
+    ic301_on_busy_irq();
   }
 }
 

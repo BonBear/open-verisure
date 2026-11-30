@@ -7,6 +7,7 @@
 
 #include "test.h"
 #include "ha_discovery.h"
+#include "smoke_packet.h"
 #include "gateway_diag.h"
 #include "image_receiver.h"
 #include "mqtt_manager.h"
@@ -368,7 +369,8 @@ TEST(ha_smoke_discovery_and_state_payload) {
     strcpy(t.deviceId, ID);
     t.isSmoke = true;
     t.isOpen = true;                 // smoke alarm (flags bit 0)
-    t.smokeStatus = 0x01 | 0x04 | 0x10;
+    t.smokeStatus = 0x01 | 0x04 | 0x10 | SMOKE_STATUS_PLAYING;
+    t.fastWakeState = 2;
     t.hasTemp = true;
     t.tempC = 21.5f;
     t.hasHumidity = true;
@@ -386,6 +388,8 @@ TEST(ha_smoke_discovery_and_state_payload) {
     CHECK_STR(st.get("maintenance"), "OFF");
     CHECK_STR(st.get("test"), "ON");
     CHECK_STR(st.get("hushed"), "ON");
+    CHECK_STR(st.get("playing"), "ON");
+    CHECK_STR(st.get("fast_wake"), "ON");
     CHECK_STR(st.get("temperature_c"), "21.5");
     CHECK_STR(st.get("humidity_pct"), "45");
     CHECK(!st.has("contact"));
@@ -393,10 +397,11 @@ TEST(ha_smoke_discovery_and_state_payload) {
     CHECK(!st.has("vibration"));
 
     int count = haDiscoveryGetSmokeEntityCount();
-    CHECK_EQ(count, 11);
+    CHECK_EQ(count, 12);
     CHECK(!haDiscoveryGetSmokeEntityDef(-1));
     CHECK(!haDiscoveryGetSmokeEntityDef(count));
     bool sawSmoke = false;
+    bool sawPlaying = false;
     for (int i = 0; i < count; i++) {
         const HaEntityDef* def = haDiscoveryGetSmokeEntityDef(i);
         REQUIRE(def);
@@ -404,7 +409,9 @@ TEST(ha_smoke_discovery_and_state_payload) {
         String payload = haDiscoveryBuildPayload(ID, def, "verisure", true);
         Json j(payload.c_str());
         REQUIRE(j.ok);
+        CHECK(payload.length() < 850u);
         CHECK(topic.length() + payload.length() + 10 < MQTT_BUFFER);
+        CHECK_STR(j.get("expire_after"), "9000");
         CHECK(strstr(payload.c_str(), "Verisure Smoke Detector 5MKE0001") != nullptr);
         CHECK(strstr(payload.c_str(), "GW-SD3 (Smoke Detector)") != nullptr);
         // every key the value template reads is in the state JSON
@@ -419,9 +426,15 @@ TEST(ha_smoke_discovery_and_state_payload) {
             CHECK_STR(j.get("device_class"), "smoke");
             CHECK_STR(j.get("payload_on"), "ON");
             CHECK_STR(j.get("payload_off"), "OFF");
+        } else if (strcmp(def->key, "playing") == 0) {
+            sawPlaying = true;
+            CHECK_STR(j.get("device_class"), "sound");
+            CHECK_STR(j.get("payload_on"), "ON");
+            CHECK_STR(j.get("payload_off"), "OFF");
         }
     }
     CHECK(sawSmoke);
+    CHECK(sawPlaying);
 
     // The ID prefix of a camera or siren wins over the smoke marker
     t.rawP0 = 0x5D;
@@ -431,14 +444,24 @@ TEST(ha_smoke_discovery_and_state_payload) {
     CHECK(!stSiren.has("smoke"));
     CHECK(stSiren.has("contact"));
 
-    // Without climate values the optional keys are absent
+    // Without climate values the optional keys are absent; fastWakeState 0 omits fast_wake
     strcpy(t.deviceId, ID);
+    t.smokeStatus = 0;
+    t.fastWakeState = 0;
     t.hasTemp = false;
     t.hasHumidity = false;
     Json stNo(haStateBuildPayload(t).c_str());
     REQUIRE(stNo.ok);
+    CHECK_STR(stNo.get("playing"), "OFF");
+    CHECK(!stNo.has("fast_wake"));
     CHECK(!stNo.has("temperature_c"));
     CHECK(!stNo.has("humidity_pct"));
+
+    // fastWakeState 1 emits "fast_wake":"OFF"
+    t.fastWakeState = 1;
+    Json stFwOff(haStateBuildPayload(t).c_str());
+    REQUIRE(stFwOff.ok);
+    CHECK_STR(stFwOff.get("fast_wake"), "OFF");
 }
 
 TEST(ha_siren_fast_wake_discovery_and_state) {
@@ -486,4 +509,43 @@ TEST(ha_siren_fast_wake_discovery_and_state) {
     Json stDoor(haStateBuildPayload(t).c_str());
     REQUIRE(stDoor.ok);
     CHECK(!stDoor.has("fast_wake"));
+}
+
+TEST(ha_smoke_controls_discovery) {
+    const char* ID = "5MKE0001";
+    const char* LONG_BASE = "home_automation/verisure_gateway";
+
+    String fwTopic = haDiscoveryBuildSmokeFastWakeTopic(ID);
+    CHECK_STR(fwTopic.c_str(), "homeassistant/switch/verisure_5MKE0001_fast_wake/config");
+    String fwPayload = haDiscoveryBuildSmokeFastWakePayload(ID, LONG_BASE);
+    Json jFw(fwPayload.c_str());
+    REQUIRE(jFw.ok);
+    CHECK(fwPayload.length() < 850u);
+    CHECK(fwTopic.length() + fwPayload.length() + 10 < MQTT_BUFFER);
+    CHECK_STR(jFw.get("unique_id"), "verisure_5MKE0001_fast_wake");
+    CHECK_STR(jFw.get("command_topic"), "home_automation/verisure_gateway/5MKE0001/smoke/fast_wake/set");
+    CHECK_STR(jFw.get("state_topic"), "home_automation/verisure_gateway/5MKE0001/state");
+    CHECK_STR(jFw.get("expire_after"), "9000");
+
+    String stopTopic = haDiscoveryBuildSmokeStopTopic(ID);
+    CHECK_STR(stopTopic.c_str(), "homeassistant/button/verisure_5MKE0001_smoke_stop/config");
+    String stopPayload = haDiscoveryBuildSmokeStopPayload(ID, LONG_BASE);
+    Json jStop(stopPayload.c_str());
+    REQUIRE(jStop.ok);
+    CHECK(stopPayload.length() < 850u);
+    CHECK(stopTopic.length() + stopPayload.length() + 10 < MQTT_BUFFER);
+    CHECK_STR(jStop.get("unique_id"), "verisure_5MKE0001_smoke_stop");
+    CHECK_STR(jStop.get("command_topic"), "home_automation/verisure_gateway/5MKE0001/smoke/stop");
+    CHECK_STR(jStop.get("payload_press"), "STOP");
+
+    String chirpTopic = haDiscoveryBuildSmokeChirpTopic(ID);
+    CHECK_STR(chirpTopic.c_str(), "homeassistant/button/verisure_5MKE0001_smoke_chirp/config");
+    String chirpPayload = haDiscoveryBuildSmokeChirpPayload(ID, LONG_BASE);
+    Json jChirp(chirpPayload.c_str());
+    REQUIRE(jChirp.ok);
+    CHECK(chirpPayload.length() < 850u);
+    CHECK(chirpTopic.length() + chirpPayload.length() + 10 < MQTT_BUFFER);
+    CHECK_STR(jChirp.get("unique_id"), "verisure_5MKE0001_smoke_chirp");
+    CHECK_STR(jChirp.get("command_topic"), "home_automation/verisure_gateway/5MKE0001/smoke/play/set");
+    CHECK_STR(jChirp.get("payload_press"), "11");
 }

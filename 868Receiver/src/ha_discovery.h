@@ -97,7 +97,7 @@ const HaEntityDef* haDiscoveryGetSirenEntityDef(int idx);
 
 /**
  * @brief Get total number of sensor entity definitions exposed per smoke detector node.
- * @return Number of smoke detector entities (11).
+ * @return Number of smoke detector entities (12).
  */
 int haDiscoveryGetSmokeEntityCount();
 
@@ -107,6 +107,51 @@ int haDiscoveryGetSmokeEntityCount();
  * @return Pointer to HaEntityDef structure.
  */
 const HaEntityDef* haDiscoveryGetSmokeEntityDef(int idx);
+
+/**
+ * @brief Construct MQTT config discovery topic for a Smoke Fast Wake (WOR) switch.
+ * @param deviceId 8-character sensor identifier.
+ * @return Full topic string: `homeassistant/switch/verisure_<deviceId>_fast_wake/config`.
+ */
+String haDiscoveryBuildSmokeFastWakeTopic(const char* deviceId);
+
+/**
+ * @brief Construct JSON payload for Smoke Fast Wake (WOR) switch auto-discovery.
+ * @param deviceId 8-character sensor identifier.
+ * @param baseTopic Base MQTT topic (e.g. "verisure").
+ * @return JSON configuration string for Home Assistant MQTT Switch entity (< 850 B).
+ */
+String haDiscoveryBuildSmokeFastWakePayload(const char* deviceId, const char* baseTopic);
+
+/**
+ * @brief Construct MQTT config discovery topic for a Smoke Stop Sound button.
+ * @param deviceId 8-character sensor identifier.
+ * @return Full topic string: `homeassistant/button/verisure_<deviceId>_smoke_stop/config`.
+ */
+String haDiscoveryBuildSmokeStopTopic(const char* deviceId);
+
+/**
+ * @brief Construct JSON payload for Smoke Stop Sound button auto-discovery.
+ * @param deviceId 8-character sensor identifier.
+ * @param baseTopic Base MQTT topic (e.g. "verisure").
+ * @return JSON configuration string for Home Assistant MQTT Button entity (< 850 B).
+ */
+String haDiscoveryBuildSmokeStopPayload(const char* deviceId, const char* baseTopic);
+
+/**
+ * @brief Construct MQTT config discovery topic for a Smoke Chirp button.
+ * @param deviceId 8-character sensor identifier.
+ * @return Full topic string: `homeassistant/button/verisure_<deviceId>_smoke_chirp/config`.
+ */
+String haDiscoveryBuildSmokeChirpTopic(const char* deviceId);
+
+/**
+ * @brief Construct JSON payload for Smoke Chirp button auto-discovery.
+ * @param deviceId 8-character sensor identifier.
+ * @param baseTopic Base MQTT topic (e.g. "verisure").
+ * @return JSON configuration string for Home Assistant MQTT Button entity (< 850 B).
+ */
+String haDiscoveryBuildSmokeChirpPayload(const char* deviceId, const char* baseTopic);
 
 /**
  * @brief Construct MQTT config discovery topic for a Siren entity.

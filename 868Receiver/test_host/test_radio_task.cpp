@@ -952,24 +952,22 @@ TEST(radio_wake_target_table_is_bounded_refreshed_and_expires) {
     cc0().stxStaysInTx = true;
     const uint32_t t0 = millis();
     wakeAddTarget(0x11, 1, t0);                       // starts the burst
+    for (int i = 1; i < WAKE_MAX_TARGETS; i++) {
+        hostAdvanceMillis(10);
+        wakeAddTarget((uint8_t)(0x11 * (i + 1)), (uint16_t)(i + 1), millis());
+    }
+    CHECK_EQ(s_wakeTargets[WAKE_MAX_TARGETS - 1].addr8, (uint8_t)(0x11 * WAKE_MAX_TARGETS));
     hostAdvanceMillis(10);
-    wakeAddTarget(0x22, 2, millis());
-    hostAdvanceMillis(10);
-    wakeAddTarget(0x33, 3, millis());
-    hostAdvanceMillis(10);
-    wakeAddTarget(0x44, 4, millis());
-    CHECK_EQ(s_wakeTargets[3].addr8, 0x44);
-    hostAdvanceMillis(10);
-    wakeAddTarget(0x55, 5, millis());                 // table full: the one that expires first is replaced
-    CHECK_EQ(s_wakeTargets[0].addr8, 0x55);
+    wakeAddTarget(0x99, 9, millis());                 // table full: the one that expires first is replaced
+    CHECK_EQ(s_wakeTargets[0].addr8, 0x99);
     CHECK_EQ(s_wakeTargets[1].addr8, 0x22);
     CHECK_EQ(cc0().txSent.size(), 1);                 // adding does not restart a running burst
     s_wake.sliceIdx = 5;
-    wakeAddTarget(0x22, 2, millis());                 // the same siren again: refreshed, no second slot
+    wakeAddTarget(0x22, 2, millis());                 // the same target again: refreshed, no second slot
     CHECK_EQ(s_wake.sliceIdx, 0);
     int n = 0;
     for (const auto& t : s_wakeTargets) n += t.used;
-    CHECK_EQ(n, 4);
+    CHECK_EQ(n, WAKE_MAX_TARGETS);
     hostAdvanceMillis(WAKE_BURST_MS + 1);
     wakePruneExpired(millis());
     CHECK(!wakeHasAnyTarget(millis()));

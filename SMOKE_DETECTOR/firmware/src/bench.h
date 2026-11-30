@@ -12,6 +12,7 @@
  *   BENCH_NO_EM2         EM1 instead of EM2 so SWD can reach the GPIO registers
  *   BENCH_PIN_RESET_OFF  ignore the RESETn pin (board supervisor)
  *   BENCH_WDOG_HANG      hang after the third heartbeat (watchdog test)
+ *   RX_SNIFF_BENCH       869.525 MHz WOR RX sniff benchmark & live wake test
  */
 #ifndef BENCH_H
 #define BENCH_H
@@ -56,6 +57,18 @@ static inline uint32_t bench_deadline(uint32_t deadline) { return deadline; }
 void bench_after_heartbeat(uint32_t heartbeats);
 #else
 static inline void bench_after_heartbeat(uint32_t heartbeats) { (void)heartbeats; }
+#endif
+
+/* RX sniff benchmark loop (replaces main loop after boot_blink when RX_SNIFF_BENCH is defined). */
+#ifdef RX_SNIFF_BENCH
+void bench_rx_sniff_loop(const char *device_id, void (*send_status_fn)(uint8_t status));
+#else
+static inline void bench_rx_sniff_loop(const char *device_id,
+                                       void (*send_status_fn)(uint8_t status))
+{
+  (void)device_id;
+  (void)send_status_fn;
+}
 #endif
 
 #endif /* BENCH_H */

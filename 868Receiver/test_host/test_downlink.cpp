@@ -318,35 +318,52 @@ TEST(downlink_siren_tone_queueing_and_out9_encoding) {
     CHECK_EQ(plain[9], 0);
 }
 
-TEST(downlink_supports_eight_concurrent_devices) {
+TEST(downlink_supports_sixteen_concurrent_devices) {
     downlinkInit();
     const char* ids[DOWNLINK_MAX_DEVICES] = {
         "2NCE0001", "2NCE0002", "2NCE0003", "2NCE0004",
         "2S5F0001", "2S5F0002", "2S5F0003", "2S5F0004",
+        "5MKE0001", "5MKE0002", "5MKE0003", "5MKE0004",
+        "5MKE0005", "5MKE0006", "5MKE0007", "5MKE0008",
     };
     for (int i = 0; i < 4; i++) {
         REQUIRE(downlinkRequestPicture(ids[i], 0xD1));
     }
-    for (int i = 4; i < DOWNLINK_MAX_DEVICES; i++) {
+    for (int i = 4; i < 8; i++) {
         REQUIRE(downlinkRequestSiren(ids[i], true, (uint8_t)(10 + i), (uint8_t)(i - 3)));
     }
-    // 9th distinct device is rejected while all 8 slots are occupied
+    for (int i = 8; i < DOWNLINK_MAX_DEVICES; i++) {
+        REQUIRE(downlinkRequestSmokePlay(ids[i], (uint8_t)(i - 6), 2, 3));
+    }
+    // 17th distinct device is rejected while all 16 slots are occupied
     CHECK(!downlinkRequestSiren("2S5F0005", true, 30, 0));
+    CHECK(!downlinkRequestSmokePlay("5MKE0009", 1, 1, 2));
 
     uint16_t first = 0;
     uint32_t map = 0;
+    uint8_t sSound = 0, sRep = 0, sInt = 0;
     for (int i = 0; i < 4; i++) {
         CHECK_EQ(downlinkCommandForPoll(ids[i], 0, &first, &map), 0xD1);
         CHECK_EQ(downlinkCommandForPoll(ids[i], DOWNLINK_STATE_ACK, &first, &map), 0);
     }
-    for (int i = 4; i < DOWNLINK_MAX_DEVICES; i++) {
+    for (int i = 4; i < 8; i++) {
         CHECK_EQ(downlinkCommandForPoll(ids[i], 0, &first, &map), DOWNLINK_CMD_SIREN_ON);
         CHECK_EQ((uint8_t)(first & 0xFFU), (uint8_t)(10 + i));
         CHECK_EQ((uint8_t)(first >> 8), (uint8_t)(i - 3));
         CHECK_EQ(downlinkCommandForPoll(ids[i], DOWNLINK_STATE_ACK, &first, &map), 0);
     }
+    for (int i = 8; i < DOWNLINK_MAX_DEVICES; i++) {
+        CHECK_EQ(downlinkCommandForPoll(ids[i], 0, &first, &map, &sSound, &sRep, &sInt),
+                 DOWNLINK_CMD_SMOKE_PLAY);
+        CHECK_EQ(sSound, (uint8_t)(i - 6));
+        CHECK_EQ(sRep, 2);
+        CHECK_EQ(sInt, 3);
+        CHECK_EQ(map, 0u);
+        CHECK_EQ(downlinkCommandForPoll(ids[i], DOWNLINK_STATE_ACK, &first, &map), 0);
+    }
     // Slots freed after ACK
     CHECK(downlinkRequestSiren("2S5F0005", true, 30, 0));
+    CHECK(downlinkRequestSmokePlay("5MKE0009", 11, 1, 2));
 }
 
 TEST(downlink_build_plain_siren_fast_wake_flags) {
@@ -454,4 +471,113 @@ TEST(radio_wor_id_hash_parity) {
     // Null-safe
     radioWorIdHash(nullptr, &addr2, &tag2);
     CHECK(addr2 != 0x00U && addr2 != 0xFFU);
+}
+
+TEST(downlink_smoke_play_stop_clamping_ack_and_pending) {
+    downlinkInit();
+    uint16_t first = 0;
+    uint32_t map = 0;
+    uint8_t sound = 0, rep = 0, itv = 0;
+
+    // Invalid IDs and sound IDs rejected
+    CHECK(!downlinkRequestSmokePlay(nullptr, 1));
+    CHECK(!downlinkRequestSmokePlay("", 1));
+    CHECK(!downlinkRequestSmokePlay("5MKE0001", 0));
+    CHECK(!downlinkRequestSmokePlay("5MKE0001", 15));
+    CHECK(!downlinkRequestSmokeStop(nullptr));
+    CHECK(!downlinkRequestSmokeStop(""));
+    CHECK(!downlinkHasPendingSmokePlay("5MKE0001"));
+
+    // Clamping repeats (1..60) and intervalSec (1..60)
+    REQUIRE(downlinkRequestSmokePlay("5MKE0001", 2, 0, 0));
+    CHECK(downlinkHasPendingSmokePlay("5MKE0001"));
+    CHECK_EQ(downlinkCommandForPoll("5MKE0001", 0, &first, &map, &sound, &rep, &itv),
+             DOWNLINK_CMD_SMOKE_PLAY);
+    CHECK_EQ(sound, 2);
+    CHECK_EQ(rep, 1);
+    CHECK_EQ(itv, 1);
+    CHECK_EQ(map, 0u);
+    CHECK(downlinkHasPendingSmokePlay("5MKE0001"));   // still pending until ACK
+
+    // Lost answer re-sends; ACK clears it
+    CHECK_EQ(downlinkCommandForPoll("5MKE0001", 0, &first, &map, &sound, &rep, &itv),
+             DOWNLINK_CMD_SMOKE_PLAY);
+    CHECK_EQ(downlinkCommandForPoll("5MKE0001", DOWNLINK_STATE_ACK, &first, &map, &sound, &rep, &itv), 0);
+    CHECK(!downlinkHasPendingSmokePlay("5MKE0001"));
+
+    // Upper bounds clamped to 60
+    REQUIRE(downlinkRequestSmokePlay("5MKE0001", 14, 99, 120));
+    CHECK_EQ(downlinkCommandForPoll("5MKE0001", 0, &first, &map, &sound, &rep, &itv),
+             DOWNLINK_CMD_SMOKE_PLAY);
+    CHECK_EQ(sound, 14);
+    CHECK_EQ(rep, 60);
+    CHECK_EQ(itv, 60);
+
+    // Leftover ACK holds STOP back for one poll, then sends STOP, then ACK clears STOP
+    REQUIRE(downlinkRequestSmokeStop("5MKE0001"));
+    CHECK(!downlinkHasPendingSmokePlay("5MKE0001"));
+    CHECK_EQ(downlinkCommandForPoll("5MKE0001", DOWNLINK_STATE_ACK, &first, &map, &sound, &rep, &itv), 0);
+    CHECK_EQ(downlinkCommandForPoll("5MKE0001", 0, &first, &map, &sound, &rep, &itv),
+             DOWNLINK_CMD_SMOKE_STOP);
+    CHECK_EQ(sound, 0);
+    CHECK_EQ(rep, 0);
+    CHECK_EQ(itv, 0);
+    CHECK_EQ(downlinkCommandForPoll("5MKE0001", DOWNLINK_STATE_ACK, &first, &map), 0);
+
+    // Pending TTL (15 min) drops undelivered smoke play
+    REQUIRE(downlinkRequestSmokePlay("5MKE0001", 5, 3, 2));
+    CHECK(downlinkHasPendingSmokePlay("5MKE0001"));
+    hostAdvanceMillis(15UL * 60UL * 1000UL + 1UL);
+    CHECK(!downlinkHasPendingSmokePlay("5MKE0001"));
+}
+
+TEST(downlink_build_plain_smoke_play_and_stop) {
+    uint8_t plain[16];
+
+    // Smoke PLAY (0xA3): [8]=sound, [9]=repeats, [10]=fast_wake flags, [11]=interval, [12..13]=0
+    downlinkBuildPlain(0x01020304UL, true, DOWNLINK_CMD_SMOKE_PLAY, 0, 0, plain,
+                       2, 4, DL_SFLAG_FAST_WAKE_VALID | DL_SFLAG_FAST_WAKE_ON, 2);
+    CHECK_EQ(plain[0], 'D');
+    CHECK_EQ(plain[1], 'L');
+    CHECK_EQ(plain[2], 0x01);
+    CHECK_EQ(plain[3], 0x02);
+    CHECK_EQ(plain[4], 0x03);
+    CHECK_EQ(plain[5], 0x04);
+    CHECK_EQ(plain[6], 1);
+    CHECK_EQ(plain[7], DOWNLINK_CMD_SMOKE_PLAY);
+    CHECK_EQ(plain[8], 2);
+    CHECK_EQ(plain[9], 4);
+    CHECK_EQ(plain[10], DL_SFLAG_FAST_WAKE_VALID | DL_SFLAG_FAST_WAKE_ON);
+    CHECK_EQ(plain[11], 2);
+    CHECK_EQ(plain[12], 0);
+    CHECK_EQ(plain[13], 0);
+    CHECK_EQ(plain[14], 'V');
+    CHECK_EQ(plain[15], 'S');
+
+    // Smoke STOP (0xA2): [8]=0, [9]=0, [10]=fast_wake flags, [11..13]=0
+    downlinkBuildPlain(0x01020305UL, false, DOWNLINK_CMD_SMOKE_STOP, 0, 0, plain,
+                       0, 0, DL_SFLAG_FAST_WAKE_VALID, 0);
+    CHECK_EQ(plain[6], 0);
+    CHECK_EQ(plain[7], DOWNLINK_CMD_SMOKE_STOP);
+    CHECK_EQ(plain[8], 0);
+    CHECK_EQ(plain[9], 0);
+    CHECK_EQ(plain[10], DL_SFLAG_FAST_WAKE_VALID);
+    CHECK_EQ(plain[11], 0);
+    CHECK_EQ(plain[12], 0);
+    CHECK_EQ(plain[13], 0);
+}
+
+TEST(downlink_smoke_fast_wake_nvs_persistence_and_16_devices) {
+    downlinkInit();
+    char id[24];
+    for (int i = 0; i < 16; i++) {
+        snprintf(id, sizeof(id), "5MKE00%02d", i);
+        downlinkSetSmokeFastWake(id, (i % 3) == 0);
+    }
+    downlinkInit();
+    for (int i = 0; i < 16; i++) {
+        snprintf(id, sizeof(id), "5MKE00%02d", i);
+        CHECK_EQ(downlinkGetSmokeFastWake(id), (i % 3) == 0);
+        CHECK_EQ(downlinkGetFastWake(id), (i % 3) == 0);
+    }
 }

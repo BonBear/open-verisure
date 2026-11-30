@@ -72,6 +72,10 @@ _Static_assert(HEARTBEAT_PERIOD_S >= 5u && HEARTBEAT_PERIOD_S <= 86400u, "heartb
 #endif
 _Static_assert(HFXO_CTUNE <= 0x1FFu, "HFXO_CTUNE is a 9-bit field");
 
+#ifndef SMOKE_FAST_WAKE_DEFAULT
+#define SMOKE_FAST_WAKE_DEFAULT  0u
+#endif
+
 /* Read over SWD for bring-up (see README.md). */
 volatile uint32_t g_heartbeat;
 volatile uint32_t g_tx_ok;
@@ -90,6 +94,12 @@ volatile uint32_t g_btn_presses; /* debounced test-button presses */
  * quantity is known; see README "CP92 sensor probe". */
 volatile uint32_t g_cp92_code;
 volatile uint32_t g_cp92_reads;
+volatile uint32_t g_dl_ok;
+volatile uint32_t g_dl_cmd_last;
+volatile uint32_t g_wor_wakes;
+volatile uint32_t g_wor_empty;
+volatile uint32_t g_fast_wake = (SMOKE_FAST_WAKE_DEFAULT != 0u) ? 1u : 0u;
+volatile uint32_t g_play_active;
 
 /* Watchdog: WDOG0 on the 1 kHz ULFRCO (always on, also in EM2), longest period 256k cycles
  * (~256 s; ULFRCO is not trimmed, so it can be shorter). The main loop feeds it on every pass and
@@ -213,7 +223,8 @@ static void dcdc_policy(uint16_t mv)
   g_dcdc_bypass = s_dcdc.bypass ? 1u : 0u;
 }
 
-static bool send_packet(uint32_t counter, uint8_t flags, uint8_t rst_cause, uint8_t status)
+static bool send_packet(uint32_t counter, uint8_t flags, uint8_t rst_cause,
+                        uint8_t pkt_type, uint8_t status)
 {
   const uint16_t mv = s_batt_mv;
   g_batt_mv = mv;
@@ -224,7 +235,7 @@ static bool send_packet(uint32_t counter, uint8_t flags, uint8_t rst_cause, uint
     .rst_cause = rst_cause,
     .batt_pct = battery_pct(mv),
     .batt_mv = mv,
-    .diag0 = PKT_TYPE_SMOKE_STATUS,
+    .diag0 = pkt_type,
     .diag1 = status,                 /* PKT_SMOKE_* bits */
   };
   uint8_t plain[16];
@@ -235,11 +246,13 @@ static bool send_packet(uint32_t counter, uint8_t flags, uint8_t rst_cause, uint
   CRYPTO_AES_ECB128(CRYPTO0, cipher, plain, sizeof(plain), DEVICE_AES_KEY, true);
   pkt_build_frame(DEVICE_ID, cipher, frame);
   const bool ok = radio_send(frame, sizeof(frame));
-  const uint16_t now = battery_read_mv();          /* after TX: settled, ready for the next one */
-  if (now != 0u) {
-    s_batt_mv = now;
+  if (!ic301_busy()) {
+    const uint16_t now = battery_read_mv();        /* after TX: settled, ready for the next one */
+    if (now != 0u) {
+      s_batt_mv = now;
+    }
+    dcdc_policy(now);                              /* radio idle, EM0 */
   }
-  dcdc_policy(now);                                /* radio idle, EM0 */
   return ok;
 }
 
@@ -248,6 +261,45 @@ static uint8_t s_rst;
 static bool s_first = true;
 static bool s_btn_reported;      /* button state last sent (true = held) */
 
+static bool s_fast_wake = (SMOKE_FAST_WAKE_DEFAULT != 0u);
+static bool s_cmd_ack;
+static bool s_wor_active;
+static uint8_t s_wor_addr;
+static uint16_t s_wor_tag;
+static wor_policy_t s_wor;
+static uint32_t s_next_wor;
+static pkt_downlink_t s_latched_dl;
+
+typedef enum {
+  PLAY_IDLE,
+  PLAY_BUSY,
+  PLAY_GAP,
+} play_phase_t;
+
+static play_phase_t s_play_phase = PLAY_IDLE;
+static bool s_play_active;
+static uint8_t s_play_sound_id;
+static uint8_t s_play_rem;
+static uint32_t s_play_interval_ms;
+static uint32_t s_play_deadline;
+
+static void ensure_tx_radio(void)
+{
+  if (s_wor_active) {
+    radio_restore_tx();
+    s_wor_active = false;
+  }
+}
+
+static void playback_stop(void)
+{
+  s_play_active = false;
+  g_play_active = 0u;
+  s_play_rem = 0u;
+  s_play_phase = PLAY_IDLE;
+  ic301_busy_irq_enable(false);
+}
+
 /* One status packet with the next counter value; the first one after power-on has the boot flag. */
 static void send_status(uint8_t status)
 {
@@ -255,7 +307,7 @@ static void send_status(uint8_t status)
 
   if (ctr_log_reserve(s_ctr)) {
     s_first = false;
-    if (send_packet(s_ctr, flags, s_rst, status)) {
+    if (send_packet(s_ctr, flags, s_rst, PKT_TYPE_SMOKE_STATUS, status)) {
       g_tx_ok++;
     } else {
       g_tx_fail++;
@@ -269,21 +321,227 @@ static void send_status(uint8_t status)
   }
 }
 
-/* Event: EVENT_REPEATS packets with the same status (no heartbeat bit), jittered gaps. */
+static void poll_once(uint8_t status_bits, pkt_downlink_t *out_dl,
+                      bool *out_got_dl, bool *out_fw_changed)
+{
+  uint8_t full_status = status_bits;
+  if (s_play_active) {
+    full_status |= PKT_SMOKE_PLAYING;
+  }
+  if (s_fast_wake) {
+    full_status |= PKT_SMOKE_FAST_WAKE;
+  }
+  if (s_cmd_ack) {
+    full_status |= PKT_SMOKE_ACK;
+  }
+
+  const uint32_t sent_ctr = s_ctr;
+  const uint8_t flags = (s_first && s_rst == PKT_RST_POWER_ON) ? PKT_FLAG_BOOT : 0u;
+  bool tx_ok = false;
+
+  if (ctr_log_reserve(s_ctr)) {
+    s_first = false;
+    tx_ok = send_packet(s_ctr, flags, s_rst, PKT_TYPE_SMOKE_POLL, full_status);
+    if (tx_ok) {
+      g_tx_ok++;
+    } else {
+      g_tx_fail++;
+    }
+  } else {
+    g_tx_fail++;
+  }
+  g_last_ctr = s_ctr;
+  if (s_ctr < UINT32_MAX) {
+    s_ctr++;
+  }
+  if (!tx_ok) {
+    return;
+  }
+
+  uint8_t rx[PKT_AIR_LEN];
+  if (!radio_recv_downlink(rx, DEVICE_ID, 120u)) {
+    return;
+  }
+
+  WDOGn_Feed(WDOG0);
+  /* EFR32 CRYPTO_AES_ECB128(..., false) requires the expanded decryption key (last round key)
+   * from CRYPTO_AES_DecryptKey128(), not the raw encryption key. */
+  uint8_t dec_key[16];
+  uint8_t dl_plain[16];
+  CRYPTO_AES_DecryptKey128(CRYPTO0, dec_key, DEVICE_AES_KEY);
+  CRYPTO_AES_ECB128(CRYPTO0, dl_plain, &rx[8], 16u, dec_key, false);
+  volatile uint8_t *vk = dec_key;
+  for (uint32_t i = 0u; i < sizeof(dec_key); i++) {
+    vk[i] = 0u;
+  }
+  pkt_downlink_t dl = {0};
+  const bool parsed = pkt_parse_downlink(dl_plain, sent_ctr, &dl);
+  volatile uint8_t *vp = dl_plain;
+  for (uint32_t i = 0u; i < sizeof(dl_plain); i++) {
+    vp[i] = 0u;
+  }
+  if (!parsed) {
+    return;
+  }
+
+  g_dl_ok++;
+  g_dl_cmd_last = dl.cmd;
+  if (dl.fw_valid && dl.fw_on != s_fast_wake) {
+    s_fast_wake = dl.fw_on;
+    g_fast_wake = s_fast_wake ? 1u : 0u;
+    policy_wor_reset(&s_wor);
+    if (s_fast_wake) {
+      s_next_wor = power_now_ticks();
+    }
+    *out_fw_changed = true;
+  }
+  *out_dl = dl;
+  *out_got_dl = true;
+}
+
+static bool send_poll_and_rx(uint8_t status_bits)
+{
+  const bool had_ack = s_cmd_ack;
+  pkt_downlink_t dl = {0};
+  bool got_dl = false;
+  bool fw_changed = false;
+
+  poll_once(status_bits, &dl, &got_dl, &fw_changed);
+  if (!got_dl) {
+    return false;
+  }
+
+  if (dl.cmd == SMOKE_CMD_PLAY || dl.cmd == SMOKE_CMD_STOP) {
+    s_latched_dl = dl;
+    if (dl.cmd == SMOKE_CMD_STOP) {
+      playback_stop();
+    }
+  }
+
+  bool got_action = (dl.cmd != SMOKE_CMD_NONE) || fw_changed;
+  const bool flush_stale_ack = (dl.cmd == SMOKE_CMD_NONE) && had_ack;
+  if (got_action || flush_stale_ack) {
+    s_cmd_ack = (dl.cmd != SMOKE_CMD_NONE);
+    /* Give the gateway CC1101 time (~2-5 ms) to return from downlink TX to RX. */
+    (void)power_sleep_ms(30u, false);
+    pkt_downlink_t dl2 = {0};
+    bool got_dl2 = false;
+    bool fw_changed2 = false;
+    poll_once(status_bits, &dl2, &got_dl2, &fw_changed2);
+    if (got_dl2) {
+      if (dl2.cmd == SMOKE_CMD_NONE) {
+        s_cmd_ack = false;
+      } else if (dl2.cmd == SMOKE_CMD_PLAY || dl2.cmd == SMOKE_CMD_STOP) {
+        s_latched_dl = dl2;
+        if (dl2.cmd == SMOKE_CMD_STOP) {
+          playback_stop();
+        }
+        s_cmd_ack = true;
+        got_action = true;
+      }
+      if (fw_changed2) {
+        got_action = true;
+      }
+    }
+  } else {
+    s_cmd_ack = false;
+  }
+  return got_action;
+}
+
+static void playback_finish(void)
+{
+  playback_stop();
+  ensure_tx_radio();
+  (void)send_poll_and_rx(0u);
+}
+
+static void playback_trigger_once(void)
+{
+  if (s_play_rem > 0u) {
+    s_play_rem--;
+  }
+  (void)ic301_play(s_play_sound_id, 0x01u);
+  const uint32_t t0 = radio_time_us();
+  while (!ic301_busy() && (radio_time_us() - t0) < 25000u) {
+  }
+  if (ic301_busy()) {
+    ic301_busy_irq_enable(true);
+    if (ic301_busy()) {
+      s_play_phase = PLAY_BUSY;
+      s_play_deadline = power_now_ticks() + power_ms_to_ticks(10000u);
+      return;
+    }
+    ic301_busy_irq_enable(false);
+  }
+  if (s_play_rem > 0u) {
+    s_play_phase = PLAY_GAP;
+    s_play_deadline = power_now_ticks() + power_ms_to_ticks(s_play_interval_ms);
+  } else {
+    playback_finish();
+  }
+}
+
+static void playback_apply_latched(void)
+{
+  if (s_latched_dl.cmd == SMOKE_CMD_STOP) {
+    s_latched_dl.cmd = SMOKE_CMD_NONE;
+    playback_stop();
+  } else if (s_latched_dl.cmd == SMOKE_CMD_PLAY) {
+    const pkt_downlink_t dl = s_latched_dl;
+    s_latched_dl.cmd = SMOKE_CMD_NONE;
+    s_play_sound_id = dl.sound_id;
+    s_play_rem = dl.repeat_count;
+    s_play_interval_ms = (uint32_t)dl.interval_s * 1000u;
+    s_play_active = true;
+    g_play_active = 1u;
+    playback_trigger_once();
+  }
+}
+
+static void playback_step(void)
+{
+  if (!s_play_active) {
+    return;
+  }
+  const uint32_t now = power_now_ticks();
+  if (s_play_phase == PLAY_BUSY) {
+    if (!ic301_busy() || policy_due(now, s_play_deadline)) {
+      ic301_busy_irq_enable(false);
+      if (s_play_rem > 0u) {
+        s_play_phase = PLAY_GAP;
+        s_play_deadline = now + power_ms_to_ticks(s_play_interval_ms);
+      } else {
+        playback_finish();
+      }
+    }
+  } else if (s_play_phase == PLAY_GAP) {
+    if (policy_due(now, s_play_deadline)) {
+      playback_trigger_once();
+    }
+  }
+}
+
+/* Event: EVENT_REPEATS packets (0..1 as 0x5D status, final repeat as 0x5C poll). */
 static void send_event(uint8_t status)
 {
+  const uint8_t st_bits = status | (s_play_active ? PKT_SMOKE_PLAYING : 0u) |
+                          (s_fast_wake ? PKT_SMOKE_FAST_WAKE : 0u);
   for (uint32_t i = 0; i < EVENT_REPEATS; i++) {
     if (i != 0u) {
       (void)power_sleep_ms(EVENT_GAP_MS + (radio_time_us() & 0x3Fu), false);   /* fixed pause */
     }
-    send_status(status);
+    if (i + 1u == EVENT_REPEATS) {
+      (void)send_poll_and_rx(status);
+    } else {
+      send_status(st_bits);
+    }
   }
   g_events++;
 }
 
-/* Debounced test-button handling: a press chirps and sends a TEST event, a release sends an
- * event with the bit cleared. The level is read after the debounce delay, so bounces only cost
- * a re-check. */
+/* Debounced test-button handling: pressing during active playback hushes it without a chirp;
+ * otherwise a press chirps and sends a TEST event, a release sends an event with the bit cleared. */
 static void handle_button(void)
 {
   if (!button_edge_pending()) {
@@ -299,6 +557,18 @@ static void handle_button(void)
   if (pressed) {
     g_btn_presses++;
   }
+  ensure_tx_radio();
+  const bool hushed = pressed && (s_play_active || ic301_busy());
+  if (hushed) {
+    playback_stop();
+    s_latched_dl.cmd = SMOKE_CMD_NONE;
+    send_event(PKT_SMOKE_TEST | PKT_SMOKE_HUSHED);
+    if (s_latched_dl.cmd == SMOKE_CMD_PLAY) {
+      s_latched_dl.cmd = SMOKE_CMD_NONE;
+    }
+    playback_apply_latched();
+    return;
+  }
   send_event(pressed ? PKT_SMOKE_TEST : 0u);
   if (pressed) {
     /* Chirp as feedback (bench-confirmed) after the event, then wait for it to finish (~100 ms)
@@ -308,6 +578,7 @@ static void handle_button(void)
       (void)ic301_wait_idle_ms(150u);
     }
   }
+  playback_apply_latched();
 }
 
 int main(void)
@@ -361,22 +632,32 @@ int main(void)
   s_batt_mv = battery_read_mv();                   /* boot: radio idle since reset */
   dcdc_policy(s_batt_mv);                          /* a weak battery boots straight to bypass */
   boot_blink();                                    /* after the read: LEDs load the battery */
+  bench_rx_sniff_loop(DEVICE_ID, send_status);     /* RX_SNIFF_BENCH: never returns */
   button_init();
   s_btn_reported = button_pressed();               /* held at boot: heartbeats carry TEST */
   bench_loop_init();
   const uint32_t feed_ticks = power_ms_to_ticks(WDOG_FEED_MS);
 
+  pkt_wor_derive_id(DEVICE_ID, &s_wor_addr, &s_wor_tag);
+  s_wor.prng_state = ((uint32_t)s_wor_addr << 16) ^ s_wor_tag ^ 0xA5A55A5Au;
+  policy_wor_reset(&s_wor);
+
   const uint32_t hb_ticks = power_ms_to_ticks(HEARTBEAT_PERIOD_S * 1000u);
   uint32_t next_hb = power_now_ticks();            /* first heartbeat right away (boot flag) */
+  s_next_wor = next_hb;
   bool first_sleep = true;
   for (;;) {
     WDOGn_Feed(WDOG0);
     handle_button();
+    playback_step();
+    playback_apply_latched();
 
     if (policy_due(power_now_ticks(), next_hb)) {
+      ensure_tx_radio();
       g_cp92_code = cp92_read_code();              /* ~15 ms EM0 per heartbeat */
       g_cp92_reads++;
-      send_status(PKT_SMOKE_HEARTBEAT | (s_btn_reported ? PKT_SMOKE_TEST : 0u));
+      (void)send_poll_and_rx(PKT_SMOKE_HEARTBEAT | (s_btn_reported ? PKT_SMOKE_TEST : 0u));
+      playback_apply_latched();
       next_hb = policy_next_deadline(power_now_ticks(), next_hb, hb_ticks);   /* no catch-up burst */
       g_heartbeat++;
       bench_after_heartbeat(g_heartbeat);
@@ -386,12 +667,56 @@ int main(void)
           delay_ms(1000u);
         }
         first_sleep = false;
+        s_next_wor = power_now_ticks();
       }
+    }
+
+    if (s_fast_wake && policy_due(power_now_ticks(), s_next_wor)) {
+      if (!s_wor_active) {
+        if (radio_wor_init(3u)) {
+          s_wor_active = true;
+        }
+      }
+      if (s_wor_active) {
+        uint8_t wor_pkt[8];
+        if (radio_wor_sniff(wor_pkt, NULL, NULL)) {
+          uint8_t rx_in_ms = 0u;
+          if (pkt_wor_match(wor_pkt, s_wor_addr, s_wor_tag, &rx_in_ms)) {
+            g_wor_wakes++;
+            if (rx_in_ms > 0u) {
+              (void)power_sleep_ms(rx_in_ms, false);
+            }
+            ensure_tx_radio();
+            const bool got_action = send_poll_and_rx(s_btn_reported ? PKT_SMOKE_TEST : 0u);
+            if (!got_action) {
+              g_wor_empty++;
+            }
+            const uint32_t now_s = power_now_ticks() >> 10;
+            const uint32_t cd_s = policy_wor_on_result(&s_wor, got_action, now_s);
+            s_next_wor = power_now_ticks() + power_ms_to_ticks(cd_s * 1000u);
+            playback_apply_latched();
+          } else {
+            s_next_wor = power_now_ticks() + power_ms_to_ticks(policy_wor_next_ms(&s_wor));
+          }
+        } else {
+          s_next_wor = power_now_ticks() + power_ms_to_ticks(policy_wor_next_ms(&s_wor));
+        }
+      } else {
+        s_next_wor = power_now_ticks() + power_ms_to_ticks(policy_wor_next_ms(&s_wor));
+      }
+    } else if (!s_fast_wake && s_wor_active) {
+      ensure_tx_radio();
     }
 
     /* wake in time to feed the watchdog */
     uint32_t deadline = policy_earlier(next_hb, power_now_ticks() + feed_ticks);
+    if (s_fast_wake) {
+      deadline = policy_earlier(deadline, s_next_wor);
+    }
+    if (s_play_active) {
+      deadline = policy_earlier(deadline, s_play_deadline);
+    }
     deadline = bench_deadline(deadline);           /* PB11_TEST pulses; no-op otherwise */
-    (void)power_sleep_until(deadline, true);       /* early return: button edge */
+    (void)power_sleep_until(deadline, true);       /* early return: button edge or PA4 busy */
   }
 }

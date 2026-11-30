@@ -19,6 +19,7 @@ static SensorRecord g_rec;
 static bool g_recPresent = false;
 static int g_wakes = 0;
 static std::string g_wakeId;
+static std::vector<std::string> g_muted;
 
 const SensorRecord* sensorRegistryFind(const char*) { return g_recPresent ? &g_rec : nullptr; }
 int sensorRegistryGetCount() { return 0; }
@@ -28,11 +29,15 @@ bool radioRequestWake(const char* deviceId) {
     g_wakeId = deviceId;
     return true;
 }
+void smokeCrossRoomMute(const char* deviceId) {
+    if (deviceId) g_muted.push_back(deviceId);
+}
 
 namespace {
 
 const char* const CAM = "2NCE0001";    // motion camera ID prefix
 const char* const SIR = "2S5F0001";    // siren ID prefix
+const char* const SMK = "5MKE0001";    // smoke detector ID
 
 void setup(const char* base = "verisure") {
     hostNvsWipe();                     // downlinkInit() restores the persisted armed state
@@ -44,6 +49,7 @@ void setup(const char* base = "verisure") {
     g_recPresent = false;
     g_wakes = 0;
     g_wakeId.clear();
+    g_muted.clear();
 }
 
 /** Deliver one message as PubSubClient would. len defaults to the payload size. */
@@ -59,6 +65,21 @@ uint8_t pendingCmd(const char* id, uint16_t* first = nullptr) {
     const uint8_t c = downlinkCommandForPoll(id, 0, &f, &m);
     if (first) *first = f;
     return c;
+}
+
+struct SmokeCmd {
+    uint8_t cmd;
+    uint8_t sound;
+    uint8_t repeats;
+    uint8_t interval;
+};
+
+SmokeCmd pendingSmoke(const char* id) {
+    uint16_t f = 0;
+    uint32_t m = 0;
+    SmokeCmd sc = {};
+    sc.cmd = downlinkCommandForPoll(id, 0, &f, &m, &sc.sound, &sc.repeats, &sc.interval);
+    return sc;
 }
 
 std::string topicOf(const char* base, const char* dev, const char* tail) {
@@ -495,5 +516,184 @@ TEST(mqtt_camera_image_reports_a_failed_or_short_stream) {
     PubSubClient::hostWriteShort = false;
     PubSubClient::hostEndOk = false;                   // the final flush failed
     CHECK(!mqttPublishCameraImage(CAM, jpg, sizeof(jpg)));
+    PubSubClient::hostReset();
+}
+
+/* ---- smoke/play/set, smoke/stop, smoke/fast_wake/set ----------------------------------------- */
+
+TEST(mqtt_smoke_play_numeric_and_named_tones) {
+    setup();
+    g_recPresent = true;
+    g_rec.active = true;
+    g_rec.lastTelem.isSmoke = true;
+
+    for (int id = 1; id <= 14; id++) {
+        downlinkInit();
+        msg(topicOf("verisure", SMK, "smoke/play/set"), std::to_string(id));
+        SmokeCmd sc = pendingSmoke(SMK);
+        CHECK_EQ(sc.cmd, DOWNLINK_CMD_SMOKE_PLAY);
+        CHECK_EQ(sc.sound, id);
+        CHECK_EQ(sc.repeats, 1);
+        CHECK_EQ(sc.interval, 2);
+    }
+
+    const struct { const char* name; uint8_t id; } tones[] = {
+        {"smoke_alarm", 1}, {"smoke_other_room", 2}, {"check_detector", 3}, {"check_other_room", 4},
+        {"chirp_3x", 5}, {"test_ok", 8}, {"gas_alarm", 9}, {"chirp", 11}, {"soft_tone", 12},
+        {"chirp_2x", 13},
+    };
+    for (const auto& t : tones) {
+        downlinkInit();
+        msg(topicOf("verisure", SMK, "smoke/play/set"), t.name);
+        SmokeCmd sc = pendingSmoke(SMK);
+        CHECK_EQ(sc.cmd, DOWNLINK_CMD_SMOKE_PLAY);
+        CHECK_EQ(sc.sound, t.id);
+        CHECK_EQ(sc.repeats, 1);
+        CHECK_EQ(sc.interval, 2);
+    }
+
+    const char* const bad[] = {"", "0", "15", "-1", "11x", "CHIRP", "unknown", "OFF"};
+    for (const char* p : bad) {
+        downlinkInit();
+        msg(topicOf("verisure", SMK, "smoke/play/set"), p);
+        CHECK_EQ(pendingSmoke(SMK).cmd, 0);
+    }
+}
+
+TEST(mqtt_smoke_play_json_and_stop) {
+    setup();
+    g_recPresent = true;
+    g_rec.active = true;
+    g_rec.lastTelem.isSmoke = true;
+
+    msg(topicOf("verisure", SMK, "smoke/play/set"), "{\"sound\":2,\"repeats\":4,\"interval\":2}");
+    SmokeCmd sc = pendingSmoke(SMK);
+    CHECK_EQ(sc.cmd, DOWNLINK_CMD_SMOKE_PLAY);
+    CHECK_EQ(sc.sound, 2);
+    CHECK_EQ(sc.repeats, 4);
+    CHECK_EQ(sc.interval, 2);
+
+    downlinkInit();
+    msg(topicOf("verisure", SMK, "smoke/play/set"), "{\"tone\":\"chirp_3x\",\"repeats\":10,\"interval\":1}");
+    sc = pendingSmoke(SMK);
+    CHECK_EQ(sc.cmd, DOWNLINK_CMD_SMOKE_PLAY);
+    CHECK_EQ(sc.sound, 5);
+    CHECK_EQ(sc.repeats, 10);
+    CHECK_EQ(sc.interval, 1);
+
+    // Clamping upper/lower repeats & interval
+    downlinkInit();
+    msg(topicOf("verisure", SMK, "smoke/play/set"), "{\"sound\":8,\"repeats\":0,\"interval\":999}");
+    sc = pendingSmoke(SMK);
+    CHECK_EQ(sc.cmd, DOWNLINK_CMD_SMOKE_PLAY);
+    CHECK_EQ(sc.sound, 8);
+    CHECK_EQ(sc.repeats, 1);
+    CHECK_EQ(sc.interval, 60);
+
+    // {"state":"OFF"} stops and mutes
+    downlinkInit();
+    g_muted.clear();
+    msg(topicOf("verisure", SMK, "smoke/play/set"), "{\"state\":\"OFF\"}");
+    CHECK_EQ(pendingSmoke(SMK).cmd, DOWNLINK_CMD_SMOKE_STOP);
+    REQUIRE(g_muted.size() == 1);
+    CHECK_STR(g_muted[0], SMK);
+
+    const char* const badJson[] = {
+        "{}", "{\"repeats\":4}", "{\"sound\":0}", "{\"sound\":15}", "{\"tone\":\"bad\"}",
+        "{\"state\":\"MAYBE\",\"sound\":2}", "{\"sound\":\"x\"}",
+    };
+    for (const char* p : badJson) {
+        downlinkInit();
+        msg(topicOf("verisure", SMK, "smoke/play/set"), p);
+        CHECK_EQ(pendingSmoke(SMK).cmd, 0);
+    }
+}
+
+TEST(mqtt_smoke_stop_and_fast_wake) {
+    setup();
+    g_recPresent = true;
+    g_rec.active = true;
+    g_rec.lastTelem.isSmoke = true;
+    g_rec.lastTelem.fastWakeState = 2;
+
+    // fast_wake OFF -> persists and wakes if detector currently has fastWakeState == 2
+    msg(topicOf("verisure", SMK, "smoke/fast_wake/set"), "ON");
+    CHECK(downlinkGetSmokeFastWake(SMK));
+    CHECK_EQ(g_wakes, 0);
+    msg(topicOf("verisure", SMK, "smoke/fast_wake/set"), "OFF");
+    CHECK(!downlinkGetSmokeFastWake(SMK));
+    CHECK_EQ(g_wakes, 1);
+    CHECK_STR(g_wakeId, SMK);
+
+    // smoke/stop with fast_wake ON mutes, queues STOP, and wakes
+    g_wakes = 0;
+    msg(topicOf("verisure", SMK, "smoke/fast_wake/set"), "1");
+    msg(topicOf("verisure", SMK, "smoke/stop"), "STOP");
+    CHECK_EQ(pendingSmoke(SMK).cmd, DOWNLINK_CMD_SMOKE_STOP);
+    CHECK_EQ(g_wakes, 1);
+    REQUIRE(g_muted.size() == 1);
+    CHECK_STR(g_muted[0], SMK);
+}
+
+TEST(mqtt_smoke_eligibility_checks) {
+    // Camera and siren IDs are rejected on all smoke topics
+    setup();
+    for (const char* id : {CAM, SIR}) {
+        msg(topicOf("verisure", id, "smoke/fast_wake/set"), "ON");
+        CHECK(!downlinkGetSmokeFastWake(id));
+        msg(topicOf("verisure", id, "smoke/play/set"), "11");
+        msg(topicOf("verisure", id, "smoke/stop"), "STOP");
+        CHECK_EQ(pendingSmoke(id).cmd, 0);
+    }
+
+    // Known non-smoke device (door sensor) is rejected even on fast_wake/set
+    setup();
+    g_recPresent = true;
+    g_rec.active = true;
+    g_rec.lastTelem.isSmoke = false;
+    msg(topicOf("verisure", "2JHL0001", "smoke/fast_wake/set"), "ON");
+    CHECK(!downlinkGetSmokeFastWake("2JHL0001"));
+    msg(topicOf("verisure", "2JHL0001", "smoke/play/set"), "11");
+    CHECK_EQ(pendingSmoke("2JHL0001").cmd, 0);
+
+    // Unknown device (rec == nullptr): fast_wake/set allowed; play/stop allowed ONLY when fast_wake is true
+    setup();
+    g_recPresent = false;
+    msg(topicOf("verisure", SMK, "smoke/play/set"), "11");
+    msg(topicOf("verisure", SMK, "smoke/stop"), "STOP");
+    CHECK_EQ(pendingSmoke(SMK).cmd, 0);
+
+    msg(topicOf("verisure", SMK, "smoke/fast_wake/set"), "ON");
+    CHECK(downlinkGetSmokeFastWake(SMK));
+    msg(topicOf("verisure", SMK, "smoke/play/set"), "11");
+    CHECK_EQ(pendingSmoke(SMK).cmd, DOWNLINK_CMD_SMOKE_PLAY);
+    CHECK_EQ(g_wakes, 1);
+
+    msg(topicOf("verisure", SMK, "smoke/stop"), "STOP");
+    CHECK_EQ(pendingSmoke(SMK).cmd, DOWNLINK_CMD_SMOKE_STOP);
+    CHECK_EQ(g_wakes, 2);
+}
+
+TEST(mqtt_smoke_discovery_publishes_controls) {
+    setup();
+    s_numDiscovered = 0;
+    PubSubClient::hostConnected = true;
+    VerisureTelemetry t = {};
+    strcpy(t.deviceId, SMK);
+    t.isSmoke = true;
+    t.valid = true;
+    mqttPublishTelemetry(t);
+
+    bool sawPlaying = false, sawFw = false, sawStop = false, sawChirp = false;
+    for (const auto& kv : s_mqttClient.published) {
+        if (kv.first == "homeassistant/binary_sensor/verisure_5MKE0001_playing/config") sawPlaying = true;
+        if (kv.first == "homeassistant/switch/verisure_5MKE0001_fast_wake/config") sawFw = true;
+        if (kv.first == "homeassistant/button/verisure_5MKE0001_smoke_stop/config") sawStop = true;
+        if (kv.first == "homeassistant/button/verisure_5MKE0001_smoke_chirp/config") sawChirp = true;
+    }
+    CHECK(sawPlaying);
+    CHECK(sawFw);
+    CHECK(sawStop);
+    CHECK(sawChirp);
     PubSubClient::hostReset();
 }

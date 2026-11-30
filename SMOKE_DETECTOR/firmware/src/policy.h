@@ -56,4 +56,29 @@ uint32_t policy_next_deadline(uint32_t now, uint32_t deadline, uint32_t period);
 /* The earlier of two future deadlines (wrap-safe). */
 uint32_t policy_earlier(uint32_t a, uint32_t b);
 
+/* WOR anti-DoS & off-harmonic jitter policy (869.525 MHz fast-wake). */
+#define WOR_COOLDOWN_CMD_S    2u    /* > 2.07 s burst after poll+ACK; allows fast STOP */
+#define WOR_BACKOFF_MIN_S     5u
+#define WOR_BACKOFF_MAX_S     40u
+#define WOR_EMPTY_STRIKE_MAX  5u
+#define WOR_PAUSE_S           300u
+#define WOR_CALM_S            600u
+
+typedef struct {
+  uint8_t  empty_streak;
+  uint8_t  backoff_s;
+  uint32_t paused_until_tick;
+  uint32_t last_empty_tick;
+  uint32_t prng_state;
+} wor_policy_t;
+
+/* Off-harmonic jittered WOR sniff period in ms (935..966 ms, avoids 76.92 ms gateway slices). */
+uint32_t policy_wor_next_ms(wor_policy_t *w);
+
+/* Updates anti-DoS backoff/cooldown after a WOR wake and returns the wait time in seconds. */
+uint32_t policy_wor_on_result(wor_policy_t *w, bool got_action, uint32_t now_s);
+
+/* Clears WOR empty streak, backoff, and pause state. */
+void policy_wor_reset(wor_policy_t *w);
+
 #endif /* POLICY_H */

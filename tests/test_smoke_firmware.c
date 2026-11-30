@@ -171,6 +171,161 @@ static void test_frame(void)
   CHECK_EQ(pkt_crc16(frame, PKT_AIR_LEN), 0u);
 }
 
+static void fill_dl_base(uint8_t plain[16], uint32_t ctr)
+{
+  memset(plain, 0, 16u);
+  plain[0] = (uint8_t)'D';
+  plain[1] = (uint8_t)'L';
+  plain[2] = (uint8_t)(ctr >> 24);
+  plain[3] = (uint8_t)(ctr >> 16);
+  plain[4] = (uint8_t)(ctr >> 8);
+  plain[5] = (uint8_t)ctr;
+  plain[6] = 0u;
+  plain[14] = (uint8_t)'V';
+  plain[15] = (uint8_t)'S';
+}
+
+static void test_parse_downlink_valid(void)
+{
+  const uint32_t ctr = 0x01020304u;
+  uint8_t p[16];
+  pkt_downlink_t dl;
+
+  /* Valid PLAY with fast_wake ON */
+  fill_dl_base(p, ctr);
+  p[7] = SMOKE_CMD_PLAY;
+  p[8] = 5u;
+  p[9] = 3u;
+  p[10] = DL_SFLAG_FAST_WAKE_VALID | DL_SFLAG_FAST_WAKE_ON;
+  p[11] = 10u;
+  CHECK(pkt_parse_downlink(p, ctr, &dl));
+  CHECK_EQ(dl.cmd, SMOKE_CMD_PLAY);
+  CHECK_EQ(dl.sound_id, 5u);
+  CHECK_EQ(dl.repeat_count, 3u);
+  CHECK_EQ(dl.interval_s, 10u);
+  CHECK(dl.fw_valid);
+  CHECK(dl.fw_on);
+
+  /* Valid STOP with plain[6] == 1 and fast_wake OFF */
+  fill_dl_base(p, ctr);
+  p[6] = 1u;
+  p[7] = SMOKE_CMD_STOP;
+  p[10] = DL_SFLAG_FAST_WAKE_VALID;
+  CHECK(pkt_parse_downlink(p, ctr, &dl));
+  CHECK_EQ(dl.cmd, SMOKE_CMD_STOP);
+  CHECK(dl.fw_valid);
+  CHECK(!dl.fw_on);
+
+  /* Valid NONE with fast_wake invalid */
+  fill_dl_base(p, ctr);
+  p[7] = SMOKE_CMD_NONE;
+  p[10] = DL_SFLAG_FAST_WAKE_ON;
+  CHECK(pkt_parse_downlink(p, ctr, &dl));
+  CHECK_EQ(dl.cmd, SMOKE_CMD_NONE);
+  CHECK(!dl.fw_valid);
+  CHECK(dl.fw_on);
+}
+
+static void test_parse_downlink_invalid_and_clamping(void)
+{
+  const uint32_t ctr = 0x11223344u;
+  uint8_t p[16];
+  pkt_downlink_t dl;
+
+  /* Bad magic */
+  fill_dl_base(p, ctr);
+  p[0] = (uint8_t)'X';
+  CHECK(!pkt_parse_downlink(p, ctr, &dl));
+  fill_dl_base(p, ctr);
+  p[15] = (uint8_t)'X';
+  CHECK(!pkt_parse_downlink(p, ctr, &dl));
+
+  /* Wrong counter */
+  fill_dl_base(p, ctr);
+  CHECK(!pkt_parse_downlink(p, ctr + 1u, &dl));
+
+  /* plain[6] > 1 */
+  fill_dl_base(p, ctr);
+  p[6] = 2u;
+  CHECK(!pkt_parse_downlink(p, ctr, &dl));
+
+  /* Invalid sound_id (0 and 15) */
+  fill_dl_base(p, ctr);
+  p[7] = SMOKE_CMD_PLAY;
+  p[8] = 0u;
+  CHECK(!pkt_parse_downlink(p, ctr, &dl));
+  p[8] = 15u;
+  CHECK(!pkt_parse_downlink(p, ctr, &dl));
+
+  /* Clamping low (0 -> repeat 1, interval 2) and boundary sound_id = 1 */
+  fill_dl_base(p, ctr);
+  p[7] = SMOKE_CMD_PLAY;
+  p[8] = 1u;
+  p[9] = 0u;
+  p[11] = 0u;
+  CHECK(pkt_parse_downlink(p, ctr, &dl));
+  CHECK_EQ(dl.sound_id, 1u);
+  CHECK_EQ(dl.repeat_count, 1u);
+  CHECK_EQ(dl.interval_s, 2u);
+
+  /* Clamping high (>60 -> 60) and boundary sound_id = 14 */
+  p[8] = 14u;
+  p[9] = 250u;
+  p[11] = 120u;
+  CHECK(pkt_parse_downlink(p, ctr, &dl));
+  CHECK_EQ(dl.sound_id, 14u);
+  CHECK_EQ(dl.repeat_count, 60u);
+  CHECK_EQ(dl.interval_s, 60u);
+}
+
+static void build_wor_pkt(uint8_t pkt[8], uint8_t addr, uint16_t tag, uint8_t rx_in_ms)
+{
+  pkt[0] = addr;
+  pkt[1] = (uint8_t)'W';
+  pkt[2] = (uint8_t)'O';
+  pkt[3] = (uint8_t)(tag >> 8);
+  pkt[4] = (uint8_t)tag;
+  pkt[5] = rx_in_ms;
+  const uint16_t crc = pkt_crc16(pkt, 6u);
+  pkt[6] = (uint8_t)(crc >> 8);
+  pkt[7] = (uint8_t)crc;
+}
+
+static void test_wor_derive_and_match(void)
+{
+  uint8_t addr = 0u;
+  uint16_t tag = 0u;
+  pkt_wor_derive_id("3EA8W6D6", &addr, &tag);
+  CHECK(addr != 0u && addr != 0xFFu);
+
+  uint8_t pkt[8];
+  uint8_t rx_in_ms = 0u;
+  build_wor_pkt(pkt, addr, tag, 75u);
+  CHECK(pkt_wor_match(pkt, addr, tag, &rx_in_ms));
+  CHECK_EQ(rx_in_ms, 75u);
+
+  /* rx_in_ms > 200 clamped to 200 */
+  build_wor_pkt(pkt, addr, tag, 250u);
+  CHECK(pkt_wor_match(pkt, addr, tag, &rx_in_ms));
+  CHECK_EQ(rx_in_ms, 200u);
+
+  /* Bad CRC */
+  pkt[7] ^= 0x01u;
+  CHECK(!pkt_wor_match(pkt, addr, tag, &rx_in_ms));
+
+  /* Wrong addr / tag / magic */
+  build_wor_pkt(pkt, (uint8_t)(addr ^ 0x01u), tag, 50u);
+  CHECK(!pkt_wor_match(pkt, addr, tag, &rx_in_ms));
+  build_wor_pkt(pkt, addr, (uint16_t)(tag ^ 0x01u), 50u);
+  CHECK(!pkt_wor_match(pkt, addr, tag, &rx_in_ms));
+  build_wor_pkt(pkt, addr, tag, 50u);
+  pkt[1] = (uint8_t)'X';
+  const uint16_t crc = pkt_crc16(pkt, 6u);
+  pkt[6] = (uint8_t)(crc >> 8);
+  pkt[7] = (uint8_t)crc;
+  CHECK(!pkt_wor_match(pkt, addr, tag, &rx_in_ms));
+}
+
 /* ---------------------------------------------------------------- battery.c */
 
 static void test_battery_pct(void)
@@ -250,6 +405,44 @@ static void test_policy_deadlines(void)
   CHECK_EQ(policy_earlier(10u, 20u), 10u);
   CHECK_EQ(policy_earlier(20u, 10u), 10u);
   CHECK_EQ(policy_earlier(0xFFFFFFF0u, 5u), 0xFFFFFFF0u);       /* across the wrap */
+}
+
+static void test_policy_wor_jitter_and_backoff(void)
+{
+  wor_policy_t w = {0};
+
+  /* Off-harmonic sniff period in 935..966 ms with non-constant PRNG sequence */
+  uint32_t first = policy_wor_next_ms(&w);
+  bool saw_diff = false;
+  CHECK(first >= 935u && first <= 966u);
+  for (uint32_t i = 0u; i < 64u; i++) {
+    const uint32_t ms = policy_wor_next_ms(&w);
+    CHECK(ms >= 935u && ms <= 966u);
+    if (ms != first) {
+      saw_diff = true;
+    }
+  }
+  CHECK(saw_diff);
+
+  /* Empty wake backoff escalation: 5 -> 10 -> 20 -> 40 -> 300 */
+  policy_wor_reset(&w);
+  CHECK_EQ(policy_wor_on_result(&w, false, 10u), 5u);
+  CHECK_EQ(policy_wor_on_result(&w, false, 15u), 10u);
+  CHECK_EQ(policy_wor_on_result(&w, false, 25u), 20u);
+  CHECK_EQ(policy_wor_on_result(&w, false, 45u), 40u);
+  CHECK_EQ(policy_wor_on_result(&w, false, 85u), 300u);
+  CHECK_EQ(w.empty_streak, 0u);
+
+  /* Build up streak then test calm reset after WOR_CALM_S */
+  CHECK_EQ(policy_wor_on_result(&w, false, 400u), 5u);
+  CHECK_EQ(policy_wor_on_result(&w, false, 405u), 10u);
+  CHECK_EQ(policy_wor_on_result(&w, false, 405u + WOR_CALM_S), 5u);
+
+  /* got_action cooldown and calm reset */
+  CHECK_EQ(policy_wor_on_result(&w, false, 405u + WOR_CALM_S + 5u), 10u);
+  CHECK_EQ(policy_wor_on_result(&w, true, 405u + WOR_CALM_S + 10u), WOR_COOLDOWN_CMD_S);
+  CHECK_EQ(policy_wor_on_result(&w, true, 405u + (2u * WOR_CALM_S) + 10u), WOR_COOLDOWN_CMD_S);
+  CHECK_EQ(w.empty_streak, 0u);
 }
 
 /* ---------------------------------------------------------------- ctr_log.c */
@@ -472,12 +665,16 @@ int main(void)
   RUN(test_plain_layout);
   RUN(test_plain_masks_reserved_bits);
   RUN(test_frame);
+  RUN(test_parse_downlink_valid);
+  RUN(test_parse_downlink_invalid_and_clamping);
+  RUN(test_wor_derive_and_match);
   RUN(test_battery_pct);
   RUN(test_policy_dcdc_enter_bypass);
   RUN(test_policy_dcdc_init_refused);
   RUN(test_policy_dcdc_return_hysteresis);
   RUN(test_policy_batt_flags);
   RUN(test_policy_deadlines);
+  RUN(test_policy_wor_jitter_and_backoff);
   RUN(test_ctr_first_boot);
   RUN(test_ctr_reboot_continues);
   RUN(test_ctr_never_backwards);
