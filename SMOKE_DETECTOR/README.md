@@ -97,7 +97,9 @@ supply:
 2. **Phase 1 (External flash & bus sniff) — `IC6` DUMP DONE:** Unit 1 `IC6` dumped in circuit
    (JEDEC `EF 40 15`, 3 identical reads). Contents: a 16-entry sound sequence table at `0x000000`
    pointing to 19 audio clips plus a repeated tone/silence pattern; `0x184000`–`0x1FFFFF` erased. No
-   GBL image, no Cortex-M vector table, no text. Clip encoding is not IMA ADPCM (still unknown).
+   GBL image, no Cortex-M vector table, no text. The table holds 14 sounds in 16 variants (most
+   likely languages) as small play/pause scripts; tones are 8-bit PCM at 16 kHz, the voice codec is
+   still unknown (`docs/re_worksheet.md` section 4).
    Saleae sniff of the stock firmware done: `PB11` is the EFR32's chamber trigger to `IC301` (10.6 µs pulse
    every 4 s, ~1.1 s high on a test press), the test sound does not read `IC6`, and `CP92` is
    power-gated with its output on `PF3`, later found to be analog and ratiometric (see [docs/re_worksheet.md](docs/re_worksheet.md) section 7).

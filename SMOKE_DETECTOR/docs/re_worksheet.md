@@ -79,6 +79,50 @@ All 6 SPI/power signals are exposed on large round test pads on the **back** of 
 
 Bench pitfalls: without `RES` low the EFR32 keeps running (periodic ~223 mA battery load-test pulses through `R1`∥`R56`) and drives the bus; without direct VCC the flash returned `FF`/floating data; one early read had bit-shifted bytes from a loose clip, so always compare at least two reads.
 
+### Sound table decoded (offline from the dump, 2026-11-30)
+
+The 16 records are 16 variants (most likely languages) of the same 14 sounds: entries 1-14 are used, entries 0 and 15 are empty (record 15 uses entry 15 as a direct pointer to its last clip). An entry with flag `0x80` points to a small script at `0x1826B9`-`0x183E4A`; flags `0x32`/`0x12` point straight to one clip (`0x32` = more follows, `0x12` = last).
+
+| Script op | Meaning |
+| :--- | :--- |
+| `32 sss sss 10 eee eee` | play clip `sss`..`eee`, more follows |
+| `12 sss sss 10 eee eee` | play clip, last clip |
+| `F1 nn` | pause `nn` × 4 ms |
+
+Clip formats:
+- **Tones** are signed 8-bit PCM at 16 kHz. This matches the stock capture: the 1563 B chirp lasts 98 ms (`PA4` low 101 ms) and the 8000 B tone 500 ms (`PA4` low 499 ms).
+- **Voice clips** hold 2 samples per byte at 16 kHz: with the 4 ms pause unit every script adds up to whole seconds minus ~60 ms in all 16 records. The 4-bit codec is still unknown: OKI/Dialogic and IMA ADPCM both clip ~50 % of the samples.
+
+Shared tone clips (the same in all records):
+
+| Clip | Size | Content |
+| :--- | :--- | :--- |
+| `0x000800`-`0x00273F` | 8000 B, 0.5 s | horn tone, ~2.9 kHz square-like |
+| `0x00E2FC`-`0x00F29B` | 4000 B, 0.25 s | short beep |
+| `0x016100`-`0x01671A` | 1563 B, 0.1 s | chirp (stock test press, `81 0B ..`) |
+| `0x01671B`-`0x01865A` | 8000 B, 0.5 s | soft tone (stock test press, `81 0C ..`) |
+
+The 14 sounds (record 0 timings; the voice parts differ per record):
+
+| Sound | Script | Length |
+| :--- | :--- | :--- |
+| 1 | 2 × horn + voice A | 4.9 s |
+| 2 | 2 × horn + voice A + voice suffix | 5.9 s |
+| 3 | 3 × chirp + voice B | 4.9 s |
+| 4 | 3 × chirp + voice B + voice suffix | 5.9 s |
+| 5 | 3 × chirp | 0.5 s |
+| 6 | chirp + voice B | 4.9 s |
+| 7 | chirp + voice B + voice suffix | 5.9 s |
+| 8 | chirp + voice C | 3.9 s |
+| 9 | 2 × 2 beeps + voice D (~1.8 s) | 6.9 s |
+| 10 | same script as 9 | 6.9 s |
+| 11 | chirp | 0.1 s |
+| 12 | soft tone | 0.5 s |
+| 13 | 2 × chirp | 0.3 s |
+| 14 | voice suffix alone | ~1.1 s |
+
+`IC301` play command `81 a b` (section 7b): `a` is the sound number (the stock test sent `0x0B` = chirp, then `0x0C` = soft tone, matching the busy times above). `b` (`0x0C` in the stock frames) is probably the record (language) number; not verified yet. Bench plan: on `3EA8W6D6` with the speaker fitted, play `a` = 1..14 with `b` = `0x0C`, then a voice sound (for example `a` = 8) with `b` = 0..15, and note what each one says and in which language.
+
 ## 5. Identified & mapped ICs / peripherals
 
 | Ref | Marking | Package | Measured / traced | Confirmed function |
@@ -182,7 +226,8 @@ Repeat after a hard power cut (Otii core killed, then powered again): the unit b
 ## 8. Next bench steps
 
 - [x] Dump `IC6` (`W25Q16JL`, 2 MiB): sound table + audio clips only, no firmware (see section 4).
-- [ ] Identify the clip audio encoding (optional; needed only to reuse the stock sounds).
+- [ ] Identify the voice clip encoding (optional; needed only to reuse the stock voice prompts). Table, scripts and tone format are decoded (section 4).
+- [ ] Bench sweep of `81 a b` on `3EA8W6D6`: listen to sounds 1-14 and the 16 voice variants (section 4).
 - [x] Saleae Logic 4 capture of the stock firmware (see section 7). `IC81` and the `LED81` drive were not resolved.
 - [x] Chamber mapping (2026-11-27, see section 7a): `IC301` sequences `IC81`/`LED81`; `PC6` is a battery load test; test button on `PA0`.
 - [x] Map `IC301` pins 3, 5–25, 30–32 (2026-11-27, see section 7): `PB11` (pin 21) reaches the EFR32 as a signal; pin 12 only feeds `RESETn` through a diode (anode at `IC301`); pins 5/6/10/11 drive `IC6`.
