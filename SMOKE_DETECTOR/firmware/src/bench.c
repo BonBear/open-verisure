@@ -152,11 +152,18 @@ uint32_t bench_deadline(uint32_t deadline)
 }
 #endif
 
-#if defined(IC301_TEST) || defined(BENCH_WDOG_HANG)
-#ifdef IC301_TEST
+#if defined(IC301_TEST) || defined(SOUND_SWEEP) || defined(BENCH_WDOG_HANG)
+#if defined(IC301_TEST) || defined(SOUND_SWEEP)
 volatile uint32_t g_ic301_tx_ok;      /* ic301_play frames sent / failed */
 volatile uint32_t g_ic301_tx_fail;
 volatile uint32_t g_ic301_busy_ms;    /* ms PA4 was low after the last command */
+#endif
+#ifdef SOUND_SWEEP
+#define SWEEP_STEPS         30u       /* 14 sounds + 16 variants of sound 1 */
+#define SWEEP_MAX_SOUND_MS  9000u     /* longest sound ~7 s; heartbeat is 12 s */
+volatile uint32_t g_sweep_step;       /* last step played, 0-29 */
+volatile uint8_t g_sweep_a;           /* its sound number and variant byte */
+volatile uint8_t g_sweep_b;
 #endif
 
 void bench_after_heartbeat(uint32_t heartbeats)
@@ -170,6 +177,22 @@ void bench_after_heartbeat(uint32_t heartbeats)
     g_ic301_tx_fail++;
   }
   g_ic301_busy_ms = ic301_wait_idle_ms(1000u);
+#endif
+#ifdef SOUND_SWEEP
+  /* IC6 sound table (docs/re_worksheet.md section 4): `0x81 a b`, a = sound 1-14, b = probably
+   * the language record (0x01 = Swedish). Steps 0-13 play sounds 1-14 with b = 0x01, steps 14-29
+   * play sound 1 ("smoke alarm") with b = 0-15, then the sweep repeats. Heartbeat n plays step
+   * (n - 1) % 30; the step and its a/b are published for SWD. The longest sound lasts ~7 s. */
+  const uint32_t step = (heartbeats - 1u) % SWEEP_STEPS;
+  g_sweep_step = step;
+  g_sweep_a = (step < 14u) ? (uint8_t)(step + 1u) : 1u;
+  g_sweep_b = (step < 14u) ? 0x01u : (uint8_t)(step - 14u);
+  if (ic301_play(g_sweep_a, g_sweep_b)) {
+    g_ic301_tx_ok++;
+  } else {
+    g_ic301_tx_fail++;
+  }
+  g_ic301_busy_ms = ic301_wait_idle_ms(SWEEP_MAX_SOUND_MS);
 #endif
 #ifdef BENCH_WDOG_HANG
   if (heartbeats == 3u) {

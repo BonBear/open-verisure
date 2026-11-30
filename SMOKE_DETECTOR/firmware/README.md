@@ -102,6 +102,7 @@ make BUILD=build/chamber EXTRA_CFLAGS=-DCHAMBER_SCAN  # bench GPIO/ADC chamber p
 
 ```bash
 make BUILD=build/ic301 EXTRA_CFLAGS=-DIC301_TEST  # bench: chirp after every packet (never deploy)
+make BUILD=build/sweep EXTRA_CFLAGS=-DSOUND_SWEEP # bench: one IC301 sound per 12 s heartbeat (never deploy)
 make BUILD=build/pb11 EXTRA_CFLAGS=-DPB11_TEST    # bench: PB11 chamber trigger every 4 s (never deploy)
 make BUILD=build/bench EXTRA_CFLAGS=-DHEARTBEAT_PERIOD_S=10   # production code with a 10 s heartbeat
 make BUILD=build/noem2 EXTRA_CFLAGS="-DHEARTBEAT_PERIOD_S=10 -DBENCH_NO_EM2"  # EM1 instead of EM2 (never deploy)
@@ -209,6 +210,14 @@ meaning of the arguments is still partly a hypothesis (see `../docs/re_worksheet
 With `-DIC301_TEST` the main loop plays `0x81 0x0B 0x0C` after every packet and publishes
 `g_ic301_tx_ok`, `g_ic301_tx_fail` and `g_ic301_busy_ms` (ms `PA4` stayed low) for SWD. Without
 it the only change is the `PB12`/`PA4` pin setup.
+
+With `-DSOUND_SWEEP` (12 s heartbeat) heartbeat `n` plays step `(n - 1) % 30`: steps 0–13 play
+sounds 1–14 with `b` = `0x01`, steps 14–29 play sound 1 ("smoke alarm") with `b` = 0–15, then the
+sweep repeats. `g_sweep_step`, `g_sweep_a`, `g_sweep_b` and `g_ic301_busy_ms` are readable over SWD.
+The sound list and the 16 languages decoded from `IC6` are in `../docs/re_worksheet.md` section 4;
+if `b` selects the language, step 0 says "Varning! Brand!" in Swedish and steps 14–29 walk through
+English, Swedish, Danish, Norwegian, Finnish, Dutch, French, German, Polish, Russian, Greek,
+Spanish, Italian, Arabic, Portuguese and Chinese. Not bench-tested yet.
 
 Bench result (2026-11-29, `3EA8W6D6`, speaker fitted, 3.0 V): the chirp is audible after every
 packet, `g_ic301_tx_ok` counts with no failures, `g_ic301_busy_ms` reads 100 ms (as with the stock
