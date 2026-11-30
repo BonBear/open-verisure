@@ -318,6 +318,79 @@ TEST(rx_dispatch_marks_smoke_packets) {
     CHECK(g_published[0].isSmoke);
 }
 
+TEST(rx_dispatch_takes_a_short_packet_whose_tail_also_passes_the_big_crc) {
+    boot();
+    RadioFrame f = frame(packet(DOOR, 0x900, 0x00, 0x00));
+    // zeros after the packet's CRC: the 56-byte CRC is valid too (see rxFrameRoute())
+    memset(&f.data[VERISURE_PACKET_LEN + 2], 0, RX_PKT_LEN - VERISURE_PACKET_LEN - 2);
+    REQUIRE(rxCrcAt(f.data, BIG_PACKET_LEN));
+    REQUIRE(rxCrcAt(f.data, VERISURE_PACKET_LEN));
+    const uint32_t crcOk = g_gatewayDiag.rxCrcOk;
+    const uint32_t authFail = g_gatewayDiag.authFail;
+    handleRadioFrame(f);
+    REQUIRE(g_published.size() == 1);
+    CHECK_STR(g_published[0].deviceId, DOOR);
+    CHECK_EQ(g_gatewayDiag.rxCrcOk, crcOk + 1);        // counted once
+    CHECK_EQ(g_gatewayDiag.authFail, authFail);        // the big path was never tried
+    handleRadioFrame(f);                               // and the replay filter still holds
+    CHECK_EQ(g_published.size(), 1u);
+    CHECK_EQ(g_gatewayDiag.authFail, authFail);        // a replay is not tried as a chunk either
+}
+
+TEST(rx_dispatch_falls_back_to_the_picture_chunk_when_both_crcs_pass) {
+    boot();
+    // the camera's counter packet opens its replay window; the chunk carries that counter as tag
+    const uint32_t tag = 0x00012345;
+    handleRadioFrame(frame(packet(CAM, tag, 0x00, 0x00)));
+    REQUIRE(g_published.size() == 1);
+
+    // a 48-byte picture chunk (type 0x82, 10 bytes, first), CBC under the device key (IV 0)
+    uint8_t k[16];
+    refDeviceKey(CAM, k);
+    uint8_t p[48] = {0}, c[48];
+    p[0] = (uint8_t)(tag >> 8);
+    p[1] = (uint8_t)tag;
+    p[2] = 0x82;
+    p[5] = 0x80 | 10;
+    p[46] = (uint8_t)(tag >> 24);
+    p[47] = (uint8_t)(tag >> 16);
+    std::vector<uint8_t> big(BIG_PACKET_LEN);
+    memcpy(big.data(), CAM, 8);
+    aes(true, k, p, c);
+    memcpy(&big[8], c, 16);
+    const uint16_t smallCrc = rxCcCrc16(big.data(), VERISURE_PACKET_LEN);
+    // search three unused data bytes of the second block until its first two cipher bytes equal the
+    // CRC of the first 24 bytes: then the 24-byte CRC check passes as well (1 in 65536 chunks)
+    bool found = false;
+    for (uint32_t v = 0; v < (1u << 24) && !found; v++) {
+        p[20] = (uint8_t)v;
+        p[21] = (uint8_t)(v >> 8);
+        p[22] = (uint8_t)(v >> 16);
+        uint8_t x[16];
+        for (int i = 0; i < 16; i++) x[i] = p[16 + i] ^ c[i];
+        aes(true, k, x, &c[16]);
+        found = c[16] == (uint8_t)(smallCrc >> 8) && c[17] == (uint8_t)smallCrc;
+    }
+    REQUIRE(found);
+    uint8_t x[16];
+    for (int i = 0; i < 16; i++) x[i] = p[32 + i] ^ c[16 + i];
+    aes(true, k, x, &c[32]);
+    memcpy(&big[8], c, 48);
+    RadioFrame f = frame(big);
+    REQUIRE(rxCrcAt(f.data, BIG_PACKET_LEN));
+    REQUIRE(rxCrcAt(f.data, VERISURE_PACKET_LEN));
+
+    const uint32_t authOk = g_gatewayDiag.authOk;
+    const uint32_t authFail = g_gatewayDiag.authFail;
+    const uint32_t picStale = g_gatewayDiag.picStale;
+    handleRadioFrame(f);
+    CHECK_EQ(g_gatewayDiag.authFail, authFail + 1);    // the 24-byte attempt
+    CHECK_EQ(g_gatewayDiag.picStale, picStale);        // accepted, not dropped as stale
+    CHECK_EQ(g_gatewayDiag.authOk, authOk + 1);        // then the chunk authenticated
+    CHECK_EQ(g_published.size(), 1u);                  // a chunk is not telemetry
+    CHECK(g_tx.empty());
+}
+
 /* ---- camera polls and token requests ------------------------------------------------------------ */
 
 TEST(rx_dispatch_answers_a_camera_poll_before_anything_slow) {

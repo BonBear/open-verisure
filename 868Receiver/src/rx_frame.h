@@ -56,7 +56,8 @@ enum RxRoute : uint8_t {
     RX_ROUTE_CAL,      ///< calibration frame (module #2 in CAL mode): measured only, never decrypted
     RX_ROUTE_BIG,      ///< 56-byte camera image packet (either module)
     RX_ROUTE_SMALL,    ///< 24-byte sensor packet (module #1 only)
-    RX_ROUTE_INVALID   ///< no valid CRC for this module: dropped
+    RX_ROUTE_INVALID,  ///< no valid CRC for this module: dropped
+    RX_ROUTE_SMALL_OR_BIG  ///< module #1, both CRCs valid: try the 24-byte packet, then the 56-byte one
 };
 
 /**
@@ -67,9 +68,14 @@ enum RxRoute : uint8_t {
  * @param crcBig   rxCrcAt(frame, BIG_PACKET_LEN)
  * @param crcSmall rxCrcAt(frame, VERISURE_PACKET_LEN)
  * Module #2 listens only on the picture channel: a 24-byte CRC match there is not a sensor packet.
+ * Both CRCs valid on module #1 is ambiguous: the CC1101 CRC is not reflected and has no final XOR,
+ * so a 24-byte packet followed by its CRC and a 32-byte tail t with CRC-16(init 0)(t[0..29]) ==
+ * t[30..31] (all zeros, or 1 in 65536 random tails) also passes the 56-byte check, and 1 in 65536 picture
+ * chunks passes the 24-byte one. handleRadioFrame() then tries the 24-byte packet first.
  */
 static inline RxRoute rxFrameRoute(bool calFlag, uint8_t module, bool crcBig, bool crcSmall) {
     if (calFlag) return RX_ROUTE_CAL;
+    if (crcBig && crcSmall && module == 0) return RX_ROUTE_SMALL_OR_BIG;
     if (crcBig) return RX_ROUTE_BIG;
     if (module == 0 && crcSmall) return RX_ROUTE_SMALL;
     return RX_ROUTE_INVALID;

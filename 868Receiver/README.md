@@ -222,7 +222,7 @@ More: [Home Assistant & MQTT](../documentation/homeassistant_mqtt.md).
 | `hardware_pins.h` | CC1101 SPI pins (`CC1101_PIN_CS` + optional `CC1101_PIN_CS2`) |
 | `gateway_diag.cpp/h` | Diagnostic counters that make attacks and faults visible (HA, portal, CLI) |
 | `poll_answer.h` | Shared deadline check and packet sealing of every downlink answer (camera/token/siren), host-tested |
-| `rx_frame.h` | Receive path helpers of `handleRadioFrame()`: software CRC-16 check, RSSI/FREQEST conversion, CAL pairing window and frame routing (CAL / 56-byte / 24-byte / dropped), header-only, host-tested |
+| `rx_frame.h` | Receive path helpers of `handleRadioFrame()`: software CRC-16 check, RSSI/FREQEST conversion, CAL pairing window and frame routing (CAL / 56-byte / 24-byte / both CRCs valid: 24-byte first, then 56-byte / dropped), header-only, host-tested |
 | `portal_util.h` | Pure web-portal helpers (JSON field readers for `/api/save`), host-tested |
 | `smoke_packet.h` | Smoke detector packet types (`0x5D`..`0x5F`) and the cache of its last values |
 | `sniff_format.h` | Evaluation-only packet sniffer formatting (`lolin_s2_mini_eval`), header-only |

@@ -366,7 +366,7 @@ static void handleRadioFrame(const RadioFrame& item) {
 
     bool crcBig = rxCrcAt(frame, BIG_PACKET_LEN);
     bool crcSmall = rxCrcAt(frame, VERISURE_PACKET_LEN);
-    const RxRoute route = rxFrameRoute((item.flags & RADIO_FLAG_CAL) != 0, item.module, crcBig, crcSmall);
+    RxRoute route = rxFrameRoute((item.flags & RADIO_FLAG_CAL) != 0, item.module, crcBig, crcSmall);
 
     if (route == RX_ROUTE_CAL) {
         // Calibration frames are only measured against module #1; never pass to crypto/replay/MQTT/downlink
@@ -400,7 +400,21 @@ static void handleRadioFrame(const RadioFrame& item) {
         }
     }
 
-    if (route == RX_ROUTE_BIG || route == RX_ROUTE_SMALL) g_gatewayDiag.rxCrcOk++;
+    if (route == RX_ROUTE_BIG || route == RX_ROUTE_SMALL || route == RX_ROUTE_SMALL_OR_BIG) g_gatewayDiag.rxCrcOk++;
+
+    // Both CRCs valid (see rxFrameRoute()): the 24-byte packet first. Its check ('VS' and the ID
+    // echo under AES, 48 bits) is far stronger than a picture chunk's and touches no replay state
+    // when it fails; a real picture chunk then only adds one authFail (and last_rejected_id) to the
+    // diagnostics. A packet that authenticated but was dropped by the replay filter stays a
+    // 24-byte packet (rejected), it is not tried as a chunk.
+    VerisureTelemetry telem;
+    bool smallTried = false, smallOk = false;
+    if (route == RX_ROUTE_SMALL_OR_BIG) {
+        const uint32_t authOkBefore = g_gatewayDiag.authOk;
+        smallTried = true;
+        smallOk = cryptoProcessPacket(frame, packetRssi, rawLqi & 0x7F, activeMasterKey, &telem);
+        route = (smallOk || g_gatewayDiag.authOk != authOkBefore) ? RX_ROUTE_SMALL : RX_ROUTE_BIG;
+    }
 
     if (route == RX_ROUTE_BIG) {
         if (!cryptoProcessBigPacket(frame, activeMasterKey, item.channel)) {
@@ -411,8 +425,7 @@ static void handleRadioFrame(const RadioFrame& item) {
             Serial.printf("[Security] Module #%u big packet rejected (invalid key or type).\n", modNum);
         }
     } else if (route == RX_ROUTE_SMALL) {
-        VerisureTelemetry telem;
-        if (cryptoProcessPacket(frame, packetRssi, rawLqi & 0x7F, activeMasterKey, &telem)) {
+        if (smallTried ? smallOk : cryptoProcessPacket(frame, packetRssi, rawLqi & 0x7F, activeMasterKey, &telem)) {
             if (haIsMotionCameraSensor(telem.deviceId)) {
                 const uint32_t tokNow = (uint32_t)now;
                 dutyCycleRecordCamPkt24(telem.deviceId, tokNow);
