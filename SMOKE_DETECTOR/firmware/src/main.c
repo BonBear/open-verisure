@@ -24,9 +24,8 @@
 
 #include "battery.h"
 #include "button.h"
-#include "chamber_scan.h"
+#include "bench.h"
 #include "cp92.h"
-#include "cp92_probe.h"
 #include "ctr_log.h"
 #include "ic301.h"
 #include "packet.h"
@@ -101,26 +100,6 @@ volatile uint32_t g_cp92_reads;
 #ifndef WDOG_FEED_MS
 #define WDOG_FEED_MS  60000u
 #endif
-#ifdef IC301_TEST
-volatile uint32_t g_ic301_tx_ok;      /* IC301_TEST: ic301_play frames sent / failed */
-volatile uint32_t g_ic301_tx_fail;
-volatile uint32_t g_ic301_busy_ms;    /* ms PA4 was low after the last command */
-#endif
-/* PB11 (EFR32 pin 31) -> IC301 pin 21: chamber trigger line, see README "PB11 chamber trigger". */
-#define PB11_PORT       gpioPortB
-#define PB11_PIN        11u
-#ifdef PB11_TEST
-#define PB11_PULSE_US   10u       /* busy-wait target; measured 14-17 us with the mode-set overhead
-                                   * (stock firmware: ~10.6 us), both trigger IC301 */
-#define PB11_PERIOD_MS  4000u     /* stock firmware: one pulse every 4.000 s (the packet adds ~10 ms) */
-volatile uint32_t g_pb11_pulses;  /* PB11_TEST: trigger pulses sent */
-/* PB11_TEST: rising edges on PB11 that our own pulses did not cause (IC301 driving pin 21 is
- * suspected to carry the chamber result). Times are RTCC ticks (1024 Hz); the log is a ring
- * indexed by edge number % 8. Read over SWD. */
-volatile uint32_t g_pb11_ext_edges;
-volatile uint32_t g_pb11_ext_log[8];
-volatile uint32_t g_pb11_last_pulse_tick;
-#endif
 
 /* Busy wait on the RAIL microsecond timer. The DWT cycle counter is not used: a debugger
  * that disconnects clears DEMCR.TRCENA and stops it (the loop then never ended). */
@@ -132,45 +111,6 @@ static void delay_ms(uint32_t ms)
     }
   }
 }
-
-#ifdef PB11_TEST
-/* Bench probe: one high pulse on PB11 (EFR32 pin 31 -> IC301 pin 21), the chamber trigger
- * seen in the stock firmware. Interrupts are masked so the pulse stays short (14-17 us). */
-static void pb11_pulse(void)
-{
-  CORE_DECLARE_IRQ_STATE;
-  CORE_ENTER_CRITICAL();
-  GPIO_IntDisable(1u << PB11_PIN);                              /* do not count our own edge */
-  GPIO_PinModeSet(PB11_PORT, PB11_PIN, gpioModePushPull, 1);
-  const uint32_t start = radio_time_us();
-  while ((radio_time_us() - start) < PB11_PULSE_US) {
-  }
-  GPIO_PinModeSet(PB11_PORT, PB11_PIN, gpioModeInputPull, 0);   /* back to weak pull-down */
-  GPIO_IntClear(1u << PB11_PIN);
-  GPIO_IntEnable(1u << PB11_PIN);
-  CORE_EXIT_CRITICAL();
-  g_pb11_last_pulse_tick = power_now_ticks();
-  g_pb11_pulses++;
-}
-
-/* PB11_TEST: counts rising edges on PB11 outside our own pulses (async edge, works in EM2). */
-void GPIO_ODD_IRQHandler(void)
-{
-  const uint32_t flags = GPIO_IntGetEnabled() & 0xAAAAu;      /* odd interrupt lines */
-  GPIO_IntClear(flags);
-  if (flags & (1u << PB11_PIN)) {
-    g_pb11_ext_log[g_pb11_ext_edges % 8u] = power_now_ticks();
-    g_pb11_ext_edges++;
-  }
-}
-
-static void pb11_counter_init(void)
-{
-  GPIO_ExtIntConfig(PB11_PORT, PB11_PIN, PB11_PIN, true, false, true);
-  NVIC_ClearPendingIRQ(GPIO_ODD_IRQn);
-  NVIC_EnableIRQ(GPIO_ODD_IRQn);
-}
-#endif
 
 static uint8_t reset_cause(void)
 {
@@ -362,12 +302,10 @@ static void handle_button(void)
 int main(void)
 {
   CHIP_Init();
-#ifdef BENCH_PIN_RESET_OFF
-  RMU_ResetControl(rmuResetPin, rmuResetModeDisabled);   /* bench: ignore RESETn glitches */
-#endif
+  bench_boot_early();
   pins_init();
   s_rst = reset_cause();
-#if !defined(CHAMBER_SCAN) && !defined(RADIO_TEST_CW) && !defined(CP92_PROBE)
+#ifndef BENCH_PROBE_BUILD
   /* Armed before the rest of boot: a hang or a failed radio/counter-log init (the for(;;) stops
    * below) ends in a reset and a retry instead of a silent, dead detector. The probe builds
    * never return to the main loop and do not feed it, so they run without a watchdog. */
@@ -406,58 +344,15 @@ int main(void)
     }
   }
   g_lfxo_ok = power_init() ? 1u : 0u;
-#ifdef BENCH_NO_EM2
-  EMU_EM2Block();                  /* bench: EM1 instead of EM2, so SWD can reach GPIO registers */
-#endif
   g_status = 1u;
-#ifdef CHAMBER_SCAN
-  chamber_scan_run();              /* bench probe: never returns */
-#endif
-#ifdef CP92_PROBE
-  cp92_probe_run();                /* bench probe: never returns */
-#endif
-#ifdef RADIO_TEST_CW
-  /* Bench probe: CW on 868.950 MHz; phases of 6 s: 0 none, 1 weak pull-up on all candidate
-   * GPIOs, 2 weak pull-down on them (INPUTPULL, ~40 kOhm). PC6 is left out: pulled up it
-   * switches the battery load-test MOSFET on. */
-  static const uint8_t cand[][2] = {
-    {0, 1}, {0, 2}, {0, 3}, {0, 4}, {0, 5}, {1, 12}, {1, 13},
-    {2, 7}, {2, 8}, {2, 9}, {2, 10}, {2, 11},
-    {3, 13}, {3, 14}, {3, 15}, {5, 2}, {5, 5}, {5, 6}, {5, 7},
-  };
-  CMU_ClockEnable(cmuClock_GPIO, true);
-  (void)radio_test_cw(0u);
-  for (uint32_t phase = 0u;; phase = (phase + 1u) % 3u) {
-    for (uint32_t i = 0; i < sizeof(cand) / sizeof(cand[0]); i++) {
-      const uint8_t port = cand[i][0];
-      const uint8_t pin = cand[i][1];
-      volatile uint32_t *mode = (pin < 8u) ? &GPIO->P[port].MODEL : &GPIO->P[port].MODEH;
-      const uint32_t sh = (pin % 8u) * 4u;
-      if (phase == 0u) {
-        *mode &= ~(0xFu << sh);                                  /* disabled */
-      } else {
-        if (phase == 1u) {
-          GPIO->P[port].DOUT |= (1u << pin);
-        } else {
-          GPIO->P[port].DOUT &= ~(1u << pin);
-        }
-        *mode = (*mode & ~(0xFu << sh)) | (2u << sh);            /* INPUTPULL */
-      }
-    }
-    g_status = 0xC000u | phase;
-    delay_ms(6000u);
-  }
-#endif
+  bench_after_power_init();        /* probe builds never return from here */
 
   s_batt_mv = battery_read_mv();                   /* boot: radio idle since reset */
   dcdc_policy(s_batt_mv);                          /* a weak battery boots straight to bypass */
   boot_blink();                                    /* after the read: LEDs load the battery */
   button_init();
   s_btn_reported = button_pressed();               /* held at boot: heartbeats carry TEST */
-#ifdef PB11_TEST
-  pb11_counter_init();
-  uint32_t next_pb11 = power_now_ticks();
-#endif
+  bench_loop_init();
   const uint32_t feed_ticks = power_ms_to_ticks(WDOG_FEED_MS);
 
   const uint32_t hb_ticks = power_ms_to_ticks(HEARTBEAT_PERIOD_S * 1000u);
@@ -472,22 +367,8 @@ int main(void)
       g_cp92_reads++;
       send_status(PKT_SMOKE_HEARTBEAT | (s_btn_reported ? PKT_SMOKE_TEST : 0u));
       next_hb = policy_next_deadline(power_now_ticks(), next_hb, hb_ticks);   /* no catch-up burst */
-#ifdef IC301_TEST
-      /* Bench probe: short chirp after every heartbeat, then time how long PA4 stays low. */
-      if (ic301_play(0x0Bu, 0x0Cu)) {
-        g_ic301_tx_ok++;
-      } else {
-        g_ic301_tx_fail++;
-      }
-      g_ic301_busy_ms = ic301_wait_idle_ms(1000u);
-#endif
       g_heartbeat++;
-#ifdef BENCH_WDOG_HANG
-      if (g_heartbeat == 3u) {
-        for (;;) {                                 /* bench: hang in EM0, watchdog must reset */
-        }
-      }
-#endif
+      bench_after_heartbeat(g_heartbeat);
       if (first_sleep) {
         for (uint32_t ms = 0; ms < DEBUG_WINDOW_MS; ms += 1000u) {
           WDOGn_Feed(WDOG0);                       /* also fine with a short bench period */
@@ -499,14 +380,7 @@ int main(void)
 
     /* wake in time to feed the watchdog */
     uint32_t deadline = policy_earlier(next_hb, power_now_ticks() + feed_ticks);
-#ifdef PB11_TEST
-    /* Bench probe: one trigger pulse every 4 s, independent of the heartbeat. */
-    if (policy_due(power_now_ticks(), next_pb11)) {
-      pb11_pulse();
-      next_pb11 = power_now_ticks() + power_ms_to_ticks(PB11_PERIOD_MS);
-    }
-    deadline = policy_earlier(deadline, next_pb11);
-#endif
+    deadline = bench_deadline(deadline);           /* PB11_TEST pulses; no-op otherwise */
     (void)power_sleep_until(deadline, true);       /* early return: button edge */
   }
 }
