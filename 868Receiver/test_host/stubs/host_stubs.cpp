@@ -23,6 +23,12 @@ static unsigned long s_wdtFeeds = 0;
 void feedLoopWDT() { s_wdtFeeds++; }
 unsigned long hostWdtFeeds() { return s_wdtFeeds; }
 
+/* ---- ESP.restart() ---------------------------------------------------------------------------- */
+HostEsp ESP;
+static unsigned s_restarts = 0;
+void HostEsp::restart() { s_restarts++; }
+unsigned hostRestarts() { return s_restarts; }
+
 /* ---- Serial ---------------------------------------------------------------------------------- */
 HostSerial Serial;
 
@@ -175,3 +181,15 @@ esp_err_t esp_efuse_mac_get_default(uint8_t* mac) {
 }
 
 void hostSetFactoryMac(const uint8_t mac[6]) { memcpy(s_mac, mac, 6); }
+
+/* gateway_diag.cpp leaves gatewayDiagSample() out on the host (no esp_reset_reason): fixed
+ * values, so /api/status has a known diagnostics block. */
+#include "gateway_diag.h"
+GatewayDiagSample gatewayDiagSample() {
+    GatewayDiagSample s;
+    s.uptimeS = millis() / 1000;
+    s.resetReason = "poweron";
+    s.freeHeap = 100000;
+    s.minFreeHeap = 90000;
+    return s;
+}

@@ -26,6 +26,25 @@ void feedLoopWDT();             // counted by hostWdtFeeds()
 unsigned long hostWdtFeeds();
 typedef uint8_t byte;
 
+/* ---- ESP restart: counted, never stops the test --------------------------------------------- */
+struct HostEsp {
+    void restart();             // host_stubs.cpp: counted by hostRestarts()
+};
+extern HostEsp ESP;
+unsigned hostRestarts();
+
+/* ---- GPIO / micro delay: simulated by host_radio.cpp (gateway_tests only; the CC1101 on the SPI pins) ---- */
+#define INPUT        0
+#define OUTPUT       1
+#define INPUT_PULLUP 2
+#define LOW          0
+#define HIGH         1
+#define HEX          16
+void pinMode(uint8_t pin, uint8_t mode);
+void digitalWrite(uint8_t pin, uint8_t val);
+int digitalRead(uint8_t pin);
+void delayMicroseconds(unsigned int us);   // advances the fake clock once 1000 us have added up
+
 /* ---- String: the subset of Arduino's String the code under test uses ------------------------- */
 class String {
 public:
@@ -38,6 +57,11 @@ public:
     explicit String(long v) : s_(std::to_string(v)) {}
     explicit String(unsigned int v) : s_(std::to_string(v)) {}
     explicit String(unsigned long v) : s_(std::to_string(v)) {}
+    String(unsigned char v, unsigned char base) {     // Arduino String(value, HEX): lower case, no prefix
+        char b[12];
+        snprintf(b, sizeof(b), base == 16 ? "%x" : "%u", (unsigned)v);
+        s_ = b;
+    }
 
     unsigned int length() const { return (unsigned int)s_.size(); }
     const char* c_str() const { return s_.c_str(); }

@@ -35,7 +35,8 @@
  *    last FIFO byte of a frame is left in the FIFO until the frame is complete.
  *  - Flash writes (NVS, OTA) suspend all tasks: FIFO overflows are possible then (counted).
  *
- * Host unit tests (868Receiver/test_host) do not build this file; they need no FreeRTOS stubs.
+ * Host unit tests (868Receiver/test_host/test_radio_task.cpp) include radio_task.cpp against stubs
+ * of SPI, two simulated CC1101 chips and a minimal FreeRTOS (stubs/host_radio.cpp).
  */
 
 #pragma once
