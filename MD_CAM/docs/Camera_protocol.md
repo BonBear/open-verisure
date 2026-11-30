@@ -158,6 +158,10 @@ Home Assistant gets the buttons "Take 640x480 picture" (D2) and "Take flash pict
 
 ## 6. The camera's states (cam_alarm_loop)
 
+Each pass of `cam_alarm_loop` runs the steps in this order: tamper, battery under load, PIR,
+poll and resend, then one of HOLD, a picture or an idle tick (PM2 sleep and countdowns), and
+last the end of motion and the Blackfin power-off. The loop state is one `__xdata` struct (`cam`).
+
 - Blackfin off: the CC1110 sleeps in PM2 (0.5 s sleep timer or a PIR edge), watchdog ~1 s.
 - Poll every ~30 s (`BF_POLL_S`) while armed, during motion or with the Blackfin on; every
   ~120 s (`BF_POLL_DISARMED_S`) when disarmed and idle; right after every picture or resend;
