@@ -120,7 +120,7 @@ TEST(rx_route_table) {
     CHECK_EQ(rxFrameRoute(false, 0, false, false), RX_ROUTE_INVALID);
     CHECK_EQ(rxFrameRoute(false, 0, false, true), RX_ROUTE_SMALL);
     CHECK_EQ(rxFrameRoute(false, 0, true, false), RX_ROUTE_BIG);
-    CHECK_EQ(rxFrameRoute(false, 0, true, true), RX_ROUTE_BIG);     // big wins
+    CHECK_EQ(rxFrameRoute(false, 0, true, true), RX_ROUTE_SMALL_OR_BIG);   // ambiguous: both are tried
     // module 1 (picture channel): a 24-byte match is not a sensor packet
     CHECK_EQ(rxFrameRoute(false, 1, false, false), RX_ROUTE_INVALID);
     CHECK_EQ(rxFrameRoute(false, 1, false, true), RX_ROUTE_INVALID);
@@ -141,4 +141,17 @@ TEST(rx_route_from_real_frames) {
     big = rxCrcAt(f, BIG_PACKET_LEN);
     small = rxCrcAt(f, VERISURE_PACKET_LEN);
     CHECK_EQ(rxFrameRoute(false, 1, big, small), RX_ROUTE_BIG);
+}
+
+TEST(rx_route_short_packet_with_a_zero_tail_is_ambiguous) {
+    // The CC1101 CRC has no reflection and no final XOR: a packet followed by its own CRC leaves
+    // the register at 0, and zeros keep it there, so the 56-byte check passes as well.
+    uint8_t f[RX_FRAME_LEN] = {0};
+    for (int i = 0; i < VERISURE_PACKET_LEN; i++) f[i] = (uint8_t)(i * 11 + 1);
+    putCrc(f, VERISURE_PACKET_LEN);
+    const bool big = rxCrcAt(f, BIG_PACKET_LEN), small = rxCrcAt(f, VERISURE_PACKET_LEN);
+    CHECK(big);
+    CHECK(small);
+    CHECK_EQ(rxFrameRoute(false, 0, big, small), RX_ROUTE_SMALL_OR_BIG);
+    CHECK_EQ(rxFrameRoute(false, 1, big, small), RX_ROUTE_BIG);     // never a sensor packet on #2
 }

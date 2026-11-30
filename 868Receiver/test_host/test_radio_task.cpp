@@ -974,3 +974,59 @@ TEST(radio_wake_target_table_is_bounded_refreshed_and_expires) {
     wakePruneExpired(millis());
     CHECK(!wakeHasAnyTarget(millis()));
 }
+
+/* ---- CLI testspi ------------------------------------------------------------------------------ */
+
+TEST(radio_testspi_resets_reads_the_chip_and_restores_rx) {
+    startRadio();
+    RadioTestSpiResult out;
+    CHECK(!radioRequestTestSpi(1, &out, 0));          // queued; the task is not running: no completion
+    cc1().cfg[CC1101_FREQ2] = 0x00;                   // registers lost: the test must write them again
+    clearLogs(cc0());
+    clearLogs(cc1());
+    REQUIRE(runCmd());
+    CHECK(!hostCsOverlapSeen());                      // module 0 kept deselected throughout
+    CHECK_EQ(cc1().strobeCount(0x30), 1);             // one SRES, only to the module under test
+    CHECK_EQ(cc0().strobeCount(0x30), 0);
+    CHECK_EQ(cc0().transfers, 0u);
+    CHECK_EQ(s_testResult.ver, 0x14);
+    CHECK_EQ(s_testResult.part, 0x00);
+    CHECK_EQ(s_testResult.misoLow, 0);                // SO low after chip select: chip ready
+    CHECK_EQ(cc1().cfg[CC1101_FREQ2], 0x21);          // initModuleRegisters() ran again
+    CHECK(s_mod[1].online);
+    CHECK_EQ(g_radioStatus2.version, 0x14);
+    CHECK(drain().empty());                           // already online: no ONLINE event
+}
+
+TEST(radio_testspi_brings_a_module_online_or_takes_it_offline) {
+    startRadio(true, false);                          // module 1 missing at boot
+    CHECK(!s_mod[1].online);
+    drain();
+    cc1().present = true;                             // plugged in: testspi finds it
+    radioDoTestSpi(1);
+    CHECK(s_mod[1].online);
+    CHECK(g_radioStatus2.online);
+    std::vector<RadioFrame> items = drain();
+    REQUIRE(items.size() == 1);
+    CHECK_EQ(items[0].kind, RADIO_ITEM_ONLINE);
+    CHECK_EQ(items[0].module, 1);
+    CHECK_EQ(items[0].data[0], 0x14);
+
+    cc0().present = false;                            // module 0 lost: testspi takes it offline
+    radioDoTestSpi(0);
+    CHECK_EQ(s_testResult.misoLow, 1);                // SO never went low
+    CHECK(s_testResult.ver != 0x14 && s_testResult.ver != 0x04);
+    CHECK(!s_mod[0].online);
+    CHECK(!g_radioStatus.online);
+    items = drain();
+    REQUIRE(items.size() == 1);
+    CHECK_EQ(items[0].kind, RADIO_ITEM_OFFLINE);
+    CHECK_EQ(items[0].module, 0);
+    radioDoTestSpi(0);                                // already offline: no second event
+    CHECK(drain().empty());
+
+    cc0().present = true;
+    radioDoTestSpi(7);                                // an out-of-range module means module 0
+    CHECK(s_mod[0].online);
+    CHECK(!hostCsOverlapSeen());
+}

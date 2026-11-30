@@ -35,6 +35,19 @@ All notable changes to this project. The format follows
   from `main.cpp` into the header `rx_frame.h` (no behavior change) with host tests
   (`test_rx_frame.cpp`, 11: CRC-16/CMS check value, single-bit errors, routing table); 281 gateway
   host tests in all.
+- Host tests for the rest of the receive path, `handleRadioFrame()` in `main.cpp` compiled unchanged
+  (`test_rx_dispatch.cpp`, 11: radio events and bad-CRC frames never reach crypto, replayed and
+  forged packets are not published, camera/siren poll answers decrypt to the echoed counter and are
+  handed to the radio task before the picture publish, late polls and a full command queue are
+  skipped, picture token GRANT/HOLD/release, siren temperature carry-over, CAL pairing in both
+  orders), for CLI `testspi` (2) and for the streamed MQTT picture publish incl. `/api/camera_test`
+  success (2); 296 gateway host tests in all.
+- Fix: a 24-byte sensor packet whose 32-byte tail also made the 56-byte CRC valid (the CC1101
+  CRC has no reflection or final XOR, so e.g. an all-zero tail does) was routed as a picture
+  chunk and lost. When both CRCs pass on module #1 the frame is now tried as a 24-byte packet
+  first (48-bit AES check, no replay state touched on failure; a replayed packet stays rejected),
+  then as a picture chunk
+  (`RX_ROUTE_SMALL_OR_BIG` in `rx_frame.h`); 299 gateway host tests in all.
 - Web portal and CLI `status` show smoke detectors with smoke wording (portal SMOKE!/Clear, CLI SMOKE ALARM/Clear; Chamber:
   OK/FAULT/DIRTY/TEST/HUSHED) instead of door contact/shock; `/api/status` sensors carry `smoke_status`.
 - Smoke detector class: packets with `plain[12]` = `0x5D` (status), `0x5E` (temperature) or `0x5F`
