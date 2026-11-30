@@ -142,6 +142,9 @@ class HostSerial {
 public:
     void begin(unsigned long) {}
     void setTxTimeoutMs(uint32_t) {}
+    void flush() {}
+    int available();
+    int read();
     size_t printf(const char* fmt, ...) __attribute__((format(printf, 2, 3)));
     size_t println(const char* s = "");
     size_t println(const String& s) { return println(s.c_str()); }
@@ -149,3 +152,7 @@ public:
     size_t print(const String& s) { return print(s.c_str()); }
 };
 extern HostSerial Serial;
+void hostSerialFeed(const char* s);
+void hostSerialClearInput();
+void hostSerialCaptureStart();
+std::string hostSerialCaptureStop();

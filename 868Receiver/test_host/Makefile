@@ -36,7 +36,7 @@ UNIT_SOURCES := $(COMMON) test_crypto.cpp test_portal_util.cpp test_config.cpp t
                 test_picture_token.cpp test_duty_cycle.cpp test_ota_image.cpp test_ha_discovery.cpp \
                 test_sniff.cpp test_smoke.cpp test_poll_answer.cpp test_mqtt.cpp test_guarded_web_server.cpp \
                 test_radio_task.cpp test_web_portal.cpp test_rx_frame.cpp test_rx_dispatch.cpp \
-                test_sensor_registry.cpp stubs/host_radio.cpp \
+                test_sensor_registry.cpp test_serial_cli.cpp stubs/host_radio.cpp \
                 $(SRC_DIR)/config_manager.cpp $(SRC_DIR)/ha_discovery.cpp $(GWS_DIR)/GuardedWebServer.cpp
 FUZZ_SOURCES := $(COMMON) fuzz_jpeg_splice.cpp fuzz_image_receiver.cpp fuzz_crypto.cpp \
                 stubs/host_mqtt.cpp $(SRC_DIR)/image_receiver.cpp $(SRC_DIR)/jpeg_splice.cpp
