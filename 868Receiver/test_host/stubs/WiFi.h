@@ -18,7 +18,8 @@
 typedef int wl_status_t;
 typedef void* TaskHandle_t;
 inline int xTaskCreate(void (*)(void*), const char*, unsigned, void*, int, TaskHandle_t* h) {
-    if (h) *h = (TaskHandle_t)1;
+    static int s_dummyTask;
+    if (h) *h = &s_dummyTask;
     return pdPASS;
 }
 inline unsigned long ulTaskNotifyTake(int, unsigned long) { return 0; }
