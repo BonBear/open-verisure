@@ -31,6 +31,38 @@ unsigned hostRestarts() { return s_restarts; }
 
 /* ---- Serial ---------------------------------------------------------------------------------- */
 HostSerial Serial;
+static std::string s_serialRx;
+static size_t s_serialRxPos = 0;
+static bool s_serialCapture = false;
+static std::string s_serialOut;
+
+void hostSerialFeed(const char* s) {
+    if (s) s_serialRx.append(s);
+}
+void hostSerialClearInput() {
+    s_serialRx.clear();
+    s_serialRxPos = 0;
+}
+void hostSerialCaptureStart() {
+    s_serialOut.clear();
+    s_serialCapture = true;
+}
+std::string hostSerialCaptureStop() {
+    s_serialCapture = false;
+    return s_serialOut;
+}
+int HostSerial::available() {
+    return (int)(s_serialRx.size() - s_serialRxPos);
+}
+int HostSerial::read() {
+    if (s_serialRxPos >= s_serialRx.size()) return -1;
+    int c = (unsigned char)s_serialRx[s_serialRxPos++];
+    if (s_serialRxPos >= s_serialRx.size()) {
+        s_serialRx.clear();
+        s_serialRxPos = 0;
+    }
+    return c;
+}
 
 static bool verbose() {
     static int v = -1;
@@ -39,22 +71,31 @@ static bool verbose() {
 }
 
 size_t HostSerial::printf(const char* fmt, ...) {
-    if (!verbose()) return 0;
+    if (!verbose() && !s_serialCapture) return 0;
+    char buf[512];
     va_list ap;
     va_start(ap, fmt);
-    int n = vprintf(fmt, ap);
+    int n = vsnprintf(buf, sizeof(buf), fmt, ap);
     va_end(ap);
-    return n > 0 ? (size_t)n : 0;
+    if (n <= 0) return 0;
+    size_t len = (size_t)n < sizeof(buf) ? (size_t)n : sizeof(buf) - 1;
+    if (s_serialCapture) s_serialOut.append(buf, len);
+    if (verbose()) fwrite(buf, 1, len, stdout);
+    return len;
 }
 
 size_t HostSerial::println(const char* s) {
-    if (!verbose()) return 0;
-    return (size_t)::printf("%s\n", s);
+    if (!verbose() && !s_serialCapture) return 0;
+    if (s_serialCapture) { s_serialOut += s; s_serialOut += '\n'; }
+    if (verbose()) ::printf("%s\n", s);
+    return strlen(s) + 1;
 }
 
 size_t HostSerial::print(const char* s) {
-    if (!verbose()) return 0;
-    return (size_t)::printf("%s", s);
+    if (!verbose() && !s_serialCapture) return 0;
+    if (s_serialCapture) s_serialOut += s;
+    if (verbose()) ::printf("%s", s);
+    return strlen(s);
 }
 
 /* ---- Preferences ----------------------------------------------------------------------------- */

@@ -32,7 +32,16 @@ public:
 
 /* ---- what web_portal.cpp uses of the Wi-Fi driver ----------------------------------------------- */
 enum wifi_mode_t { WIFI_OFF = 0, WIFI_STA, WIFI_AP, WIFI_AP_STA };
-enum { WIFI_AUTH_OPEN = 0, WIFI_AUTH_WPA2_PSK = 3 };
+typedef int wifi_auth_mode_t;
+enum {
+    WIFI_AUTH_OPEN = 0,
+    WIFI_AUTH_WPA_PSK = 2,
+    WIFI_AUTH_WPA2_PSK = 3,
+    WIFI_AUTH_WPA_WPA2_PSK = 4,
+    WIFI_AUTH_WPA2_ENTERPRISE = 5,
+    WIFI_AUTH_WPA3_PSK = 6,
+    WIFI_AUTH_WPA2_WPA3_PSK = 7
+};
 #define WIFI_SCAN_RUNNING (-1)
 #define WIFI_SCAN_FAILED  (-2)
 enum WiFiEvent_t { ARDUINO_EVENT_WIFI_STA_GOT_IP = 1, ARDUINO_EVENT_WIFI_STA_DISCONNECTED = 2 };
@@ -42,6 +51,7 @@ struct WiFiEventInfo_t {
 typedef void (*WiFiEventCb)(WiFiEvent_t, WiFiEventInfo_t);
 
 struct HostWiFi {
+    wifi_mode_t modeVal = WIFI_STA;
     int statusVal = 0;                         // status(): 0 = not connected, WL_CONNECTED = 3
     IPAddress apIp{(192u << 24) | (168u << 16) | (4u << 8) | 1u};          // 192.168.4.1
     IPAddress staIp{(192u << 24) | (168u << 16) | (1u << 8) | 50u};        // 192.168.1.50
@@ -57,22 +67,25 @@ struct HostWiFi {
     String macAddress() { return String("02:00:00:00:00:01"); }
 
     void onEvent(WiFiEventCb) {}
-    bool mode(wifi_mode_t) { return true; }
+    bool mode(wifi_mode_t m) { modeVal = m; return true; }
+    wifi_mode_t getMode() { return modeVal; }
     void setSleep(bool) {}
     void setAutoReconnect(bool) {}
     int begin(const char*, const char*) { return 0; }
-    bool disconnect() { return true; }
+    bool disconnect(bool = false, bool = false) { return true; }
     bool softAP(const char*, const char*) { return true; }
     bool softAPdisconnect(bool) { return true; }
     IPAddress softAPIP() { return apIp; }
     IPAddress localIP() { return staIp; }
     int RSSI() { return staRssi; }
     int RSSI(int) { return -70; }
+    int channel(int) { return 6; }
+    String BSSIDstr(int) { return String("AA:BB:CC:DD:EE:FF"); }
     String SSID() { return String("HomeNet"); }
     String SSID(int) { return scanSsid; }
-    int encryptionType(int) { return WIFI_AUTH_WPA2_PSK; }
+    wifi_auth_mode_t encryptionType(int) { return WIFI_AUTH_WPA2_PSK; }
     int scanComplete() { return scanResult; }
-    int scanNetworks(bool) { scanStarts++; scanResult = WIFI_SCAN_RUNNING; return WIFI_SCAN_RUNNING; }
+    int scanNetworks(bool, bool = false) { scanStarts++; scanResult = WIFI_SCAN_RUNNING; return WIFI_SCAN_RUNNING; }
     void scanDelete() { scanDeletes++; scanResult = WIFI_SCAN_FAILED; }
 };
 inline HostWiFi WiFi;
