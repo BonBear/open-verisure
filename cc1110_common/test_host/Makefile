@@ -1,13 +1,14 @@
-# Host tests of the CC1110 persistent packet counter log (cc1110_common/ctr_log.c and each
-# device's ctr_boot) on an emulated CC1110 flash. Linux x86-64 (the firmware's __code pointers
-# read the emulated flash through the GS segment); needs gcc, g++, make and python3.
+# Host tests of the CC1110 persistent packet counter log (cc1110_common/ctr_log.c with
+# ctr_boot, and each device's log setup) on an emulated CC1110 flash. Linux x86-64 (the
+# firmware's __code pointers read the emulated flash through the GS segment); needs gcc, g++,
+# make and python3.
 #
 #   make -C cc1110_common/test_host            build and run all tests
 #   make -C cc1110_common/test_host run T=cut  only the tests whose name contains "cut"
 #
-# The firmware code is not copied: extract_ctr.py cuts ctr_boot() and the counter rule before a
-# packet out of VerisureDoorSensor/main.c and MD_CAM/firmware/main.c at every build, and the
-# real ctr_log.c is included from there. ctr_glue.c is built once per variant below.
+# The firmware code is not copied: extract_ctr.py cuts the log setup and the counter rule
+# before a packet out of VerisureDoorSensor/main.c and MD_CAM/firmware/main.c at every build,
+# and the real ctr_log.c is included from there. ctr_glue.c is built once per variant below.
 
 CC        ?= gcc
 CXX       ?= g++

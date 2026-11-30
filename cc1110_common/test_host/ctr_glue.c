@@ -51,11 +51,9 @@ static bool s_ok;
 
 static void cb_boot(void *a) {
     (void)a;
-#ifdef DEV_CAM
-    ctr_boot();
-    s_first = s_ctr;
-#else
     s_first = ctr_boot();
+#ifdef DEV_CAM
+    s_ctr = s_first;                 /* as the camera's main() */
 #endif
 }
 

@@ -16,6 +16,7 @@
 #include "cc1101.h"
 #include "aes128.h"
 #include "flash_ctr.h"
+#include "../../../common/uplink_plain.h"
 
 #ifndef __code
 #define __code
@@ -205,6 +206,7 @@ static void build_uplink_frame(uint32_t ctr, uint16_t batt_mv, uint8_t is_por,
                                uint8_t pkt_type, uint8_t pkt_arg, uint8_t frame[24]) {
     uint8_t plain[16];
     uint8_t flags = 0x20U; /* Persistent 32-bit counter format */
+    uint8_t pct;
     uint8_t i;
 
     for (i = 0U; i < 8U; i++) {
@@ -225,22 +227,8 @@ static void build_uplink_frame(uint32_t ctr, uint16_t batt_mv, uint8_t is_por,
     }
     flags |= (uint8_t)((s_rst_cause & 0x03U) << 6);
 
-    plain[0]  = (uint8_t)(ctr >> 8);
-    plain[1]  = (uint8_t)(ctr);
-    plain[2]  = flags;
-    plain[3]  = calc_battery_pct(batt_mv);
-    plain[4]  = (uint8_t)(batt_mv >> 8);
-    plain[5]  = (uint8_t)(batt_mv & 0xFFU);
-    plain[6]  = (uint8_t)DEVICE_ID_STR[0];
-    plain[7]  = (uint8_t)DEVICE_ID_STR[1];
-    plain[8]  = (uint8_t)DEVICE_ID_STR[2];
-    plain[9]  = (uint8_t)DEVICE_ID_STR[3];
-    plain[10] = (uint8_t)'V';
-    plain[11] = (uint8_t)'S';
-    plain[12] = pkt_type;
-    plain[13] = pkt_arg;
-    plain[14] = (uint8_t)(ctr >> 16);
-    plain[15] = (uint8_t)(ctr >> 24);
+    pct = calc_battery_pct(batt_mv);
+    UPLINK_PLAIN_FILL(plain, ctr, flags, pct, batt_mv, DEVICE_ID_STR, pkt_type, pkt_arg);
 
     hal_wdt_feed();
     aes128_ecb_encrypt(DEVICE_AES_KEY, plain, &frame[8]);

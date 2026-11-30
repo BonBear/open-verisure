@@ -98,6 +98,7 @@ void p1_isr(void) __interrupt(P1INT_VECTOR) {
  * ============================================================================ */
 
 #include "../../cc1110_common/aes.c"
+#include "../../common/uplink_plain.h"
 
 /* ============================================================================
  * Battery (VDD/3)
@@ -429,44 +430,6 @@ static __xdata uint8_t s_rst_cause;  // SLEEP.RST at boot, sent in flags bits 7:
 
 #include "../../cc1110_common/ctr_log.c"
 
-/** @brief Find the newest valid block and log the next one, which this boot uses (on the
- *  crystal; its packets are held while it is not logged: ctr_use). Sets s_ctr to the first
- *  counter value of this boot. */
-static void ctr_boot(void) {
-    uint32_t best = 0, v;
-    bool found = false;
-    uint8_t pg;
-    uint16_t i, used[2];
-
-    for (pg = 0; pg < 2; pg++) {
-        used[pg] = 0;                    // slots up to the last written one (valid or not)
-        for (i = 0; i < CTR_ENTRIES; i++) {
-            const __code uint8_t *e = ctr_entry(CTR_PAGE0 + pg, i);
-            if (ctr_erased(e))
-                continue;
-            used[pg] = i + 1;
-            if (ctr_decode(e, &v) && (!found || v > best)) {
-                best = v;
-                found = true;
-                ctr_page = CTR_PAGE0 + pg;
-            }
-        }
-    }
-    if (!found)
-        ctr_page = CTR_PAGE0;
-    ctr_next = used[ctr_page - CTR_PAGE0];
-    // An empty log means the chip was just flashed: start at CTR_SEED (build_and_flash_md_cam.py
-    // sets it above the gateway's last accepted counter, so no 'replay reset' is needed)
-    // A found log skips one block (best + 2): the block after the newest entry may have been
-    // used without being logged (ctr_limit). best <= CTR_BLOCK_MAX, so this cannot overflow.
-    best = found ? best + 2 : (CTR_SEED >= 1 && CTR_SEED <= CTR_BLOCK_MAX ? CTR_SEED : 1);
-    ctr_limit = best - 1;            // newest + 1, or below the seed: nothing used yet
-    ctr_safe = true;                 // ctr_page holds the newest entry (or there is none)
-    ctr_retry = 0;
-    ctr_log(best);
-    s_ctr = best << 8;
-}
-
 #define BF_TICKS_PER_S 36        // delay_ms(10) takes ~27.5 ms here (delay_ms runs ~2.75x slow)
 /* Seconds -> loop ticks. SDCC's int is 16 bits, so "s * BF_TICKS_PER_S" overflows silently above
  * ~910 s: TICKS() computes in 32 bits and casts to the 16-bit tick counters; TICKS_U32() is for
@@ -556,7 +519,7 @@ static void duty_tick(uint16_t ticks) {
 static uint32_t transmit(bool is_motion, bool is_por, uint8_t marker, uint8_t arg) {
     uint8_t plain[16];
     uint16_t batt_mv;
-    uint8_t flags = 0;
+    uint8_t flags = 0, pct;
     uint32_t ctr = s_ctr;
 
     clock_xosc();
@@ -592,22 +555,8 @@ static uint32_t transmit(bool is_motion, bool is_por, uint8_t marker, uint8_t ar
     flags |= 0x20;                          // Bit 5: persistent counter format
     flags |= s_rst_cause << 6;              // Bits 7:6: reset cause (SLEEP.RST)
 
-    plain[0]  = (uint8_t)(ctr >> 8);
-    plain[1]  = (uint8_t)ctr;
-    plain[2]  = flags;
-    plain[3]  = calculate_battery_pct(batt_mv);
-    plain[4]  = (uint8_t)(batt_mv >> 8);
-    plain[5]  = (uint8_t)(batt_mv & 0xFF);
-    plain[6]  = (uint8_t)DEVICE_ID[0];
-    plain[7]  = (uint8_t)DEVICE_ID[1];
-    plain[8]  = (uint8_t)DEVICE_ID[2];
-    plain[9]  = (uint8_t)DEVICE_ID[3];
-    plain[10] = 'V';
-    plain[11] = 'S';
-    plain[12] = marker;
-    plain[13] = arg;
-    plain[14] = (uint8_t)(ctr >> 16);
-    plain[15] = (uint8_t)(ctr >> 24);
+    pct = calculate_battery_pct(batt_mv);
+    UPLINK_PLAIN_FILL(plain, ctr, flags, pct, batt_mv, DEVICE_ID, marker, arg);
 
     aes_encrypt_block(plain, &tx_buf[8]);
     s_ctr = ctr + 1;
@@ -1554,7 +1503,7 @@ void main(void) {
     }
     battery_guard();
 #endif
-    ctr_boot();
+    s_ctr = ctr_boot();
 
     radio_init();
     delay_ms(50);

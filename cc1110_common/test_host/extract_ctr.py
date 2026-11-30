@@ -5,8 +5,8 @@ The tests compile the real code, so nothing is copied by hand: this script write
 directives pointing back at main.c (and cc1110_common/delay.c for WDT_FEED()),
   - the WDT_FEED() macro (resolved from the #include of cc1110_common/delay.c), the dma_desc_t
     typedef and the dma_desc variable,
-  - the region from '#define CTR_PAGE0' to the end of ctr_boot() (the log constants, ctr_buf,
-    ctr_page, ctr_next, the #include of cc1110_common/ctr_log.c and ctr_boot),
+  - the region from '#define CTR_PAGE0' to the #include of cc1110_common/ctr_log.c (the log
+    constants, ctr_buf, ctr_page, ctr_next and the shared ctr_log.c with ctr_boot()),
   - the counter rule run before every packet (the one call ctr_use(ctr >> 8), whose result says
     whether the packet is sent), wrapped as  static bool pkt_rule(uint32_t ctr),
   - in the camera's main.c, the picture path from '#define BF_IMG_CHUNK' to the end of
@@ -117,14 +117,16 @@ def main():
     chunk(m.start(), m.end())
 
     start = one(r"^#define CTR_PAGE0\b", text, "#define CTR_PAGE0").start()
-    sig = one(r"^static\s+\w+\s+ctr_boot\s*\(\s*void\s*\)\s*\{", text, "ctr_boot() definition")
-    if sig.start() < start:
-        die("ctr_boot() comes before #define CTR_PAGE0")
-    region_end = match_brace(text, sig.end() - 1)
-    region = text[start:region_end]
-    if not re.search(r'^#include ".*cc1110_common/ctr_log\.c"', region, re.MULTILINE):
-        die("the region does not include cc1110_common/ctr_log.c")
+    inc = one(r'^#include ".*cc1110_common/ctr_log\.c".*$', text, "cc1110_common/ctr_log.c include")
+    if inc.start() < start:
+        die("the #include of cc1110_common/ctr_log.c comes before #define CTR_PAGE0")
+    if re.search(r"^static\s+\w+\s+ctr_boot\s*\(", text, re.MULTILINE):
+        die("ctr_boot() is defined in %s; it belongs in cc1110_common/ctr_log.c" % src_path)
+    region_end = inc.end()
     chunk(start, region_end)
+    # ctr_glue.c calls ctr_boot() as main() does: the door keeps the result in its local ctr, the
+    # camera in s_ctr (the counter of its next packet)
+    one(r"^\s*(?:uint32_t\s+ctr|s_ctr)\s*=\s*ctr_boot\s*\(\s*\)\s*;", text, "'ctr = ctr_boot();' call")
 
     # the camera's picture path: '#define BF_IMG_CHUNK' to the end of bf_send_picture(), after
     # the stubs of what it calls (pic_stubs.h)
@@ -135,7 +137,7 @@ def main():
             die("expected at most one bf_send_picture() definition")
         pstart = one(r"^#define BF_IMG_CHUNK\b", text, "#define BF_IMG_CHUNK").start()
         if not (region_end < pstart < pic[0].start()):
-            die("#define BF_IMG_CHUNK is not between ctr_boot() and bf_send_picture()")
+            die("#define BF_IMG_CHUNK is not between the ctr_log.c include and bf_send_picture()")
         parts.append('#include "pic_stubs.h"\n')
         chunk(pstart, match_brace(text, pic[0].end() - 1))
 
@@ -170,11 +172,9 @@ def main():
             die("pic_ctr_ok() no longer calls ctr_use(s_ctr >> 8)")
         exempt = ok[0] + m.start()
 
-    # every ctr_log() call must be in ctr_boot, and ctr_use() only the call above (and, on the
-    # camera, the one in pic_ctr_ok())
-    region_lines = range(line_of(text, start), line_of(text, region_end) + 1)
-    stray = [line_of(text, m.start()) for m in re.finditer(r"\bctr_log\s*\(", text)
-             if line_of(text, m.start()) not in region_lines]
+    # ctr_log() is called only inside ctr_log.c (ctr_boot, ctr_use), and ctr_use() in main.c
+    # only by the call above (and, on the camera, the one in pic_ctr_ok())
+    stray = [line_of(text, m.start()) for m in re.finditer(r"\bctr_log\s*\(", text)]
     stray += [line_of(text, m.start()) for m in re.finditer(r"\bctr_use\s*\(", text)
               if m.start() not in (rule.start(), exempt)]
     if stray:

@@ -13,6 +13,7 @@
 #include "gateway_diag.h"
 #include <Preferences.h>
 #include <mbedtls/aes.h>
+#include "../../common/uplink_plain.h"
 
 void cryptoHostTestRestart();       // crypto.cpp, HOST_TEST only
 
@@ -248,6 +249,20 @@ TEST(packet_valid_fields) {
     CHECK_EQ(t.rawRst, 2);
     CHECK_EQ(t.rssi, -71);
     CHECK_EQ(t.lqi, 42);
+}
+
+/* The device firmwares fill the plaintext with common/uplink_plain.h: it must give exactly the
+ * layout above (makePlain, written out independently), for counters with every byte set. */
+TEST(uplink_plain_fill_matches_the_gateway_layout) {
+    static const uint32_t ctrs[] = {0x00000100u, 0x00030102u, 0x12345678u, 0xFEFFFFFFu};
+    for (uint32_t ctr : ctrs) {
+        uint8_t want[16], got[16];
+        const uint16_t mv = 3010;
+        makePlain(want, CAM, ctr, 0xA5);
+        memset(got, 0xEE, sizeof(got));
+        UPLINK_PLAIN_FILL(got, ctr, 0xA5, 87, mv, CAM, 0x12, 0x34);
+        CHECK(memcmp(want, got, sizeof(want)) == 0);
+    }
 }
 
 TEST(packet_smoke_status_authenticates) {

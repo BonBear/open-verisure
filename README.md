@@ -72,6 +72,7 @@ plain text, followed by AES-128 with a per-device key derived from one master ke
 ├── MD_CAM/               Motion camera: CC1110 firmware, Blackfin program,
 │                         JTAG tools, e2e test, docs                       → MD_CAM/README.md
 ├── cc1110_common/        CC1110 code shared by both firmwares (AES, clocks, sleep timer, counter log)
+├── common/               Code shared by every device firmware (uplink packet plaintext)
 ├── SIREN/                Siren firmware (PlatformIO, MSP430F149),
 │                         hardware docs, photos                            → SIREN/README.md
 ├── SMOKE_DETECTOR/       Smoke detector: EFR32FG14 firmware (make + RAIL),

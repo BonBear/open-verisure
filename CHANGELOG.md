@@ -18,6 +18,13 @@ All notable changes to this project. The format follows
   (`.github/scripts/fetch_zip_member.py`) and checked by SHA-256. cppcheck also covers the smoke
   detector sources.
 
+### Firmware (all devices)
+
+- The 16-byte uplink plaintext of the door sensor, camera, siren and smoke detector comes from one
+  macro, `UPLINK_PLAIN_FILL` in `common/uplink_plain.h`, checked against the gateway parser by a
+  host test; `ctr_boot()` moved from both CC1110 `main.c` files into `cc1110_common/ctr_log.c`. No
+  packet byte changes. The camera alarm loop is split into step functions (#102).
+
 ### Gateway
 
 - Web portal and CLI `status` show smoke detectors with smoke wording (portal SMOKE!/Clear, CLI SMOKE ALARM/Clear; Chamber:

@@ -64,6 +64,8 @@ For the smoke detector flag bit 0 is the smoke alarm, bit 1 is reserved and must
 
 The camera uses bytes 12..13 differently (a packet type such as the poll marker 0xBA, and its argument), uses the same counter in bytes 0..1 and 14..15, and also sends 56-byte picture packets and receives downlink answers; see [MD_CAM/docs/Camera_protocol.md](../MD_CAM/docs/Camera_protocol.md).
 
+Every device firmware (door sensor, camera, siren, smoke detector) fills these 16 bytes with the one macro `UPLINK_PLAIN_FILL` in [common/uplink_plain.h](../common/uplink_plain.h); the gateway's host tests check it against this layout.
+
 ### Flag Bits (Byte 2)
 ```text
 Bit 0 (0x01): Magnet Reed Switch (1 = Open / Alarm, 0 = Closed / Secure)

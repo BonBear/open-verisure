@@ -2,9 +2,9 @@
  * @file ctr_dev.h
  * @brief One build of a device's counter log code (ctr_glue.c), as the tests call it.
  *
- * Each variant is the real code of one main.c (ctr_boot and the counter rule before a packet,
- * cut out by extract_ctr.py) plus the real cc1110_common/ctr_log.c, built with its own macros
- * (e.g. CTR_ENTRIES 4 or another CTR_SEED). The calls that can reach the flash return false
+ * Each variant is the real code of one main.c (the log setup and the counter rule before a
+ * packet, cut out by extract_ctr.py) plus the real cc1110_common/ctr_log.c (with ctr_boot),
+ * built with its own macros (e.g. CTR_ENTRIES 4 or another CTR_SEED). The calls that can reach the flash return false
  * when an armed power cut (emu_cut_at) fired inside them.
  */
 

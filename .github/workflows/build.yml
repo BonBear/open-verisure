@@ -64,8 +64,8 @@ jobs:
         # ASan of GCC 13 can crash at start-up with the kernel's 32 bits (Ubuntu 24.04 runners)
         run: sudo sysctl vm.mmap_rnd_bits=28
       - name: Run the tests
-        # the real ctr_log.c and both ctr_boot() (cut out of the main.c files at build time) on
-        # an emulated CC1110 flash, with gcc/g++ and the sanitizers (cc1110_common/test_host)
+        # the real ctr_log.c (with ctr_boot) and each main.c's log setup and packet rule (cut out
+        # at build time) on an emulated CC1110 flash, with gcc/g++ and the sanitizers (cc1110_common/test_host)
         run: make -C cc1110_common/test_host
 
   cc1110:
