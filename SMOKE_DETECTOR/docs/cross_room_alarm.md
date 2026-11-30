@@ -12,7 +12,7 @@ alarm. With our gateway the same can work across all OpenVerisure devices:
 
 1. Detector A detects smoke and sends its alarm packet (flag bit 0, already in the protocol).
 2. The gateway sees the alarm and sends a wake + command to every other detector.
-3. Detectors B, C, ... play sound 2 in the configured language (`81 02 <lang>`), repeating while
+3. Detectors B, C, ... play sound 2 (`81 02 01`, Swedish `"Varning! Brand! i annat rum"` bench-confirmed on `3EA8W6D6`), repeating while
    A is in alarm.
 4. Home Assistant can trigger the same path: for example sound 9 ("Warning! Gas alarm! Leave the
    building!") from a gas sensor, or sound 1 from any other fire sensor.
@@ -43,9 +43,9 @@ For the smoke detector:
 | Sniff | EFR32 RX on 869.525 MHz for ~1-2 ms (RAIL, preamble/sync detect), every 1 s from the RTCC. A sniff could share the wake that the 4 s `PB11` chamber trigger already causes, but 4 s is a slow reaction for an alarm. |
 | Budget | ~2 ms × ~10 mA every 1 s ≈ 20 µA if the sniff costs the full RX current; the real number depends on the RX start-up time and must be measured on the Otii. That is ~10× the EM2 floor, so make it a per-device option, as on the siren (the siren's WOR adds +13.8 µA). |
 | Wake burst | Gateway: wake packets for > 1 s on 869.525 MHz, interleaved with 868.950 MHz RX slices (already done for the siren in `radio_task.cpp`). |
-| Command | Downlink in the poll answer: play sound `a` in language `b`, repeat count, stop. Answers are authenticated like the camera's downlink. |
+| Command | Downlink in the poll answer: play sound `a` (plus `b` parameter), repeat count, stop. Answers are authenticated like the camera's downlink. |
 | Repeat | While detector A stays in alarm the gateway re-sends the command every ~10-20 s; "stop" when A clears or the user silences it in Home Assistant. |
-| Language | One gateway setting (default 0x01 Swedish if `b` is confirmed as the language byte). |
+| Language | Bench sweep (2026-11-30) showed `b = 0x00..0x0F` in `81 a b` does **not** switch language or volume (`3EA8W6D6` played Swedish on all steps); changing language from the detector's existing `IC301` setting requires finding a separate UART command (not needed if the detector already speaks the desired language). |
 
 ## Gateway side
 
@@ -58,7 +58,7 @@ For the smoke detector:
 
 ## Open questions before any code
 
-1. Bench: confirm that `b` in `81 a b` selects the language (`-DSOUND_SWEEP` build).
+1. *(Resolved 2026-11-30)* Bench `-DSOUND_SWEEP` on `3EA8W6D6`: sounds 1–14 played cleanly in Swedish (`0x0E` = `"i annat rum"`), but `b = 0..15` in `81 01 b` changed neither language nor volume. Language selection (if needed) is a separate, still-unknown `IC301` command or persisted state.
 2. Find how `IC301` reports smoke to the EFR32 (spray test, `-DPB11_TEST`): the alarm packet in
    step 1 depends on it.
 3. Measure the EFR32 RX sniff cost on the Otii (start-up time and current at 869.525 MHz).
@@ -211,4 +211,4 @@ Build a new variant in `SMOKE_DETECTOR/firmware/Makefile` (`-DRX_SNIFF_BENCH`, `
 2. **`rail_config.c` regeneration at `869.525 MHz`:** Regenerate via `Efr32RadioConfiguratorUcAdapter.py` (`nixi`) to confirm `.phyConfigDeltaAdd` stays `NULL` at `+575 kHz`, and measure `341 ZF` SAW filter loss / RSSI on `3EA8W6D6` at `869.525 MHz`.
 3. **True `Q_sniff` & `MULTI_SENSE` reliability on EFR32FG14:** Verify `RAIL_SupportsChannelHopping(s_rail)` at runtime, test `RAIL_EnableCacheSynthCal(true)`, measure real `µC/sniff` on Otii (`3.0 V` and `2.7 V`), and verify `MULTI_SENSE` catches mid-payload entries reliably without `g_sleep_refused > 0` (also check RSSI threshold calibration before enabling `OPTION_RSSI_THRESHOLD`).
 4. **Sniff period vs. `WAKE_BURST_MS` (`2,072 ms`):** If Otii forces a `2 s` or `4 s` sniff interval, gateway `WAKE_MAX_SLICES` (`868Receiver/src/radio_task.cpp`) must be extended beyond the chosen interval (and avoid `2000 mod 74 = 2 ms` gap lock-in).
-5. **End-to-end cross-room alarm prerequisites (separate from RX sniff):** `868.950 MHz` poll/downlink RX window (`~100 ms` after poll TX, AES-128-ECB validation), `IC301` language byte `b` (`-DSOUND_SWEEP`), and `IC301 -> EFR32` smoke-alarm detection (`-DPB11_TEST` + smoke).
+5. **End-to-end cross-room alarm prerequisites (separate from RX sniff):** `868.950 MHz` poll/downlink RX window (`~100 ms` after poll TX, AES-128-ECB validation), and `IC301 -> EFR32` smoke-alarm detection (`-DPB11_TEST` + smoke). *(Sound playback `81 01..0E 01` is bench-confirmed in Swedish; `IC301` language-switch command remains open if non-default languages are needed.)*
