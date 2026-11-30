@@ -25,13 +25,16 @@ GWS_DIR  := $(LIB_DIR)/GuardedWebServer/src
 BUILD    := build
 CPPFLAGS := -DHOST_TEST -Istubs -I$(SRC_DIR) -I$(GWS_DIR) -I. $(MBEDTLS_CFLAGS)
 
-# test_mqtt.cpp includes src/mqtt_manager.cpp itself (against stubs/WiFi.h, stubs/PubSubClient.h):
-# it is not listed here. The GuardedWebServer library is built unchanged for test_guarded_web_server.cpp.
+# test_mqtt.cpp includes src/mqtt_manager.cpp itself (against stubs/WiFi.h, stubs/PubSubClient.h),
+# test_radio_task.cpp includes src/radio_task.cpp (against stubs/host_radio.cpp: SPI, two simulated
+# CC1101, FreeRTOS) and test_web_portal.cpp includes src/web_portal.cpp: none of the three is listed here.
+# The GuardedWebServer library is built unchanged for test_guarded_web_server.cpp and test_web_portal.cpp.
 COMMON       := test_main.cpp stubs/host_stubs.cpp stubs/host_net.cpp $(SRC_DIR)/crypto.cpp $(SRC_DIR)/downlink.cpp \
                 $(SRC_DIR)/picture_token.cpp $(SRC_DIR)/duty_cycle.cpp $(SRC_DIR)/gateway_diag.cpp
 UNIT_SOURCES := $(COMMON) test_crypto.cpp test_portal_util.cpp test_config.cpp test_downlink.cpp \
                 test_picture_token.cpp test_duty_cycle.cpp test_ota_image.cpp test_ha_discovery.cpp \
                 test_sniff.cpp test_smoke.cpp test_poll_answer.cpp test_mqtt.cpp test_guarded_web_server.cpp \
+                test_radio_task.cpp test_web_portal.cpp stubs/host_radio.cpp \
                 $(SRC_DIR)/config_manager.cpp $(SRC_DIR)/ha_discovery.cpp $(GWS_DIR)/GuardedWebServer.cpp
 FUZZ_SOURCES := $(COMMON) fuzz_jpeg_splice.cpp fuzz_image_receiver.cpp fuzz_crypto.cpp \
                 stubs/host_mqtt.cpp $(SRC_DIR)/image_receiver.cpp $(SRC_DIR)/jpeg_splice.cpp

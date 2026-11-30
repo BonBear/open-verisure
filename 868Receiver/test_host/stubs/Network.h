@@ -13,7 +13,31 @@
 #include <string>
 #include <vector>
 
+/** IPv4 address (WiFi.h and the web portal use it; here so NetworkClient::remoteIP() can return one). */
+class IPAddress {
+public:
+    IPAddress() {}
+    explicit IPAddress(uint32_t v) : v_(v) {}
+    bool fromString(const char* s) {
+        unsigned a, b, c, d;
+        char tail;
+        if (!s || sscanf(s, "%u.%u.%u.%u%c", &a, &b, &c, &d, &tail) != 4) return false;
+        if (a > 255 || b > 255 || c > 255 || d > 255) return false;
+        v_ = (a << 24) | (b << 16) | (c << 8) | d;
+        return true;
+    }
+    String toString() const {
+        char b[20];
+        snprintf(b, sizeof(b), "%u.%u.%u.%u", (v_ >> 24) & 255, (v_ >> 16) & 255, (v_ >> 8) & 255, v_ & 255);
+        return String(b);
+    }
+    operator uint32_t() const { return v_; }
+private:
+    uint32_t v_ = 0;
+};
+
 struct HostSocket {
+    uint32_t remoteIp = 0xC0A80164u;   // 192.168.1.100: the peer address (NetworkClient::remoteIP())
     std::string in;              // everything the peer sends
     size_t pos = 0;              // consumed by the code under test
     size_t visible;              // bytes that have arrived so far (all of them unless trickled)
@@ -60,6 +84,7 @@ public:
     }
     virtual void stop() { if (s_) s_->stopped = true; }
     void clear() { if (s_) s_->pos = s_->visible; }   // drop the input that is pending
+    IPAddress remoteIP() const { return IPAddress(s_ ? s_->remoteIp : 0u); }
 
 private:
     std::shared_ptr<HostSocket> s_;

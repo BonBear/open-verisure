@@ -22,6 +22,7 @@ ALLOWED = {
     "7960FF23E9DFE83C57BF94B437CCC0B9",  # device key of 2K79A65A under the CI test master key
     "00112233445566778899AABBCCDDEEFF",  # derive_key.py usage example
     "2B7E151628AED2A6ABF7158809CF4F3C",  # FIPS-197 AES test key (VerisureDoorSensor/config.h.example)
+    "0123456789ABCDEF0123456789ABCDEF",  # made-up firmware MD5 in 868Receiver/test_host/test_web_portal.cpp
 }
 SKIP_EXT = (".jpg", ".jpeg", ".png", ".gif", ".pdf", ".bin", ".ldr", ".elf", ".zip")
 SECRET_FILES = re.compile(r"(^|/)(secrets\.h|config\.h)$")
