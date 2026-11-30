@@ -261,13 +261,30 @@ const RAIL_ChannelConfigEntry_t OpenVerisure_channels[] = {
 #endif
     .alternatePhy = NULL,
   },
+  {
+    .phyConfigDeltaAdd = NULL,
+    .baseFrequency = 869525000,
+    .channelSpacing = 100000,
+    .physicalChannelOffset = 34,
+    .channelNumberStart = 34,
+    .channelNumberEnd = 34,
+    .maxPower = RAIL_TX_POWER_MAX,
+    .attr = &channelConfigEntryAttr,
+#ifdef RADIO_CONFIG_ENABLE_CONC_PHY
+    .entryType = 0,
+#endif
+#ifdef RADIO_CONFIG_ENABLE_STACK_INFO
+    .stackInfo = NULL,
+#endif
+    .alternatePhy = NULL,
+  },
 };
 
 const RAIL_ChannelConfig_t OpenVerisure_channelConfig = {
   .phyConfigBase = OpenVerisure_modemConfigBase,
   .phyConfigDeltaSubtract = NULL,
   .configs = OpenVerisure_channels,
-  .length = 2U,
+  .length = 3U,
   .signature = 0UL,
   .xtalFrequencyHz = 38400000UL,
 };

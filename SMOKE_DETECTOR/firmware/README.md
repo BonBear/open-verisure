@@ -4,15 +4,13 @@ Bare-metal OpenVerisure firmware for the Verisure GW-SD3 smoke detector, built w
 `arm-none-eabi-gcc` + GNU make against the Silicon Labs Gecko SDK (device files, emlib and the
 precompiled RAIL radio library; no Simplicity Studio).
 
-**Current state: heartbeat and test-button events.** At boot and then every `HEARTBEAT_PERIOD_S`
-(production 3600 s, bench probes 10 s) the detector sends a heartbeat, and every test-button press
-and release sends an event (three packets); each is an authenticated OpenVerisure uplink packet on 868.950 MHz in the door-sensor format (8-byte
+**Current state: heartbeat, test-button events, and two-way WOR/downlink playback.** At boot and then every `HEARTBEAT_PERIOD_S`
+(production 3600 s, bench probes 10 s) the detector sends an authenticated `0x5C` poll (`PKT_TYPE_SMOKE_POLL`) and listens `120 ms` on `868.950 MHz` for an encrypted gateway downlink (`0xA3` `PLAY(sound, repeats, interval)`, `0xA2` `STOP`, and `fast_wake` on/off); every test-button press
+and release sends an event (three packets; pressing while playing hushes playback and mutes cross-room repeats). When `fast_wake` is enabled from the gateway/Home Assistant, the detector wakes every `935–966 ms` (off-harmonic LFSR jitter) for a `543 µs` RSSI-gated (`-88 dBm`) RX sniff on `869.525 MHz` (`ch 34`, sync `0x2BB42BB4`; bench-measured `~10.1 µA` mean at `1 s` on Otii) and answers matching gateway wake bursts with an authenticated `0x5C` poll on `868.950 MHz` (with anti-DoS backoff `5 -> 10 -> 20 -> 40 -> 300 s`). Every packet is an authenticated OpenVerisure uplink packet in the door-sensor format (8-byte
 plaintext ID + one AES-128-ECB block with the persistent 32-bit counter, magic `VS` and ID echo;
 see [documentation/cryptography_and_protocol.md](../../documentation/cryptography_and_protocol.md)).
 The gateway decrypts it with the KDF device key and publishes it on MQTT
-(`verisure/<ID>/state`) with Home Assistant discovery. Every packet has packet type `0x5D`
-(smoke status, `plain[12]`) and the status bits in `plain[13]` (heartbeat `0x08` on periodic packets,
-test `0x04` while the button is held); a gateway with smoke support
+(`verisure/<ID>/state`) with Home Assistant discovery. Status/poll packets use `plain[12]` = `0x5C` (poll, listening for downlink) or `0x5D` (TX-only status) and status bits in `plain[13]` (heartbeat `0x08`, test `0x04`, hushed `0x10`, ack `0x20`, playing `0x40`, fast-wake `0x80`); a gateway with smoke support
 (`868Receiver/src/smoke_packet.h`) publishes it as a smoke detector, an older gateway shows it as a
 door sensor (alarm = contact OPEN). Types `0x5E`/`0x5F` (temperature, humidity) are reserved and
 not sent yet.
@@ -47,7 +45,7 @@ At every boot, after the battery read, the green (`PD13`) and red (`PD15`) LEDs 
 2-FSK, ±21.4 kHz, 38.4 kbps, MSB first, 32-bit `0xAA` preamble, 32-bit sync `D391D391` (the
 CC11xx `SYNC_MODE` 30/32 sends its 16-bit word twice), no whitening, fixed 26 bytes
 (24 payload + CRC-16 appended in software). Channel 0 = 868.950 MHz; channels 1–33 are a bench
-sweep 868.750 + (n − 1) × 12.5 kHz used only by the carrier test.
+sweep 868.750 + (n − 1) × 12.5 kHz used only by the carrier test; channel 34 = 869.525 MHz (Band 54 WOR wake channel, sync `0x2BB42BB4` / CC1101 `0x2DD42DD4`, 8-byte wake frames).
 
 To regenerate `src/autogen/` after changing the `.radioconf`, run the configurator from the
 Gecko SDK (`platform/radio/efr32_multiphy_configurator`, part family `nixi` = xG14) with

@@ -12,12 +12,11 @@
 #include "em_gpio.h"
 #include "em_usart.h"
 
+#include "power.h"
 #include "radio.h"
 
 #define IC301_TX_PORT      gpioPortB
 #define IC301_TX_PIN       12u
-#define IC301_BUSY_PORT    gpioPortA
-#define IC301_BUSY_PIN     4u
 
 #define IC301_WAKE_BYTE    0xFFu
 #define IC301_SYNC_BYTE    0xFEu
@@ -116,6 +115,23 @@ bool ic301_play(uint8_t a, uint8_t b)
 bool ic301_busy(void)
 {
   return GPIO_PinInGet(IC301_BUSY_PORT, IC301_BUSY_PIN) == 0u;
+}
+
+void ic301_busy_irq_enable(bool enable)
+{
+  if (enable) {
+    GPIO_IntClear(1u << IC301_BUSY_PIN);
+    GPIO_ExtIntConfig(IC301_BUSY_PORT, IC301_BUSY_PIN, IC301_BUSY_PIN, true, false, true);
+    NVIC_EnableIRQ(GPIO_EVEN_IRQn);
+  } else {
+    GPIO_IntDisable(1u << IC301_BUSY_PIN);
+    GPIO_IntClear(1u << IC301_BUSY_PIN);
+  }
+}
+
+void ic301_on_busy_irq(void)
+{
+  power_wake_request();
 }
 
 static void wait_ms(uint32_t ms)

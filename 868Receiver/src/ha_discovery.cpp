@@ -318,6 +318,18 @@ static const HaEntityDef S_SMOKE_ENTITIES[] = {
         "diagnostic"
     },
     {
+        "playing",
+        "binary_sensor",
+        "Sound Playing",
+        "sound",
+        nullptr,
+        nullptr,
+        "{{ value_json.playing }}",
+        "ON",
+        "OFF",
+        "diagnostic"
+    },
+    {
         "button",
         "binary_sensor",
         "Tamper",
@@ -704,6 +716,80 @@ String haDiscoveryBuildSirenFastWakePayload(const char* deviceId, const char* ba
     return p;
 }
 
+static void appendSmokeAvailabilityAndDevice(String& p, const String& id, const String& b) {
+    p += "\"availability_topic\":\"" + b + "/status\",";
+    p += "\"payload_available\":\"online\",";
+    p += "\"payload_not_available\":\"offline\",";
+    p += "\"device\":{";
+    p += "\"identifiers\":[\"verisure_" + id + "\"],";
+    p += "\"name\":\"Verisure Smoke Detector " + id + "\",";
+    p += "\"model\":\"GW-SD3 (Smoke Detector)\",";
+    p += "\"manufacturer\":\"Verisure\",";
+    p += "\"sw_version\":\"1.0-EFR32FG14\",";
+    p += "\"via_device\":\"verisure_gateway\"";
+    p += "}}";
+}
+
+String haDiscoveryBuildSmokeFastWakeTopic(const char* deviceId) {
+    return "homeassistant/switch/verisure_" + String(deviceId) + "_fast_wake/config";
+}
+
+String haDiscoveryBuildSmokeFastWakePayload(const char* deviceId, const char* baseTopic) {
+    String b(baseTopic);
+    String id(deviceId);
+    String stateTopic = haStateBuildTopic(deviceId, baseTopic);
+    String cmdTopic = b + "/" + id + "/smoke/fast_wake/set";
+    String uniqueId = "verisure_" + id + "_fast_wake";
+
+    String p = "{";
+    p += "\"name\":\"Fast Wake (WOR)\",";
+    p += "\"unique_id\":\"" + uniqueId + "\",";
+    p += "\"icon\":\"mdi:bell-ring-outline\",";
+    p += "\"entity_category\":\"config\",";
+    p += "\"command_topic\":\"" + cmdTopic + "\",";
+    p += "\"state_topic\":\"" + stateTopic + "\",";
+    p += "\"value_template\":\"{{ value_json.fast_wake if value_json.fast_wake is defined else None }}\",";
+    p += "\"payload_on\":\"ON\",";
+    p += "\"payload_off\":\"OFF\",";
+    p += "\"expire_after\":" + String(HA_SMOKE_EXPIRE_S) + ",";
+    appendSmokeAvailabilityAndDevice(p, id, b);
+    return p;
+}
+
+String haDiscoveryBuildSmokeStopTopic(const char* deviceId) {
+    return "homeassistant/button/verisure_" + String(deviceId) + "_smoke_stop/config";
+}
+
+String haDiscoveryBuildSmokeStopPayload(const char* deviceId, const char* baseTopic) {
+    String b(baseTopic);
+    String id(deviceId);
+    String p = "{";
+    p += "\"name\":\"Stop Sound\",";
+    p += "\"unique_id\":\"verisure_" + id + "_smoke_stop\",";
+    p += "\"icon\":\"mdi:volume-off\",";
+    p += "\"command_topic\":\"" + b + "/" + id + "/smoke/stop\",";
+    p += "\"payload_press\":\"STOP\",";
+    appendSmokeAvailabilityAndDevice(p, id, b);
+    return p;
+}
+
+String haDiscoveryBuildSmokeChirpTopic(const char* deviceId) {
+    return "homeassistant/button/verisure_" + String(deviceId) + "_smoke_chirp/config";
+}
+
+String haDiscoveryBuildSmokeChirpPayload(const char* deviceId, const char* baseTopic) {
+    String b(baseTopic);
+    String id(deviceId);
+    String p = "{";
+    p += "\"name\":\"Chirp\",";
+    p += "\"unique_id\":\"verisure_" + id + "_smoke_chirp\",";
+    p += "\"icon\":\"mdi:bullhorn-outline\",";
+    p += "\"command_topic\":\"" + b + "/" + id + "/smoke/play/set\",";
+    p += "\"payload_press\":\"11\",";
+    appendSmokeAvailabilityAndDevice(p, id, b);
+    return p;
+}
+
 String haDiscoveryBuildCameraTopic(const char* deviceId) {
     return "homeassistant/camera/verisure_" + String(deviceId) + "_camera/config";
 }
@@ -813,6 +899,10 @@ String haStateBuildPayload(const VerisureTelemetry& telem) {
         p += "\"maintenance\":\"" + String((telem.smokeStatus & SMOKE_STATUS_DIRTY) ? "ON" : "OFF") + "\",";
         p += "\"test\":\"" + String((telem.smokeStatus & SMOKE_STATUS_TEST) ? "ON" : "OFF") + "\",";
         p += "\"hushed\":\"" + String((telem.smokeStatus & SMOKE_STATUS_HUSHED) ? "ON" : "OFF") + "\",";
+        p += "\"playing\":\"" + String((telem.smokeStatus & SMOKE_STATUS_PLAYING) ? "ON" : "OFF") + "\",";
+        if (telem.fastWakeState != 0) {
+            p += "\"fast_wake\":\"" + String(telem.fastWakeState == 2 ? "ON" : "OFF") + "\",";
+        }
     } else {
         p += "\"contact\":\"" + String(telem.isOpen ? "OPEN" : "CLOSED") + "\",";
         p += "\"motion\":\"" + String(telem.isOpen ? "ON" : "OFF") + "\",";

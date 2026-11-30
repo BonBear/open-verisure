@@ -839,9 +839,11 @@ TEST(web_api_picture_validates_camera_and_command) {
 TEST(web_api_picture_reports_a_full_request_table) {
     world(false, true);
     for (int i = 1; i <= DOWNLINK_MAX_DEVICES; i++) {                      // every device slot holds one queued command
-        CHECK_EQ(post("/api/picture?id=2NCE000" + std::to_string(i) + "&cmd=D1").code, 200);
+        char id[24];
+        snprintf(id, sizeof(id), "2NCE00%02d", i);
+        CHECK_EQ(post(std::string("/api/picture?id=") + id + "&cmd=D1").code, 200);
     }
-    const Reply r = post("/api/picture?id=2NCE0009&cmd=D1");
+    const Reply r = post("/api/picture?id=2NCE0099&cmd=D1");
     CHECK_EQ(r.code, 503);
     CHECK(r.bodyHas("Request table full"));
 }

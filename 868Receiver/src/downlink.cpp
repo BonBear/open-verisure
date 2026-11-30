@@ -3,17 +3,23 @@
  * @brief Gateway -> camera downlink state (see downlink.h).
  */
 #include "downlink.h"
+#include "sensor_registry.h"
 
 #include <Preferences.h>
 #include <stdlib.h>
 #include <string.h>
 
+static_assert(DOWNLINK_MAX_DEVICES == MAX_SENSORS, "DOWNLINK_MAX_DEVICES must equal MAX_SENSORS");
+
 #define DOWNLINK_CMD_TTL_MS    (15UL * 60UL * 1000UL)   // a request not delivered by then is dropped
-#define DOWNLINK_MAX_FAST_WAKE 8
+#define DOWNLINK_MAX_FAST_WAKE 16
 
 struct PendingCommand {
     char deviceId[9];
     uint8_t cmd;
+    uint8_t smokeSound;
+    uint8_t smokeRepeats;
+    uint8_t smokeInterval;
     uint32_t resendMap;     // resend request (0 = none): bit i = chunk resendFirst + i
     uint16_t resendFirst;
     bool sent;      // included in at least one poll answer
@@ -27,16 +33,25 @@ struct FastWakeEntry {
 };
 
 static bool s_armed = false;
-static PendingCommand s_pending[DOWNLINK_MAX_DEVICES];
-// Heap-allocated once to keep .dram0.bss to a 4-byte pointer on ESP32-S2.
+// Heap-allocated once to keep .dram0.bss to 4-byte pointers on ESP32-S2.
+static PendingCommand* s_pending = nullptr;
 static FastWakeEntry* s_fw = nullptr;
 
+static PendingCommand* getPendingTable() {
+    if (!s_pending) {
+        s_pending = static_cast<PendingCommand*>(calloc(DOWNLINK_MAX_DEVICES, sizeof(PendingCommand)));
+    }
+    return s_pending;
+}
+
 static void expirePending() {
+    PendingCommand* tbl = getPendingTable();
+    if (!tbl) return;
     unsigned long now = millis();
     for (int i = 0; i < DOWNLINK_MAX_DEVICES; i++) {
-        if ((s_pending[i].cmd || s_pending[i].resendMap) && now - s_pending[i].queuedAt > DOWNLINK_CMD_TTL_MS) {
-            s_pending[i].cmd = 0;
-            s_pending[i].resendMap = 0;
+        if ((tbl[i].cmd || tbl[i].resendMap) && now - tbl[i].queuedAt > DOWNLINK_CMD_TTL_MS) {
+            tbl[i].cmd = 0;
+            tbl[i].resendMap = 0;
         }
     }
 }
@@ -47,7 +62,11 @@ void downlinkInit() {
     prefs.begin("downlink", true);
     s_armed = prefs.getBool("armed", false);
     prefs.end();
-    memset(s_pending, 0, sizeof(s_pending));
+    if (!s_pending) {
+        s_pending = static_cast<PendingCommand*>(calloc(DOWNLINK_MAX_DEVICES, sizeof(PendingCommand)));
+    } else {
+        memset(s_pending, 0, sizeof(PendingCommand) * DOWNLINK_MAX_DEVICES);
+    }
     if (!s_fw) {
         s_fw = static_cast<FastWakeEntry*>(calloc(DOWNLINK_MAX_FAST_WAKE, sizeof(FastWakeEntry)));
     } else {
@@ -55,7 +74,7 @@ void downlinkInit() {
     }
 }
 
-static bool validSirenId(const char* deviceId) {
+static bool validDeviceId(const char* deviceId) {
     if (!deviceId) return false;
     for (int i = 0; i < 8; i++) {
         if (!deviceId[i]) return false;
@@ -97,8 +116,8 @@ static FastWakeEntry* findOrAllocFwEntry(FastWakeEntry* tbl, const char* deviceI
     return slot;
 }
 
-void downlinkSetSirenFastWake(const char* deviceId, bool enabled) {
-    if (!validSirenId(deviceId)) return;
+void downlinkSetFastWake(const char* deviceId, bool enabled) {
+    if (!validDeviceId(deviceId)) return;
     FastWakeEntry* tbl = getFwTable();
     bool cached = false;
     FastWakeEntry* e = tbl ? findOrAllocFwEntry(tbl, deviceId, &cached) : nullptr;
@@ -123,8 +142,8 @@ void downlinkSetSirenFastWake(const char* deviceId, bool enabled) {
     }
 }
 
-bool downlinkGetSirenFastWake(const char* deviceId) {
-    if (!validSirenId(deviceId)) return false;
+bool downlinkGetFastWake(const char* deviceId) {
+    if (!validDeviceId(deviceId)) return false;
     FastWakeEntry* tbl = getFwTable();
     if (tbl) {
         for (int i = 0; i < DOWNLINK_MAX_FAST_WAKE; i++) {
@@ -146,6 +165,22 @@ bool downlinkGetSirenFastWake(const char* deviceId) {
     return en;
 }
 
+void downlinkSetSirenFastWake(const char* deviceId, bool enabled) {
+    downlinkSetFastWake(deviceId, enabled);
+}
+
+bool downlinkGetSirenFastWake(const char* deviceId) {
+    return downlinkGetFastWake(deviceId);
+}
+
+void downlinkSetSmokeFastWake(const char* deviceId, bool enabled) {
+    downlinkSetFastWake(deviceId, enabled);
+}
+
+bool downlinkGetSmokeFastWake(const char* deviceId) {
+    return downlinkGetFastWake(deviceId);
+}
+
 bool downlinkArmed() {
     return s_armed;
 }
@@ -160,26 +195,41 @@ void downlinkSetArmed(bool armed) {
 }
 
 static PendingCommand* findPending(const char* deviceId) {
+    if (!deviceId) return nullptr;
+    PendingCommand* tbl = getPendingTable();
+    if (!tbl) return nullptr;
     for (int i = 0; i < DOWNLINK_MAX_DEVICES; i++) {
-        if ((s_pending[i].cmd || s_pending[i].resendMap) && strncmp(s_pending[i].deviceId, deviceId, 8) == 0)
-            return &s_pending[i];
+        if ((tbl[i].cmd || tbl[i].resendMap) && strncmp(tbl[i].deviceId, deviceId, 8) == 0)
+            return &tbl[i];
+    }
+    return nullptr;
+}
+
+static PendingCommand* allocOrFindPending(const char* deviceId, bool* wasNew) {
+    PendingCommand* tbl = getPendingTable();
+    if (!tbl) return nullptr;
+    PendingCommand* p = findPending(deviceId);
+    if (p) {
+        if (wasNew) *wasNew = false;
+        return p;
+    }
+    for (int i = 0; i < DOWNLINK_MAX_DEVICES; i++) {
+        if (!tbl[i].cmd && !tbl[i].resendMap) {
+            memset(&tbl[i], 0, sizeof(tbl[i]));
+            strncpy(tbl[i].deviceId, deviceId, 8);
+            tbl[i].deviceId[8] = '\0';
+            if (wasNew) *wasNew = true;
+            return &tbl[i];
+        }
     }
     return nullptr;
 }
 
 bool downlinkRequestPicture(const char* deviceId, uint8_t cmd) {
-    if (!deviceId || ((cmd < 0xD1 || cmd > 0xD6) && cmd != 0xE8)) return false;   // 0xE8: HOLD (service)
+    if (!deviceId || deviceId[0] == '\0' || ((cmd < 0xD1 || cmd > 0xD6) && cmd != 0xE8)) return false;   // 0xE8: HOLD (service)
     expirePending();
-    PendingCommand* p = findPending(deviceId);
-    if (!p) {
-        for (int i = 0; i < DOWNLINK_MAX_DEVICES && !p; i++) {
-            if (!s_pending[i].cmd && !s_pending[i].resendMap) p = &s_pending[i];
-        }
-        if (p) p->resendMap = 0;
-    }
+    PendingCommand* p = allocOrFindPending(deviceId, nullptr);
     if (!p) return false;
-    strncpy(p->deviceId, deviceId, 8);
-    p->deviceId[8] = '\0';
     p->cmd = cmd;
     p->sent = false;
     p->queuedAt = millis();
@@ -189,17 +239,10 @@ bool downlinkRequestPicture(const char* deviceId, uint8_t cmd) {
 bool downlinkRequestSiren(const char* deviceId, bool on, uint8_t durationSec, uint8_t tone) {
     if (!deviceId || deviceId[0] == '\0') return false;
     expirePending();
-    PendingCommand* p = findPending(deviceId);
-    if (!p) {
-        for (int i = 0; i < DOWNLINK_MAX_DEVICES && !p; i++) {
-            if (!s_pending[i].cmd && !s_pending[i].resendMap) p = &s_pending[i];
-        }
-        if (p) p->resendMap = 0;
-    }
+    PendingCommand* p = allocOrFindPending(deviceId, nullptr);
     if (!p) return false;
-    strncpy(p->deviceId, deviceId, 8);
-    p->deviceId[8] = '\0';
     p->cmd = on ? DOWNLINK_CMD_SIREN_ON : DOWNLINK_CMD_SIREN_OFF;
+    p->resendMap = 0;
     if (on) {
         uint8_t t = (tone <= DOWNLINK_SIREN_MAX_TONE) ? tone : 0;
         uint16_t dur = durationSec;
@@ -214,20 +257,55 @@ bool downlinkRequestSiren(const char* deviceId, bool on, uint8_t durationSec, ui
     return true;
 }
 
-bool downlinkRequestResend(const char* deviceId, uint16_t first, uint32_t map) {
-    if (!deviceId || map == 0) return false;
+bool downlinkRequestSmokePlay(const char* deviceId, uint8_t soundId, uint8_t repeats, uint8_t intervalSec) {
+    if (!deviceId || deviceId[0] == '\0') return false;
+    if (soundId < 1 || soundId > DOWNLINK_SMOKE_MAX_SOUND) return false;
+    if (repeats < 1) repeats = 1;
+    else if (repeats > DOWNLINK_SMOKE_MAX_REPEATS) repeats = DOWNLINK_SMOKE_MAX_REPEATS;
+    if (intervalSec < 1) intervalSec = 1;
+    else if (intervalSec > DOWNLINK_SMOKE_MAX_INTERVAL) intervalSec = DOWNLINK_SMOKE_MAX_INTERVAL;
+    expirePending();
+    PendingCommand* p = allocOrFindPending(deviceId, nullptr);
+    if (!p) return false;
+    p->cmd = DOWNLINK_CMD_SMOKE_PLAY;
+    p->resendMap = 0;
+    p->resendFirst = 0;
+    p->smokeSound = soundId;
+    p->smokeRepeats = repeats;
+    p->smokeInterval = intervalSec;
+    p->sent = false;
+    p->queuedAt = millis();
+    return true;
+}
+
+bool downlinkRequestSmokeStop(const char* deviceId) {
+    if (!deviceId || deviceId[0] == '\0') return false;
+    expirePending();
+    PendingCommand* p = allocOrFindPending(deviceId, nullptr);
+    if (!p) return false;
+    p->cmd = DOWNLINK_CMD_SMOKE_STOP;
+    p->resendMap = 0;
+    p->resendFirst = 0;
+    p->smokeSound = 0;
+    p->smokeRepeats = 0;
+    p->smokeInterval = 0;
+    p->sent = false;
+    p->queuedAt = millis();
+    return true;
+}
+
+bool downlinkHasPendingSmokePlay(const char* deviceId) {
+    if (!deviceId || deviceId[0] == '\0') return false;
     expirePending();
     PendingCommand* p = findPending(deviceId);
-    if (!p) {
-        for (int i = 0; i < DOWNLINK_MAX_DEVICES && !p; i++) {
-            if (!s_pending[i].cmd && !s_pending[i].resendMap) p = &s_pending[i];
-        }
-        if (!p) return false;
-        p->cmd = 0;
-        p->sent = false;
-        strncpy(p->deviceId, deviceId, 8);
-        p->deviceId[8] = '\0';
-    }
+    return p && p->cmd == DOWNLINK_CMD_SMOKE_PLAY;
+}
+
+bool downlinkRequestResend(const char* deviceId, uint16_t first, uint32_t map) {
+    if (!deviceId || deviceId[0] == '\0' || map == 0) return false;
+    expirePending();
+    PendingCommand* p = allocOrFindPending(deviceId, nullptr);
+    if (!p) return false;
     p->resendFirst = first;
     p->resendMap = map;
     p->queuedAt = millis();
@@ -247,9 +325,15 @@ bool downlinkResendPending(const char* deviceId) {
     return p && p->resendMap;
 }
 
-uint8_t downlinkCommandForPoll(const char* deviceId, uint8_t cameraState, uint16_t* first, uint32_t* map) {
+uint8_t downlinkCommandForPoll(const char* deviceId, uint8_t cameraState, uint16_t* first, uint32_t* map,
+                               uint8_t* outSmokeSound, uint8_t* outSmokeRepeats,
+                               uint8_t* outSmokeInterval) {
     if (first) *first = 0;
     if (map) *map = 0;
+    if (outSmokeSound) *outSmokeSound = 0;
+    if (outSmokeRepeats) *outSmokeRepeats = 0;
+    if (outSmokeInterval) *outSmokeInterval = 0;
+    if (!deviceId) return 0;
     expirePending();
     PendingCommand* p = findPending(deviceId);
     if (!p) return 0;
@@ -278,13 +362,19 @@ uint8_t downlinkCommandForPoll(const char* deviceId, uint8_t cameraState, uint16
     if (p->cmd && !(cameraState & DOWNLINK_STATE_ACK)) {
         p->sent = true;
         if (p->cmd == DOWNLINK_CMD_SIREN_ON && first) *first = p->resendFirst;
+        if (p->cmd == DOWNLINK_CMD_SMOKE_PLAY) {
+            if (outSmokeSound) *outSmokeSound = p->smokeSound;
+            if (outSmokeRepeats) *outSmokeRepeats = p->smokeRepeats;
+            if (outSmokeInterval) *outSmokeInterval = p->smokeInterval;
+        }
         return p->cmd;
     }
     return 0;
 }
 
 void downlinkBuildPlain(uint32_t pollCounter, bool armed, uint8_t cmd, uint16_t first, uint32_t map,
-                        uint8_t out[16], uint8_t flags, uint8_t channel, uint8_t sirenFlags) {
+                        uint8_t out[16], uint8_t flags, uint8_t channel, uint8_t sirenFlags,
+                        uint8_t smokeInterval) {
     memset(out, 0, 16);
     out[0] = 'D';
     out[1] = 'L';
@@ -302,6 +392,11 @@ void downlinkBuildPlain(uint32_t pollCounter, bool armed, uint8_t cmd, uint16_t 
         out[8] = (first > DOWNLINK_SIREN_MAX_SEC) ? (uint8_t)DOWNLINK_SIREN_MAX_SEC : (uint8_t)first;
         out[9] = (channel <= DOWNLINK_SIREN_MAX_TONE) ? channel : 0;
         out[10] = sirenFlags;
+    } else if (cmd == DOWNLINK_CMD_SMOKE_PLAY) {
+        out[8] = flags;
+        out[9] = channel;
+        out[10] = sirenFlags;
+        out[11] = smokeInterval;
     } else {
         out[8] = flags;
         out[9] = (flags & DL_FLAG_PCH) ? channel : 0;

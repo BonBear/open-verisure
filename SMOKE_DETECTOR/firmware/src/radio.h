@@ -8,6 +8,10 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "packet.h"
+
+#define RADIO_WOR_CHANNEL  34u   /* 869.525 MHz */
+
 /* HFXO must already be the HF clock. Returns false when RAIL could not be set up. */
 bool radio_init(void);
 
@@ -30,6 +34,25 @@ uint32_t radio_time_us(void);
 
 #ifdef RADIO_TEST_CW
 bool radio_test_cw(uint16_t ch);
+#endif
+
+/* Configures WOR sniff mode (3 = RSSI-gated 4000 us @ -88 dBm on ch 34 / 869.525 MHz). */
+bool radio_wor_init(uint8_t mode);
+bool radio_wor_sniff(uint8_t out_pkt[8], int8_t *out_rssi, uint32_t *out_us);
+void radio_restore_tx(void);
+void radio_enter_wor(uint8_t mode);
+
+/* Waits up to timeout_ms (up to 3 RX attempts) on ch 0 (868.950 MHz) for a PKT_AIR_LEN frame
+ * matching expected_id and CRC-16. Allows one 10 ms grace extension if sync1 fired near expiry. */
+bool radio_recv_downlink(uint8_t out_air[PKT_AIR_LEN], const char *expected_id,
+                         uint32_t timeout_ms);
+
+#ifdef RX_SNIFF_BENCH
+extern volatile uint32_t g_sniff_ch_hop_ok;
+extern volatile uint32_t g_sniff_sync;
+extern volatile uint32_t g_wor_sync_bits;
+extern volatile uint32_t g_wor_sync1;
+extern volatile uint32_t g_wor_sync2;
 #endif
 
 #endif /* RADIO_H */

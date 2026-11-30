@@ -16,9 +16,18 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#define IC301_BUSY_PORT    gpioPortA
+#define IC301_BUSY_PIN     4u          /* external interrupt 4 -> GPIO_EVEN_IRQn */
+
 /* Call after clocks_init (the USART needs the HF clock). PB12 idles high, PA4 is an input.
  * radio_init must have run before the first ic301_send (waits use radio_time_us). */
 void ic301_init(void);
+
+/* Enables or disables PA4 rising-edge EXTI line 4 (routed via GPIO_EVEN_IRQHandler). */
+void ic301_busy_irq_enable(bool enable);
+
+/* Called from GPIO_EVEN_IRQHandler when line 4 fires. */
+void ic301_on_busy_irq(void);
 
 /* Sends one frame (wake, sync, cmd[0..len-1]). Blocks about 7 ms plus the command bytes: call
  * from the main loop only, never from an ISR. Returns false for len == 0, cmd == NULL or when a

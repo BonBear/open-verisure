@@ -1,6 +1,6 @@
 # Design note: "in another room" alarms through the gateway
 
-Status: proposal, nothing implemented. Written 2026-11-30 after the `IC6` sound table was
+Status: **implemented and bench-verified (2026-11-30)** on `3EA8W6D6` + `868Receiver` gateway (two-way WOR, encrypted downlink `PLAY`/`STOP`/`fast_wake`, non-blocking playback, MQTT/HA, and gateway-autonomous cross-room alarm). Automatic smoke detection (`IC301 -> EFR32` alarm trigger) remains waiting on smoke test spray. Written 2026-11-30 after the `IC6` sound table was
 decoded ([re_worksheet.md](re_worksheet.md) section 4).
 
 ## Idea
@@ -211,4 +211,25 @@ Build a new variant in `SMOKE_DETECTOR/firmware/Makefile` (`-DRX_SNIFF_BENCH`, `
 2. **`rail_config.c` regeneration at `869.525 MHz`:** Regenerate via `Efr32RadioConfiguratorUcAdapter.py` (`nixi`) to confirm `.phyConfigDeltaAdd` stays `NULL` at `+575 kHz`, and measure `341 ZF` SAW filter loss / RSSI on `3EA8W6D6` at `869.525 MHz`.
 3. **True `Q_sniff` & `MULTI_SENSE` reliability on EFR32FG14:** Verify `RAIL_SupportsChannelHopping(s_rail)` at runtime, test `RAIL_EnableCacheSynthCal(true)`, measure real `µC/sniff` on Otii (`3.0 V` and `2.7 V`), and verify `MULTI_SENSE` catches mid-payload entries reliably without `g_sleep_refused > 0` (also check RSSI threshold calibration before enabling `OPTION_RSSI_THRESHOLD`).
 4. **Sniff period vs. `WAKE_BURST_MS` (`2,072 ms`):** If Otii forces a `2 s` or `4 s` sniff interval, gateway `WAKE_MAX_SLICES` (`868Receiver/src/radio_task.cpp`) must be extended beyond the chosen interval (and avoid `2000 mod 74 = 2 ms` gap lock-in).
-5. **End-to-end cross-room alarm prerequisites (separate from RX sniff):** `868.950 MHz` poll/downlink RX window (`~100 ms` after poll TX, AES-128-ECB validation), and `IC301 -> EFR32` smoke-alarm detection (`-DPB11_TEST` + smoke). *(Sound playback `81 01..0E 01` is bench-confirmed in Swedish; `IC301` language-switch command remains open if non-default languages are needed.)*
+5. **End-to-end cross-room alarm prerequisites (separate from RX sniff):** `868.950 MHz` poll/downlink RX window (`~120 ms` after poll TX, AES-128-ECB validation via `CRYPTO_AES_DecryptKey128()`), and `IC301 -> EFR32` smoke-alarm detection (`-DPB11_TEST` + smoke). *(Sound playback `81 01..0E 01` is bench-confirmed in Swedish; `IC301` language-switch command remains open if non-default languages are needed.)*
+
+---
+
+### 6. Bench Verification Results (`3EA8W6D6`, `3.0 V` Otii Arc, 2026-11-30)
+
+1. **Otii Arc 4 kHz current measurements (`-DRX_SNIFF_BENCH`, `1.0 s` sniff period, `3.0 V`):**
+
+| Mode | Mean (1 s) | EM2 floor (`p50`) | Charge / sniff | Empty exit |
+| :--- | :---: | :---: | :---: | :---: |
+| **Mode 0** — Wake + HFXO baseline (no RX) | `5.08 µA` | `1.57 µA` | `3.21 µC` | — |
+| **Mode 3** — **RSSI-gated `-88 dBm` (`TIMEOUT_WITH_OPTIONS`, 4 ms max)** | **`10.12 µA`** | **`1.57 µA`** | **`9.92 µC`** | **`543 µs`** |
+| **Mode 2** — `MULTI_SENSE` (`600 / 1300 / 4000 µs`) | `12.82 µA` | `1.51 µA` | `13.69 µC` | `798 µs` |
+| **Mode 1** — Fixed `4 ms` RX search | `47.34 µA` | `1.29 µA` | `57.71 µC` | `4172 µs` |
+
+2. **Key hardware findings:**
+   - **Mode 3 (RSSI-gated `-88 dBm`) wins on both power and reliability:** `MULTI_SENSE` missed mid-payload entries because `TIMING_SENSED` expects alternating `0xAA` preamble bits, whereas RSSI-gating triggers on any carrier (preamble, sync, or mid-payload) while exiting in `543 µs` on an empty channel (`~10.1 µA` mean at `1 s` -> `~89 mAh/yr` on `CR-2/3AZ`).
+   - **`RAIL_EnableCacheSynthCal()`** is not supported on EFR32FG14 (`g_wor_cache_ok = 0`).
+   - **Off-harmonic sniff period (`935..966 ms` LFSR jitter):** fixed `1000.0 ms` phase-locks to the gateway's `~76.9 ms` wake slice (`1000 / 13 = 76.92 ms`); jittered `935..966 ms` gave `4/4` (100 %) live WOR catches (`g_wor_empty = 0`).
+   - **EFR32 `CRYPTO_AES_ECB128(..., false)`** requires the expanded decryption key from `CRYPTO_AES_DecryptKey128()`, not the raw encryption key.
+   - **ACK-flush gap:** a `30 ms` EM2 pause before the immediate follow-up `0x5C` ACK poll lets `CC1101#1` return from TX to RX cleanly (`+56 ms` round-trip).
+3. **Live E2E (`3EA8W6D6` <-> `COM9` gateway, speaker unplugged):** `12/12` encrypted downlinks (`g_dl_ok = 12`), `4/4` WOR wakes (`g_wor_empty = 0`), `g_sleep_refused = 0`, battery steady at `3009–3010 mV`, verified boot `fast_wake=ON`, `PLAY` (sound 11 2x + sound 2 10x), mid-playback `STOP`, and `fast_wake=OFF`.

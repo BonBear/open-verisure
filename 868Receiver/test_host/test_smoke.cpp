@@ -30,7 +30,8 @@ SensorRecord record(const VerisureTelemetry& t) {
 }  // namespace
 
 TEST(smoke_packet_type_range) {
-    CHECK(!smokeIsPacket(0x5C));
+    CHECK(!smokeIsPacket(0x5B));
+    CHECK(smokeIsPacket(0x5C));
     CHECK(smokeIsPacket(0x5D));
     CHECK(smokeIsPacket(0x5E));
     CHECK(smokeIsPacket(0x5F));
@@ -131,4 +132,36 @@ TEST(smoke_none_values_keep_previous) {
     CHECK(first.isSmoke);
     CHECK(!first.hasHumidity);
     CHECK(!first.hasTemp);
+    CHECK_EQ(first.smokeStatus, 0);
+    CHECK_EQ(first.fastWakeState, 0);
+}
+
+TEST(smoke_poll_and_status_mask_ack_and_track_fast_wake_and_playing) {
+    // Poll with ACK + PLAYING + FAST_WAKE + FAULT
+    VerisureTelemetry p = mk(SMOKE_TYPE_POLL,
+                             SMOKE_STATUS_FAULT | SMOKE_STATUS_ACK | SMOKE_STATUS_PLAYING | SMOKE_STATUS_FAST_WAKE);
+    smokeApply(p, nullptr);
+    CHECK(p.isSmoke);
+    CHECK_EQ(p.fastWakeState, 2);
+    CHECK_EQ(p.smokeStatus, SMOKE_STATUS_FAULT | SMOKE_STATUS_PLAYING | SMOKE_STATUS_FAST_WAKE);
+    CHECK(!(p.smokeStatus & SMOKE_STATUS_ACK));
+    SensorRecord r = record(p);
+
+    // Climate packet preserves fastWakeState and PLAYING, masks TEST and ACK
+    VerisureTelemetry c = mk(SMOKE_TYPE_TEMP, 120);   // 20.0 C
+    smokeApply(c, &r);
+    CHECK_EQ(c.fastWakeState, 2);
+    CHECK_EQ(c.smokeStatus, SMOKE_STATUS_FAULT | SMOKE_STATUS_PLAYING | SMOKE_STATUS_FAST_WAKE);
+
+    // Status packet with FAST_WAKE off sets fastWakeState = 1 and clears PLAYING when bit is 0
+    VerisureTelemetry s = mk(SMOKE_TYPE_STATUS, SMOKE_STATUS_HEARTBEAT | SMOKE_STATUS_ACK);
+    smokeApply(s, &r);
+    CHECK_EQ(s.fastWakeState, 1);
+    CHECK_EQ(s.smokeStatus, SMOKE_STATUS_HEARTBEAT);
+    r = record(s);
+
+    VerisureTelemetry h = mk(SMOKE_TYPE_HUMIDITY, 48);
+    smokeApply(h, &r);
+    CHECK_EQ(h.fastWakeState, 1);
+    CHECK_EQ(h.smokeStatus, SMOKE_STATUS_HEARTBEAT);
 }
