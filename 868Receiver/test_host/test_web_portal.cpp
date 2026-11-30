@@ -24,6 +24,7 @@ using std::max;                  // web_portal.cpp uses the Arduino core's max()
 #include "test.h"
 #include "web_portal.cpp"
 #include <Preferences.h>
+#include <PubSubClient.h>
 #include <mbedtls/aes.h>
 #include <string>
 #include <vector>
@@ -880,6 +881,16 @@ TEST(web_api_camera_test_validates_the_id_before_publishing) {
     r = post("/api/camera_test?id=2NCE0001");                               // valid, but MQTT is not connected
     CHECK_EQ(r.code, 500);
     CHECK(r.bodyHas("MQTT publish failed"));
+    PubSubClient::hostConnected = true;                                     // the success path
+    r = post("/api/camera_test?id=2NCE0001");
+    CHECK_EQ(r.code, 200);
+    CHECK(r.bodyHas("\"published\":true"));
+    CHECK(PubSubClient::hostStreamTopic.size() > 15);
+    CHECK_STR(PubSubClient::hostStreamTopic.c_str() + PubSubClient::hostStreamTopic.size() - 15,
+              "/2NCE0001/image");
+    CHECK_EQ(PubSubClient::hostStream.size(), sizeof(S_MINIMAL_JPEG));
+    CHECK(memcmp(PubSubClient::hostStream.data(), S_MINIMAL_JPEG, sizeof(S_MINIMAL_JPEG)) == 0);
+    PubSubClient::hostReset();
 }
 
 /* ---- /api/ota ----------------------------------------------------------------------------------- */

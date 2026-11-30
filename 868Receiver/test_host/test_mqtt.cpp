@@ -459,3 +459,41 @@ TEST(mqtt_unrelated_and_bad_input_never_publishes_or_queues) {
     CHECK_EQ(pendingCmd(CAM), 0);
     CHECK_EQ(g_wakes, 0);
 }
+
+/* ---- camera picture publish (streaming, retained) ------------------------------------------- */
+
+TEST(mqtt_camera_image_streams_the_whole_picture_retained) {
+    setup("verisure");
+    std::vector<uint8_t> jpg(2500);                    // three 1024-byte write() pieces
+    for (size_t i = 0; i < jpg.size(); i++) jpg[i] = (uint8_t)(i * 7);
+    CHECK(!mqttPublishCameraImage(CAM, jpg.data(), jpg.size()));   // not connected
+    CHECK(PubSubClient::hostStreamTopic.empty());
+
+    PubSubClient::hostConnected = true;
+    const unsigned long feeds = hostWdtFeeds();
+    CHECK(mqttPublishCameraImage(CAM, jpg.data(), jpg.size()));
+    CHECK_STR(PubSubClient::hostStreamTopic.c_str(), "verisure/2NCE0001/image");
+    CHECK_EQ(PubSubClient::hostStreamLen, 2500u);
+    CHECK(PubSubClient::hostStreamRetained);
+    CHECK(PubSubClient::hostStream == jpg);
+    CHECK(hostWdtFeeds() - feeds >= 3);                // the loop watchdog is fed per piece
+    CHECK(!mqttPublishCameraImage(CAM, nullptr, 10));
+    CHECK(!mqttPublishCameraImage(CAM, jpg.data(), 0));
+    PubSubClient::hostReset();
+}
+
+TEST(mqtt_camera_image_reports_a_failed_or_short_stream) {
+    setup("verisure");
+    const uint8_t jpg[] = {0xFF, 0xD8, 0x00, 0xFF, 0xD9};
+    PubSubClient::hostConnected = true;
+    PubSubClient::hostBeginOk = false;                 // the broker refused the publish header
+    CHECK(!mqttPublishCameraImage(CAM, jpg, sizeof(jpg)));
+    CHECK(PubSubClient::hostStream.empty());
+    PubSubClient::hostBeginOk = true;
+    PubSubClient::hostWriteShort = true;               // the socket took less than offered
+    CHECK(!mqttPublishCameraImage(CAM, jpg, sizeof(jpg)));
+    PubSubClient::hostWriteShort = false;
+    PubSubClient::hostEndOk = false;                   // the final flush failed
+    CHECK(!mqttPublishCameraImage(CAM, jpg, sizeof(jpg)));
+    PubSubClient::hostReset();
+}

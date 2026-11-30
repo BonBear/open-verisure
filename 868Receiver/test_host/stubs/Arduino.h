@@ -23,6 +23,7 @@ void hostSetMillis(unsigned long ms);
 void hostAdvanceMillis(unsigned long ms);
 void delay(unsigned long ms);   // advances the fake clock (and lets a fake socket's data trickle in)
 void feedLoopWDT();             // counted by hostWdtFeeds()
+inline void enableLoopWDT() {}
 unsigned long hostWdtFeeds();
 typedef uint8_t byte;
 
@@ -139,6 +140,8 @@ inline String operator+(const String& a, char b) { String r(a); r += b; return r
 /* ---- Serial: output is dropped unless HOST_TEST_VERBOSE is set in the environment ------------ */
 class HostSerial {
 public:
+    void begin(unsigned long) {}
+    void setTxTimeoutMs(uint32_t) {}
     size_t printf(const char* fmt, ...) __attribute__((format(printf, 2, 3)));
     size_t println(const char* s = "");
     size_t println(const String& s) { return println(s.c_str()); }
