@@ -81,7 +81,7 @@ Bench pitfalls: without `RES` low the EFR32 keeps running (periodic ~223 mA batt
 
 ### Sound table decoded (offline from the dump, 2026-11-30)
 
-The 16 records are 16 variants (most likely languages) of the same 14 sounds: entries 1-14 are used, entries 0 and 15 are empty (record 15 uses entry 15 as a direct pointer to its last clip). An entry with flag `0x80` points to a small script at `0x1826B9`-`0x183E4A`; flags `0x32`/`0x12` point straight to one clip (`0x32` = more follows, `0x12` = last).
+The 16 records are 16 languages of the same 14 sounds: entries 1-14 are used, entries 0 and 15 are empty (record 15 uses entry 15 as a direct pointer to its last clip). An entry with flag `0x80` points to a small script at `0x1826B9`-`0x183E4A`; flags `0x32`/`0x12` point straight to one clip (`0x32` = more follows, `0x12` = last).
 
 | Script op | Meaning |
 | :--- | :--- |
@@ -91,7 +91,7 @@ The 16 records are 16 variants (most likely languages) of the same 14 sounds: en
 
 Clip formats:
 - **Tones** are signed 8-bit PCM at 16 kHz. This matches the stock capture: the 1563 B chirp lasts 98 ms (`PA4` low 101 ms) and the 8000 B tone 500 ms (`PA4` low 499 ms).
-- **Voice clips** hold 2 samples per byte at 16 kHz: with the 4 ms pause unit every script adds up to whole seconds minus ~60 ms in all 16 records. The 4-bit codec is still unknown: OKI/Dialogic and IMA ADPCM both clip ~50 % of the samples.
+- **Voice clips** hold 2 samples per byte at 16 kHz: with the 4 ms pause unit every script adds up to whole seconds minus ~60 ms in all 16 records. Standard IMA ADPCM (high nibble first, start at step 0) gives intelligible but distorted speech, ~50 % of the samples clip; OKI/Dialogic ADPCM and raw 4-bit PCM are worse. The exact variant (step table, clamp or predictor) is still open.
 
 Shared tone clips (the same in all records):
 
@@ -102,26 +102,39 @@ Shared tone clips (the same in all records):
 | `0x016100`-`0x01671A` | 1563 B, 0.1 s | chirp (stock test press, `81 0B ..`) |
 | `0x01671B`-`0x01865A` | 8000 B, 0.5 s | soft tone (stock test press, `81 0C ..`) |
 
-The 14 sounds (record 0 timings; the voice parts differ per record):
+The 14 sounds (record 0 timings; the voice parts differ per record). Voice text from a local Whisper `large-v3` run on the IMA-decoded English and Swedish records:
 
-| Sound | Script | Length |
-| :--- | :--- | :--- |
-| 1 | 2 × horn + voice A | 4.9 s |
-| 2 | 2 × horn + voice A + voice suffix | 5.9 s |
-| 3 | 3 × chirp + voice B | 4.9 s |
-| 4 | 3 × chirp + voice B + voice suffix | 5.9 s |
-| 5 | 3 × chirp | 0.5 s |
-| 6 | chirp + voice B | 4.9 s |
-| 7 | chirp + voice B + voice suffix | 5.9 s |
-| 8 | chirp + voice C | 3.9 s |
-| 9 | 2 × 2 beeps + voice D (~1.8 s) | 6.9 s |
-| 10 | same script as 9 | 6.9 s |
-| 11 | chirp | 0.1 s |
-| 12 | soft tone | 0.5 s |
-| 13 | 2 × chirp | 0.3 s |
-| 14 | voice suffix alone | ~1.1 s |
+| Sound | Script | Length | Voice (English record / Swedish record) |
+| :--- | :--- | :--- | :--- |
+| 1 | 2 × horn + voice A | 4.9 s | "Warning! Smoke alarm!" / "Varning! Brand!" |
+| 2 | 2 × horn + voice A + suffix | 5.9 s | A + "in another room" |
+| 3 | 3 × chirp + voice B | 4.9 s | "Check smoke detector" / "Kontrollera brandvarnare" |
+| 4 | 3 × chirp + voice B + suffix | 5.9 s | B + "in another room" |
+| 5 | 3 × chirp | 0.5 s | - |
+| 6 | chirp + voice B | 4.9 s | "Check smoke detector" |
+| 7 | chirp + voice B + suffix | 5.9 s | B + "in another room" |
+| 8 | chirp + voice C | 3.9 s | "Test completed successfully" / "Test genomfört felfritt" |
+| 9 | 2 × 2 beeps + voice D | 6.9 s | "Warning! Gas alarm! Leave the building!" / "Varning! Gaslarm! Utrym byggnaden!" |
+| 10 | same script as 9 | 6.9 s | same as 9 |
+| 11 | chirp | 0.1 s | - |
+| 12 | soft tone | 0.5 s | - |
+| 13 | 2 × chirp | 0.3 s | - |
+| 14 | suffix alone | ~1.1 s | "in another room" (Swedish transcript unclear) |
 
-`IC301` play command `81 a b` (section 7b): `a` is the sound number (the stock test sent `0x0B` = chirp, then `0x0C` = soft tone, matching the busy times above). `b` (`0x0C` in the stock frames) is probably the record (language) number; not verified yet. Bench plan: on `3EA8W6D6` with the speaker fitted, play `a` = 1..14 with `b` = `0x0C`, then a voice sound (for example `a` = 8) with `b` = 0..15, and note what each one says and in which language.
+Language of each record (Whisper language ID on voice A, confirmed by its transcript; 03 and 12 also by ear):
+
+| Record | Language | Record | Language |
+| :--- | :--- | :--- | :--- |
+| 00 | English | 08 | Polish |
+| 01 | Swedish | 09 | Russian |
+| 02 | Danish | 10 | Greek |
+| 03 | Norwegian | 11 | Spanish |
+| 04 | Finnish | 12 | Italian (Whisper: es 0.76 / it 0.21, "Attenzione! Allarme fumo") |
+| 05 | Dutch | 13 | Arabic |
+| 06 | French | 14 | Portuguese |
+| 07 | German | 15 | Chinese |
+
+`IC301` play command `81 a b` (section 7b): `a` is the sound number (the stock test sent `0x0B` = chirp, then `0x0C` = soft tone, matching the busy times above). `b` (`0x0C` in the stock frames) is probably the record (language) number; not verified yet (`0x0C` would be Italian, and the stock frames only played tones that are the same in all records). Bench plan: on `3EA8W6D6` with the speaker fitted, play `a` = 1..14 with `b` = `0x0C`, then sound 1 with `b` = 0..15; if `b` is the language, `b` = `0x01` should say "Varning! Brand!".
 
 ## 5. Identified & mapped ICs / peripherals
 
@@ -226,7 +239,7 @@ Repeat after a hard power cut (Otii core killed, then powered again): the unit b
 ## 8. Next bench steps
 
 - [x] Dump `IC6` (`W25Q16JL`, 2 MiB): sound table + audio clips only, no firmware (see section 4).
-- [ ] Identify the voice clip encoding (optional; needed only to reuse the stock voice prompts). Table, scripts and tone format are decoded (section 4).
+- [ ] Find the exact voice ADPCM variant (IMA decodes intelligibly but distorted). Table, scripts, tones, languages and messages are decoded (section 4).
 - [ ] Bench sweep of `81 a b` on `3EA8W6D6`: listen to sounds 1-14 and the 16 voice variants (section 4).
 - [x] Saleae Logic 4 capture of the stock firmware (see section 7). `IC81` and the `LED81` drive were not resolved.
 - [x] Chamber mapping (2026-11-27, see section 7a): `IC301` sequences `IC81`/`LED81`; `PC6` is a battery load test; test button on `PA0`.
