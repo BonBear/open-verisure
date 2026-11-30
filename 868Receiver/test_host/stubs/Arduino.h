@@ -21,6 +21,10 @@
 unsigned long millis();
 void hostSetMillis(unsigned long ms);
 void hostAdvanceMillis(unsigned long ms);
+void delay(unsigned long ms);   // advances the fake clock (and lets a fake socket's data trickle in)
+void feedLoopWDT();             // counted by hostWdtFeeds()
+unsigned long hostWdtFeeds();
+typedef uint8_t byte;
 
 /* ---- String: the subset of Arduino's String the code under test uses ------------------------- */
 class String {
@@ -68,6 +72,24 @@ public:
 
     long toInt() const { return atol(s_.c_str()); }
     bool startsWith(const String& p) const { return s_.compare(0, p.s_.size(), p.s_) == 0; }
+    bool endsWith(const String& p) const {
+        return s_.size() >= p.s_.size() && s_.compare(s_.size() - p.s_.size(), p.s_.size(), p.s_) == 0;
+    }
+    char charAt(unsigned int i) const { return (*this)[i]; }
+    bool equalsIgnoreCase(const String& o) const {
+        if (s_.size() != o.s_.size()) return false;
+        for (size_t i = 0; i < s_.size(); i++) {
+            if (tolower((unsigned char)s_[i]) != tolower((unsigned char)o.s_[i])) return false;
+        }
+        return true;
+    }
+    bool concat(const char* c, unsigned int n) { if (c) s_.append(c, n); return true; }
+    void replace(const String& from, const String& to) {
+        if (from.s_.empty()) return;
+        for (size_t p = s_.find(from.s_); p != std::string::npos; p = s_.find(from.s_, p + to.s_.size())) {
+            s_.replace(p, from.s_.size(), to.s_);
+        }
+    }
     void toLowerCase() { for (auto& c : s_) c = (char)tolower((unsigned char)c); }
     void trim() {
         size_t b = 0, e = s_.size();

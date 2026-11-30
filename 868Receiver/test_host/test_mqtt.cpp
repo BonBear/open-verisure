@@ -1,0 +1,461 @@
+/**
+ * @file test_mqtt.cpp
+ * @brief Host tests of the MQTT command parser: onMqttMessage() in mqtt_manager.cpp (alarm, picture,
+ *        siren and siren fast_wake topics). mqtt_manager.cpp is compiled into this file (it is
+ *        unchanged) against the stubs of WiFi, PubSubClient and the sockets; the real downlink.cpp,
+ *        duty_cycle.cpp and ha_discovery.cpp act as the sink, so "queued" means what the poll answer
+ *        would carry (downlinkCommandForPoll()).
+ */
+
+#include <Preferences.h>
+#include "test.h"
+#include "mqtt_manager.cpp"
+#include "duty_cycle.h"
+#include <string>
+#include <vector>
+
+/* ---- stand-ins for the modules mqtt_manager.cpp calls that are not built for the host ---------- */
+static SensorRecord g_rec;
+static bool g_recPresent = false;
+static int g_wakes = 0;
+static std::string g_wakeId;
+
+const SensorRecord* sensorRegistryFind(const char*) { return g_recPresent ? &g_rec : nullptr; }
+int sensorRegistryGetCount() { return 0; }
+const SensorRecord* sensorRegistryGetByIndex(int) { return nullptr; }
+bool radioRequestWake(const char* deviceId) {
+    g_wakes++;
+    g_wakeId = deviceId;
+    return true;
+}
+
+namespace {
+
+const char* const CAM = "2NCE0001";    // motion camera ID prefix
+const char* const SIR = "2S5F0001";    // siren ID prefix
+
+void setup(const char* base = "verisure") {
+    hostNvsWipe();                     // downlinkInit() restores the persisted armed state
+    downlinkInit();
+    dutyCycleInit();
+    ConfigManager::setMqtt("", 1883, "", "", base);
+    s_mqttClient.published.clear();
+    memset(&g_rec, 0, sizeof(g_rec));
+    g_recPresent = false;
+    g_wakes = 0;
+    g_wakeId.clear();
+}
+
+/** Deliver one message as PubSubClient would. len defaults to the payload size. */
+void msg(const std::string& topic, const std::string& payload, long len = -1) {
+    std::vector<char> t(topic.begin(), topic.end());
+    t.push_back('\0');
+    onMqttMessage(t.data(), (byte*)payload.data(), len < 0 ? (unsigned int)payload.size() : (unsigned int)len);
+}
+
+uint8_t pendingCmd(const char* id, uint16_t* first = nullptr) {
+    uint16_t f = 0;
+    uint32_t m = 0;
+    const uint8_t c = downlinkCommandForPoll(id, 0, &f, &m);
+    if (first) *first = f;
+    return c;
+}
+
+std::string topicOf(const char* base, const char* dev, const char* tail) {
+    return std::string(base) + "/" + dev + "/" + tail;
+}
+
+struct Siren {
+    uint8_t cmd;
+    uint16_t first;
+    int dur() const { return first & 0xFF; }
+    int tone() const { return first >> 8; }
+};
+
+/** Send a siren/set payload and report what was queued (cmd 0 = nothing). */
+Siren siren(const std::string& payload) {
+    setup();
+    msg(topicOf("verisure", SIR, "siren/set"), payload);
+    Siren s;
+    s.first = 0;
+    s.cmd = pendingCmd(SIR, &s.first);
+    return s;
+}
+
+}  // namespace
+
+/* ---- alarm/set ------------------------------------------------------------------------------- */
+
+TEST(mqtt_alarm_arm_and_disarm_payloads) {
+    const char* const arm[] = {"ON", "armed_home", "armed_away", "armed_night", "armed", "triggered"};
+    for (const char* p : arm) {
+        setup();
+        msg("verisure/alarm/set", p);
+        CHECK(downlinkArmed());
+        REQUIRE(s_mqttClient.published.size() == 1);
+        CHECK_STR(s_mqttClient.published[0].first, "verisure/alarm/state");
+        CHECK_STR(s_mqttClient.published[0].second, "ON");
+        CHECK(s_mqttClient.lastRetained);
+    }
+    const char* const disarm[] = {"OFF", "disarmed"};
+    for (const char* p : disarm) {
+        setup();
+        downlinkSetArmed(true);
+        msg("verisure/alarm/set", p);
+        CHECK(!downlinkArmed());
+        REQUIRE(s_mqttClient.published.size() == 1);
+        CHECK_STR(s_mqttClient.published[0].second, "OFF");
+    }
+}
+
+TEST(mqtt_alarm_payload_is_trimmed) {
+    setup();
+    msg("verisure/alarm/set", " \tON\r\n");
+    CHECK(downlinkArmed());
+    setup();
+    downlinkSetArmed(true);
+    msg("verisure/alarm/set", "  OFF  ");
+    CHECK(!downlinkArmed());
+}
+
+TEST(mqtt_alarm_unknown_payload_changes_nothing) {
+    const char* const bad[] = {"", "on", "off", "Off", "arming", "pending", "ARMED", "disarm", "1", "0",
+                               "ON ON", "{\"state\":\"ON\"}", "disarmed_x", "OFFx", "triggered_x_"};
+    for (const char* p : bad) {
+        setup();
+        msg("verisure/alarm/set", p);
+        CHECK(!downlinkArmed());
+        CHECK(s_mqttClient.published.empty());
+        setup();
+        downlinkSetArmed(true);
+        s_mqttClient.published.clear();
+        msg("verisure/alarm/set", p);
+        // "armed..." / "triggered" prefixes are not in this list, so an armed gateway stays armed
+        CHECK(downlinkArmed());
+        CHECK(s_mqttClient.published.empty());
+    }
+}
+
+/* ---- topic prefix and length ----------------------------------------------------------------- */
+
+TEST(mqtt_wrong_topic_prefix_is_ignored) {
+    const char* const bad[] = {"alarm/set", "/alarm/set", "other/alarm/set", "verisureX/alarm/set",
+                               "Verisure/alarm/set", "verisure", "verisure/", "verisure//alarm/set",
+                               "verisure/alarm/set/extra", "verisure/alarm", "verisure/alarm/SET",
+                               "verisure/x/alarm/set", "", "veris"};
+    for (const char* t : bad) {
+        setup();
+        msg(t, "ON");
+        CHECK(!downlinkArmed());
+        CHECK(s_mqttClient.published.empty());
+    }
+}
+
+TEST(mqtt_picture_and_siren_topics_with_wrong_prefix_queue_nothing) {
+    setup();
+    msg(topicOf("other", CAM, "picture/set"), "D1");
+    msg(topicOf("verisureX", CAM, "picture/set"), "D1");
+    msg(topicOf("other", SIR, "siren/set"), "ON");
+    msg(topicOf("other", SIR, "siren/fast_wake/set"), "ON");
+    msg(std::string(CAM) + "/picture/set", "D1");             // no prefix at all
+    CHECK_EQ(pendingCmd(CAM), 0);
+    CHECK_EQ(pendingCmd(SIR), 0);
+    CHECK(!downlinkGetSirenFastWake(SIR));
+}
+
+TEST(mqtt_custom_multi_level_base_topic) {
+    setup("home/verisure");
+    msg("home/verisure/alarm/set", "ON");
+    CHECK(downlinkArmed());
+    REQUIRE(s_mqttClient.published.size() == 1);
+    CHECK_STR(s_mqttClient.published[0].first, "home/verisure/alarm/state");
+    msg("verisure/alarm/set", "OFF");                          // the default prefix no longer matches
+    CHECK(downlinkArmed());
+    msg(topicOf("home/verisure", CAM, "picture/set"), "D4");
+    CHECK_EQ(pendingCmd(CAM), 0xD4);
+}
+
+TEST(mqtt_payload_length_limit_128) {
+    setup();
+    std::string ok = "ON" + std::string(126, ' ');            // 128 bytes, trims to ON
+    msg("verisure/alarm/set", ok);
+    CHECK(downlinkArmed());
+    setup();
+    std::string tooLong = "ON" + std::string(127, ' ');       // 129 bytes
+    msg("verisure/alarm/set", tooLong);
+    CHECK(!downlinkArmed());
+    CHECK(s_mqttClient.published.empty());
+    // the announced length counts, whatever the buffer holds (PubSubClient truncates to its buffer)
+    msg("verisure/alarm/set", "ON", 100000);
+    CHECK(!downlinkArmed());
+    setup();
+    msg(topicOf("verisure", CAM, "picture/set"), std::string(200, 'x'));
+    CHECK_EQ(pendingCmd(CAM), 0);
+    msg(topicOf("verisure", SIR, "siren/set"), "{\"state\":\"ON\"" + std::string(200, ' ') + "}");
+    CHECK_EQ(pendingCmd(SIR), 0);
+}
+
+TEST(mqtt_zero_length_payload) {
+    setup();
+    msg("verisure/alarm/set", "");
+    CHECK(!downlinkArmed());
+    msg(topicOf("verisure", SIR, "siren/set"), "");
+    CHECK_EQ(pendingCmd(SIR), 0);
+    msg(topicOf("verisure", SIR, "siren/fast_wake/set"), "");
+    CHECK(!downlinkGetSirenFastWake(SIR));
+}
+
+/* ---- picture/set ----------------------------------------------------------------------------- */
+
+TEST(mqtt_picture_commands) {
+    struct { const char* payload; int cmd; } cases[] = {
+        {"D1", 0xD1}, {"D2", 0xD2}, {"D3", 0xD3}, {"D4", 0xD4}, {"D5", 0xD5}, {"D6", 0xD6},
+        {"HOLD", 0xE8}, {" D3 ", 0xD3},
+        // anything else is the default picture (640x480), as documented in the discovery payload
+        {"", 0xD2}, {"d1", 0xD2}, {"D7", 0xD2}, {"hold", 0xD2}, {"PRESS", 0xD2},
+    };
+    for (const auto& c : cases) {
+        setup();
+        msg(topicOf("verisure", CAM, "picture/set"), c.payload);
+        CHECK_EQ(pendingCmd(CAM), c.cmd);
+    }
+}
+
+TEST(mqtt_picture_bad_device_ids_queue_nothing) {
+    const char* const bad[] = {"2NCE000", "2NCE00011", "2NCE00-1", "2NCE 001", "2NCE/001", "", "2NCE",
+                               "ABCD0001", "2S5F0001" /* a siren */, "2nce0001", " 2NCE0001"};
+    for (const char* d : bad) {
+        setup();
+        msg(std::string("verisure/") + d + "/picture/set", "D1");
+        CHECK_EQ(pendingCmd(d), 0);
+        CHECK_EQ(pendingCmd(CAM), 0);
+        CHECK(s_mqttClient.published.empty());
+    }
+    setup();
+    msg("verisure/picture/set", "D1");                         // no device at all
+    msg("verisure/2NCE0001picture/set", "D1");                 // no slash before picture
+    msg("verisure/2NCE0001/picture/set/x", "D1");
+    msg("verisure/2NCE0001/picture", "D1");
+    CHECK_EQ(pendingCmd(CAM), 0);
+}
+
+TEST(mqtt_picture_two_cameras_keep_separate_slots) {
+    setup();
+    msg(topicOf("verisure", "2NCE0001", "picture/set"), "D1");
+    msg(topicOf("verisure", "2NCE0002", "picture/set"), "D4");
+    CHECK_EQ(pendingCmd("2NCE0001"), 0xD1);
+    CHECK_EQ(pendingCmd("2NCE0002"), 0xD4);
+}
+
+/* ---- siren/fast_wake/set --------------------------------------------------------------------- */
+
+TEST(mqtt_siren_fast_wake_payloads) {
+    setup();
+    msg(topicOf("verisure", SIR, "siren/fast_wake/set"), "ON");
+    CHECK(downlinkGetSirenFastWake(SIR));
+    msg(topicOf("verisure", SIR, "siren/fast_wake/set"), "OFF");
+    CHECK(!downlinkGetSirenFastWake(SIR));
+    msg(topicOf("verisure", SIR, "siren/fast_wake/set"), " 1 ");
+    CHECK(downlinkGetSirenFastWake(SIR));
+    msg(topicOf("verisure", SIR, "siren/fast_wake/set"), "0");
+    CHECK(!downlinkGetSirenFastWake(SIR));
+    // other payloads change nothing
+    msg(topicOf("verisure", SIR, "siren/fast_wake/set"), "ON");
+    const char* const bad[] = {"on", "off", "true", "2", "", "ONN", "{\"state\":\"OFF\"}"};
+    for (const char* p : bad) {
+        msg(topicOf("verisure", SIR, "siren/fast_wake/set"), p);
+        CHECK(downlinkGetSirenFastWake(SIR));
+    }
+}
+
+TEST(mqtt_siren_fast_wake_bad_device_ids) {
+    const char* const bad[] = {"2S5F000", "2S5F00011", "2S5F00-1", "2NCE0001" /* a camera */, "ABCD0001", ""};
+    for (const char* d : bad) {
+        setup();
+        msg(std::string("verisure/") + d + "/siren/fast_wake/set", "ON");
+        CHECK(!downlinkGetSirenFastWake(d));
+        CHECK(!downlinkGetSirenFastWake(SIR));
+    }
+}
+
+TEST(mqtt_siren_fast_wake_off_wakes_a_siren_that_has_it_on) {
+    setup();
+    g_recPresent = true;
+    g_rec.lastTelem.fastWakeState = 2;                         // the siren reports fast_wake ON
+    msg(topicOf("verisure", SIR, "siren/fast_wake/set"), "OFF");
+    CHECK_EQ(g_wakes, 1);
+    CHECK_STR(g_wakeId, SIR);
+
+    setup();                                                   // reports OFF / unknown: no wake
+    g_recPresent = true;
+    g_rec.lastTelem.fastWakeState = 1;
+    msg(topicOf("verisure", SIR, "siren/fast_wake/set"), "OFF");
+    g_rec.lastTelem.fastWakeState = 0;
+    msg(topicOf("verisure", SIR, "siren/fast_wake/set"), "OFF");
+    CHECK_EQ(g_wakes, 0);
+
+    setup();                                                   // ON never wakes; an unknown siren neither
+    g_recPresent = true;
+    g_rec.lastTelem.fastWakeState = 2;
+    msg(topicOf("verisure", SIR, "siren/fast_wake/set"), "ON");
+    CHECK_EQ(g_wakes, 0);
+    g_recPresent = false;
+    msg(topicOf("verisure", SIR, "siren/fast_wake/set"), "OFF");
+    CHECK_EQ(g_wakes, 0);
+}
+
+TEST(mqtt_siren_fast_wake_off_no_wake_when_wake_budget_is_used_up) {
+    setup();
+    g_recPresent = true;
+    g_rec.lastTelem.fastWakeState = 2;
+    int guard = 0;
+    // the band 54 budget is 360 s per hour and a wake costs 3.335 ms: ~108k wakes
+    while (dutyCycleAllowGwWake((uint32_t)millis()) && guard++ < 200000) dutyCycleRecordGwWakeTx((uint32_t)millis());
+    REQUIRE(!dutyCycleAllowGwWake((uint32_t)millis()));
+    msg(topicOf("verisure", SIR, "siren/fast_wake/set"), "OFF");
+    CHECK_EQ(g_wakes, 0);
+    CHECK(!downlinkGetSirenFastWake(SIR));                     // the new setting (OFF) is applied anyway
+}
+
+/* ---- siren/set ------------------------------------------------------------------------------- */
+
+TEST(mqtt_siren_plain_payloads) {
+    Siren s = siren("ON");
+    CHECK_EQ(s.cmd, DOWNLINK_CMD_SIREN_ON);
+    CHECK_EQ(s.dur(), 60);
+    CHECK_EQ(s.tone(), 0);
+    s = siren(" 1 ");
+    CHECK_EQ(s.cmd, DOWNLINK_CMD_SIREN_ON);
+    CHECK_EQ(s.dur(), 60);
+    CHECK_EQ(siren("OFF").cmd, DOWNLINK_CMD_SIREN_OFF);
+    CHECK_EQ(siren("0").cmd, DOWNLINK_CMD_SIREN_OFF);
+    const char* const bad[] = {"", "on", "off", "yes", "2", "ONN", "ON,60", "state=ON", "[\"ON\"]", "null"};
+    for (const char* p : bad) CHECK_EQ(siren(p).cmd, 0);
+}
+
+TEST(mqtt_siren_json_state) {
+    CHECK_EQ(siren("{\"state\":\"ON\"}").cmd, DOWNLINK_CMD_SIREN_ON);
+    CHECK_EQ(siren("{\"state\":\"on\"}").cmd, DOWNLINK_CMD_SIREN_ON);
+    CHECK_EQ(siren("{\"state\":\"OFF\"}").cmd, DOWNLINK_CMD_SIREN_OFF);
+    CHECK_EQ(siren("{\"state\":\"off\"}").cmd, DOWNLINK_CMD_SIREN_OFF);
+    CHECK_EQ(siren("{ \"state\" : \"ON\" }").cmd, DOWNLINK_CMD_SIREN_ON);
+    CHECK_EQ(siren("{\"state\":\"On\"}").cmd, 0);
+    CHECK_EQ(siren("{\"state\":\"MAYBE\"}").cmd, 0);
+    CHECK_EQ(siren("{\"state\":\"\"}").cmd, 0);
+    CHECK_EQ(siren("{\"state\":1}").cmd, 0);
+    CHECK_EQ(siren("{}").cmd, 0);
+    CHECK_EQ(siren("{\"tone\":\"chime\"}").cmd, 0);            // a state is required
+    CHECK_EQ(siren("{\"duration\":30}").cmd, 0);
+    CHECK_EQ(siren("{").cmd, 0);
+}
+
+TEST(mqtt_siren_json_tone) {
+    Siren s = siren("{\"state\":\"ON\",\"tone\":\"alarm\"}");
+    CHECK_EQ(s.tone(), 0);
+    CHECK_EQ(s.dur(), 60);
+    const char* const names[] = {"alarm", "ding_dong", "chime", "double_beep", "beep", "tone"};
+    for (int i = 1; i < 6; i++) {
+        s = siren(std::string("{\"state\":\"ON\",\"tone\":\"") + names[i] + "\"}");
+        CHECK_EQ(s.cmd, DOWNLINK_CMD_SIREN_ON);
+        CHECK_EQ(s.tone(), i);
+        CHECK_EQ(s.dur(), 0);                                  // natural one-shot duration
+    }
+    s = siren("{\"state\":\"ON\",\"tone\":\"nonsense\"}");     // unknown tone name: the alarm tone
+    CHECK_EQ(s.cmd, DOWNLINK_CMD_SIREN_ON);
+    CHECK_EQ(s.tone(), 0);
+    CHECK_EQ(s.dur(), 60);
+    s = siren("{\"state\":\"ON\",\"tone\":\"Chime\"}");        // names are case sensitive
+    CHECK_EQ(s.tone(), 0);
+    s = siren("{\"state\":\"OFF\",\"tone\":\"chime\"}");
+    CHECK_EQ(s.cmd, DOWNLINK_CMD_SIREN_OFF);
+}
+
+TEST(mqtt_siren_json_duration) {
+    Siren s = siren("{\"state\":\"ON\",\"duration\":30}");
+    CHECK_EQ(s.dur(), 30);
+    CHECK_EQ(s.tone(), 0);
+    s = siren("{\"state\":\"ON\",\"tone\":\"beep\",\"duration\":30}");
+    CHECK_EQ(s.dur(), 30);
+    CHECK_EQ(s.tone(), 4);
+    s = siren("{\"state\":\"ON\",\"duration\":0}");            // alarm tone: default 60 s
+    CHECK_EQ(s.dur(), 60);
+    s = siren("{\"state\":\"ON\",\"tone\":\"chime\",\"duration\":0}");   // other tones: natural duration
+    CHECK_EQ(s.dur(), 0);
+    s = siren("{\"state\":\"ON\",\"duration\":180}");
+    CHECK_EQ(s.dur(), 180);
+    s = siren("{\"state\":\"ON\",\"duration\":181}");
+    CHECK_EQ(s.dur(), 180);
+    s = siren("{\"state\":\"ON\",\"duration\":500}");
+    CHECK_EQ(s.dur(), 180);
+    s = siren("{\"state\":\"ON\",\"duration\":99999999999999999999}");   // no overflow
+    CHECK_EQ(s.dur(), 180);
+    s = siren("{ \"state\" : \"ON\" , \"duration\" : 45 }");
+    CHECK_EQ(s.dur(), 45);
+    s = siren("{\"duration\":45,\"state\":\"ON\"}");
+    CHECK_EQ(s.dur(), 45);
+    s = siren("{\"state\":\"ON\",\"duration\":null}");
+    CHECK_EQ(s.cmd, DOWNLINK_CMD_SIREN_ON);
+    CHECK_EQ(s.dur(), 60);
+    s = siren("{\"state\":\"ON\",\"tone\":\"chime\",\"duration\":null}");
+    CHECK_EQ(s.dur(), 0);
+    s = siren("{\"state\":\"ON\",\"duration\":null }");
+    CHECK_EQ(s.cmd, DOWNLINK_CMD_SIREN_ON);
+}
+
+TEST(mqtt_siren_json_bad_duration_is_refused) {
+    const char* const bad[] = {
+        "{\"state\":\"ON\",\"duration\":\"30\"}",     // quoted
+        "{\"state\":\"ON\",\"duration\":-5}",
+        "{\"state\":\"ON\",\"duration\":abc}",
+        "{\"state\":\"ON\",\"duration\":30x}",
+        "{\"state\":\"ON\",\"duration\":3 0}",
+        "{\"state\":\"ON\",\"duration\":nullx}",
+        "{\"state\":\"ON\",\"duration\":true}",
+        "{\"state\":\"ON\",\"duration\":",             // value missing
+        "{\"state\":\"ON\",\"duration\"",              // no colon
+        "{\"state\":\"ON\",\"duration\":30.5}",
+    };
+    for (const char* p : bad) CHECK_EQ(siren(p).cmd, 0);
+}
+
+TEST(mqtt_siren_bad_device_ids_and_topics) {
+    const char* const bad[] = {"2S5F000", "2S5F00011", "2S5F00-1", "2NCE0001" /* a camera */, "ABCD0001", ""};
+    for (const char* d : bad) {
+        setup();
+        msg(std::string("verisure/") + d + "/siren/set", "ON");
+        CHECK_EQ(pendingCmd(d), 0);
+        CHECK_EQ(pendingCmd(SIR), 0);
+    }
+    setup();
+    msg("verisure/siren/set", "ON");
+    msg("verisure/2S5F0001siren/set", "ON");
+    msg("verisure/2S5F0001/siren/set/x", "ON");
+    msg("verisure/2S5F0001/siren", "ON");
+    CHECK_EQ(pendingCmd(SIR), 0);
+}
+
+TEST(mqtt_siren_on_wakes_only_with_fast_wake_enabled) {
+    setup();
+    msg(topicOf("verisure", SIR, "siren/set"), "ON");
+    CHECK_EQ(g_wakes, 0);                                      // fast_wake off (default)
+
+    setup();
+    downlinkSetSirenFastWake(SIR, true);
+    msg(topicOf("verisure", SIR, "siren/set"), "ON");
+    CHECK_EQ(g_wakes, 1);
+    CHECK_STR(g_wakeId, SIR);
+    msg(topicOf("verisure", SIR, "siren/set"), "garbage");      // refused: no second wake
+    CHECK_EQ(g_wakes, 1);
+}
+
+TEST(mqtt_unrelated_and_bad_input_never_publishes_or_queues) {
+    setup();
+    const char* const topics[] = {"verisure/gateway/state", "verisure/2NCE0001/state", "verisure/2NCE0001/image",
+                                  "verisure/status", "verisure/+/picture/set", "verisure/#"};
+    for (const char* t : topics) msg(t, "D1");
+    msg(topicOf("verisure", CAM, "picture/set"), "D1" + std::string(200, '!'));
+    CHECK(s_mqttClient.published.empty());
+    CHECK(!downlinkArmed());
+    CHECK_EQ(pendingCmd(CAM), 0);
+    CHECK_EQ(g_wakes, 0);
+}
