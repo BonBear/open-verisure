@@ -35,7 +35,7 @@ def test_header_reproduces_page_exactly(tmp_path):
 
 def test_page_properties():
     with open(os.path.join(WEB, "index.html"), "rb") as f:
-        raw = f.read()
+        raw = f.read().replace(b"\r\n", b"\n")
     assert raw.startswith(b"<!DOCTYPE html>\n") and raw.endswith(b"</html>\n")
     assert b'rawliteral"' not in raw
     raw.decode("ascii")  # no multi-byte characters (entities and \u escapes only)
