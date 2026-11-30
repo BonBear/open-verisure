@@ -253,14 +253,20 @@ static void send_status(uint8_t status)
 {
   const uint8_t flags = (s_first && s_rst == PKT_RST_POWER_ON) ? PKT_FLAG_BOOT : 0u;
 
-  if (ctr_log_reserve(s_ctr) && send_packet(s_ctr, flags, s_rst, status)) {
-    g_tx_ok++;
+  if (ctr_log_reserve(s_ctr)) {
+    s_first = false;
+    if (send_packet(s_ctr, flags, s_rst, status)) {
+      g_tx_ok++;
+    } else {
+      g_tx_fail++;
+    }
   } else {
     g_tx_fail++;
   }
   g_last_ctr = s_ctr;
-  s_ctr++;                       /* a failed send also uses up its counter value */
-  s_first = false;
+  if (s_ctr < UINT32_MAX) {
+    s_ctr++;                     /* a failed send also uses up its counter value */
+  }
 }
 
 /* Event: EVENT_REPEATS packets with the same status (no heartbeat bit), jittered gaps. */
@@ -295,9 +301,12 @@ static void handle_button(void)
   }
   send_event(pressed ? PKT_SMOKE_TEST : 0u);
   if (pressed) {
-    /* Chirp as feedback (bench-confirmed) after the event: during the ~100 ms sound the post-TX
-     * battery reading would sag and could trigger the low-battery flag or the DC-DC bypass. */
-    (void)ic301_play(0x0Bu, 0x0Cu);
+    /* Chirp as feedback (bench-confirmed) after the event, then wait for it to finish (~100 ms)
+     * so a quick button release does not measure battery_read_mv() under the ~73 mA chirp load
+     * and trigger the low-battery flag or DC-DC bypass. */
+    if (ic301_play(0x0Bu, 0x0Cu)) {
+      (void)ic301_wait_idle_ms(150u);
+    }
   }
 }
 

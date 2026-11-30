@@ -56,6 +56,7 @@ uint32_t g_host_flash[2u * PAGE_WORDS];
 static int s_fail_write_at = -1;   /* fail the n-th MSC_WriteWord (0-based), -1 = never */
 static bool s_fail_all_writes;      /* every write returns an error */
 static int s_stuck_write_at = -1;   /* the n-th write reports OK but does not change the flash */
+static bool s_stuck_all_writes;     /* every write reports OK without changing the flash */
 static int s_fail_erase_at = -1;
 static int s_writes, s_erases;
 static int s_msc_open;
@@ -68,6 +69,7 @@ static void flash_reset(void)
   memset(g_host_flash, 0xFF, sizeof(g_host_flash));
   s_fail_write_at = s_fail_erase_at = s_stuck_write_at = -1;
   s_fail_all_writes = false;
+  s_stuck_all_writes = false;
   s_writes = s_erases = s_msc_open = 0;
   ctr_log_test_reset();              /* each test starts like a fresh boot */
 }
@@ -89,7 +91,7 @@ MSC_Status_TypeDef MSC_WriteWord(uint32_t *address, void const *data, uint32_t n
   if (s_fail_all_writes || n == s_fail_write_at) {
     return mscReturnTimeOut;
   }
-  if (n == s_stuck_write_at) {
+  if (s_stuck_all_writes || n == s_stuck_write_at) {
     return mscReturnOk;              /* reports success, flash unchanged: readback must catch it */
   }
   uint32_t v;
@@ -252,13 +254,25 @@ static void test_policy_deadlines(void)
 
 /* ---------------------------------------------------------------- ctr_log.c */
 
+static uint32_t expected_ctr_word(uint32_t block)
+{
+  uint8_t zeros = 24u;
+  uint32_t v = block & 0x00FFFFFFu;
+
+  while (v != 0u) {
+    zeros--;
+    v &= (v - 1u);
+  }
+  return ((uint32_t)zeros << 24) | (block & 0x00FFFFFFu);
+}
+
 static void test_ctr_first_boot(void)
 {
   uint32_t ctr = 0;
   flash_reset();
   CHECK(ctr_log_init(&ctr));
   CHECK_EQ(ctr, 1u << 8);                 /* block 0 is never used */
-  CHECK_EQ(page_a()[0], 1u);
+  CHECK_EQ(page_a()[0], expected_ctr_word(1u));
   CHECK_EQ(s_msc_open, 0);
   /* counters inside the logged block need no flash write */
   const int w = s_writes;
@@ -273,10 +287,10 @@ static void test_ctr_reboot_continues(void)
   flash_reset();
   CHECK(ctr_log_init(&ctr));
   CHECK(ctr_log_reserve(ctr + 256u));     /* next block gets logged */
-  CHECK_EQ(page_a()[1], 2u);
+  CHECK_EQ(page_a()[1], expected_ctr_word(2u));
   CHECK(ctr_log_init(&ctr));              /* "reboot": never reuse a sent block */
   CHECK_EQ(ctr, 3u << 8);
-  CHECK_EQ(page_a()[2], 3u);
+  CHECK_EQ(page_a()[2], expected_ctr_word(3u));
 }
 
 static void test_ctr_never_backwards(void)
@@ -294,15 +308,15 @@ static void test_ctr_page_rollover(void)
   uint32_t ctr = 0;
   flash_reset();
   for (uint32_t i = 0; i < PAGE_WORDS; i++) {
-    page_a()[i] = i + 1u;                 /* page A full, newest block = PAGE_WORDS */
+    page_a()[i] = expected_ctr_word(i + 1u);   /* page A full, newest block = PAGE_WORDS */
   }
   CHECK(ctr_log_init(&ctr));
   CHECK_EQ(ctr, (PAGE_WORDS + 1u) << 8);
-  CHECK_EQ(page_b()[0], PAGE_WORDS + 1u); /* written to the other page first ... */
-  CHECK_EQ(page_a()[0], 0xFFFFFFFFu);     /* ... then the full page is erased */
+  CHECK_EQ(page_b()[0], expected_ctr_word(PAGE_WORDS + 1u)); /* written to the other page first */
+  CHECK_EQ(page_a()[0], 0xFFFFFFFFu);                        /* then the full page is erased */
   CHECK(ctr_log_init(&ctr));
   CHECK_EQ(ctr, (PAGE_WORDS + 2u) << 8);
-  CHECK_EQ(page_b()[1], PAGE_WORDS + 2u);
+  CHECK_EQ(page_b()[1], expected_ctr_word(PAGE_WORDS + 2u));
 }
 
 static void test_ctr_power_cut_during_rollover(void)
@@ -310,11 +324,11 @@ static void test_ctr_power_cut_during_rollover(void)
   uint32_t ctr = 0;
   flash_reset();
   for (uint32_t i = 0; i < PAGE_WORDS; i++) {
-    page_a()[i] = i + 1u;
+    page_a()[i] = expected_ctr_word(i + 1u);
   }
   s_fail_erase_at = 0;                    /* B written, erase of A "lost" (power cut) */
   CHECK(!ctr_log_init(&ctr));
-  CHECK_EQ(page_b()[0], PAGE_WORDS + 1u);
+  CHECK_EQ(page_b()[0], expected_ctr_word(PAGE_WORDS + 1u));
   s_fail_erase_at = -1;
   CHECK(ctr_log_init(&ctr));              /* both pages hold data: highest block wins */
   CHECK_EQ(ctr, (PAGE_WORDS + 2u) << 8);
@@ -331,16 +345,18 @@ static void test_ctr_failed_write(void)
   CHECK_EQ(page_a()[0], 0xFFFFFFFFu);
   s_fail_all_writes = false;
   CHECK(ctr_log_reserve(ctr));            /* flash works again: the block is logged first */
-  CHECK_EQ(page_a()[0], 1u);
+  CHECK_EQ(page_a()[0], expected_ctr_word(1u));
 }
 
 static void test_ctr_write_not_sticking(void)
 {
   uint32_t ctr = 0;
   flash_reset();
-  s_stuck_write_at = 0;                   /* MSC says OK, the word stays erased */
-  CHECK(!ctr_log_init(&ctr));             /* the readback refuses it */
+  s_stuck_all_writes = true;              /* MSC says OK, the word stays erased */
+  CHECK(!ctr_log_init(&ctr));             /* the readback refuses every retry */
   CHECK_EQ(page_a()[0], 0xFFFFFFFFu);
+  CHECK_EQ(page_a()[1], 0xFFFFFFFFu);
+  CHECK_EQ(page_a()[2], 0xFFFFFFFFu);
 }
 
 static void test_ctr_rollover_onto_stale_page(void)
@@ -351,12 +367,12 @@ static void test_ctr_rollover_onto_stale_page(void)
   uint32_t ctr = 0;
   flash_reset();
   for (uint32_t i = 0; i < PAGE_WORDS; i++) {
-    page_a()[i] = i + 1u;
-    page_b()[i] = PAGE_WORDS + i + 1u;
+    page_a()[i] = expected_ctr_word(i + 1u);
+    page_b()[i] = expected_ctr_word(PAGE_WORDS + i + 1u);
   }
   CHECK(ctr_log_init(&ctr));
   CHECK_EQ(ctr, (2u * PAGE_WORDS + 1u) << 8);
-  CHECK_EQ(page_a()[0], 2u * PAGE_WORDS + 1u);
+  CHECK_EQ(page_a()[0], expected_ctr_word(2u * PAGE_WORDS + 1u));
   CHECK_EQ(page_a()[1], 0xFFFFFFFFu);
   CHECK_EQ(page_b()[0], 0xFFFFFFFFu);
 }
@@ -365,18 +381,87 @@ static void test_ctr_corrupt_word_ignored(void)
 {
   uint32_t ctr = 0;
   flash_reset();
-  page_a()[0] = 5u;
-  page_a()[1] = 0x12345678u;              /* above CTR_BLOCK_MAX: not a block, e.g. a torn write */
+  page_a()[0] = expected_ctr_word(5u);
+  page_a()[1] = 0x12345678u;              /* invalid Berger check byte: ignored */
   CHECK(ctr_log_init(&ctr));
   CHECK_EQ(ctr, 6u << 8);
-  CHECK_EQ(page_a()[2], 6u);
+  CHECK_EQ(page_a()[2], expected_ctr_word(6u));
+}
+
+static void test_ctr_torn_write_rejected(void)
+{
+  uint32_t ctr = 0;
+  flash_reset();
+  page_a()[0] = expected_ctr_word(5u);
+  page_a()[1] = 0x00FFFFFFu;              /* torn write above CTR_BLOCK_MAX (check byte 0 matches) */
+  page_a()[2] = 0x18000010u;              /* wrong Berger check byte (24 for block 16, expected 23) */
+  page_a()[3] = 0x18000000u;              /* block 0 with valid Berger check: still forbidden */
+  page_a()[4] = expected_ctr_word(7u);    /* valid entry after torn words */
+  CHECK(ctr_log_init(&ctr));
+  CHECK_EQ(ctr, 8u << 8);
+  CHECK_EQ(page_a()[5], expected_ctr_word(8u));
+
+  /* A page containing only a torn write still boots cleanly at block 1. */
+  flash_reset();
+  page_a()[0] = 0x00FFFFFFu;
+  CHECK(ctr_log_init(&ctr));
+  CHECK_EQ(ctr, 1u << 8);
+  CHECK_EQ(page_a()[1], expected_ctr_word(1u));
+}
+
+static void test_ctr_partially_erased_page_erased(void)
+{
+  uint32_t ctr = 0;
+  flash_reset();
+  for (uint32_t i = 0; i < PAGE_WORDS; i++) {
+    page_a()[i] = expected_ctr_word(i + 1u);
+  }
+  /* Simulate interrupted erase on page B: w[0] is erased, stale data remains later in page. */
+  page_b()[10] = expected_ctr_word(1u);
+  page_b()[20] = 0x12345678u;
+
+  CHECK(ctr_log_init(&ctr));
+  CHECK_EQ(ctr, (PAGE_WORDS + 1u) << 8);
+  CHECK_EQ(s_erases, 2);                  /* B erased before writing, then A erased */
+  CHECK_EQ(page_b()[0], expected_ctr_word(PAGE_WORDS + 1u));
+  CHECK_EQ(page_b()[10], 0xFFFFFFFFu);
+  CHECK_EQ(page_b()[20], 0xFFFFFFFFu);
+  CHECK_EQ(page_a()[0], 0xFFFFFFFFu);
+}
+
+static void test_ctr_stuck_slot_skipped_and_retried(void)
+{
+  uint32_t ctr = 0;
+  flash_reset();
+  s_stuck_write_at = 0;                   /* slot 0 fails to stick; retry succeeds in slot 1 */
+  CHECK(ctr_log_init(&ctr));
+  CHECK_EQ(ctr, 1u << 8);
+  CHECK_EQ(page_a()[0], 0xFFFFFFFFu);
+  CHECK_EQ(page_a()[1], expected_ctr_word(1u));
+
+  /* Reboot: full-page scan must not stop at page_a()[0] == 0xFFFFFFFFu. */
+  ctr_log_test_reset();
+  CHECK(ctr_log_init(&ctr));
+  CHECK_EQ(ctr, 2u << 8);
+  CHECK_EQ(page_a()[2], expected_ctr_word(2u));
+
+  /* Stuck last slot in page A must ping-pong onto page B and then erase page A. */
+  flash_reset();
+  for (uint32_t i = 0; i < PAGE_WORDS - 1u; i++) {
+    page_a()[i] = expected_ctr_word(i + 1u);
+  }
+  s_stuck_write_at = 0;
+  CHECK(ctr_log_init(&ctr));
+  CHECK_EQ(ctr, PAGE_WORDS << 8);
+  CHECK_EQ(page_b()[0], expected_ctr_word(PAGE_WORDS));
+  CHECK_EQ(page_a()[0], 0xFFFFFFFFu);
 }
 
 static void test_ctr_exhausted(void)
 {
   uint32_t ctr = 0;
   flash_reset();
-  page_a()[0] = 0x00FFFFFFu;              /* last block used: nothing may be sent any more */
+  page_a()[0] = expected_ctr_word(0x00FEFFFFu); /* last valid block used: nothing may be sent */
   CHECK(!ctr_log_init(&ctr));
   CHECK_EQ(page_a()[1], 0xFFFFFFFFu);
 }
@@ -402,6 +487,9 @@ int main(void)
   RUN(test_ctr_write_not_sticking);
   RUN(test_ctr_rollover_onto_stale_page);
   RUN(test_ctr_corrupt_word_ignored);
+  RUN(test_ctr_torn_write_rejected);
+  RUN(test_ctr_partially_erased_page_erased);
+  RUN(test_ctr_stuck_slot_skipped_and_retried);
   RUN(test_ctr_exhausted);
   printf("%d tests, %d failures\n", g_tests, g_failures);
   return g_failures ? 1 : 0;
