@@ -119,28 +119,33 @@ downlink is sent with PKTLEN 24 and the CRC on, then back to 58.
 
 Picture chunks are placed by their number; missing chunks stay zero. A picture ends with its last
 chunk, the first chunk of the next picture, a poll from the camera, or 5 s of silence ("end lost",
-an EOI is added). **Resend:** if a full picture (0x82) has missing chunks it is published anyway,
+an EOI is added). **Resend:** if a full picture (0x82) has missing chunks it is held while resend
+runs (so an MQTT publish does not delay the next poll answer),
 and with the answer to the camera's next poll (which comes right after the picture) the gateway
 asks for the missing chunks among the 32 from the first missing one (a bitmap, so chunks it
 already has are not sent again); the camera sends them as 0x83 and polls again, until the
 picture is complete (at most 40 rounds / 60 s). On the bench with every 7th chunk dropped, a
 640x480 picture (70 of 493 chunks missing) was complete after 14 rounds in 2.2 s (32 rounds
-with the earlier runs of 16). The complete picture is then
-stored and published as usual. A full 320x240 picture with a COM id becomes the base for deltas;
+with the earlier runs of 16). The complete picture replaces the held buffer and is
+stored and published as usual (if resend gives up or is cancelled, the first-pass picture with holes
+is published then). A full 320x240 picture with a COM id becomes the base for deltas;
 grayscale pictures without an id are kept apart (the web page shows the newest); 640x480 pictures
 are kept apart.
 
 ## 4. Radio downlink (gateway → camera)
 
 An answer to every poll within ~0.1 s, 24 bytes: ID + an AES block with the plain text
-`'D' 'L' ctr(4) armed cmd first(2) map(4) 'V' 'S'`. `ctr` is the poll's 32-bit counter (big
+`'D' 'L' ctr(4) armed cmd param(6) 'V' 'S'`. `ctr` is the poll's 32-bit counter (big
 endian); the camera accepts an answer only if it is the counter of its own last poll, and since
 the counter never repeats, a recorded answer never fits again. (Until 2026-11-17 the answer
 carried the poll's 16-bit seq and a 16-bit challenge.) The gateway answers only polls in the
 counter format. `cmd`: 0 = none, 0xD1–0xD6 = take a picture, 0xE8 = HOLD (service: Blackfin on
-for ~10 min without a picture, for JTAG flashing; MQTT `HOLD`), 0xF0 = resend: chunk `first + i`
-for every bit i set in `map` (byte 10 bit 0 = i 0, little endian); `first` and `map` are 0
-otherwise. The gateway sends a new command only in the answer to a poll without the ACK bit, so
+for ~10 min without a picture, for JTAG flashing; MQTT `HOLD`), 0xF0 = resend (`param` = `first(2)` +
+`map(4)`: chunk `first + i` for every bit i set in `map`, byte 10 bit 0 = i 0, little endian),
+0xA0/0xA1 = siren OFF/ON (`param[0]` = tone, `param[1]` = duration in seconds). For all other commands
+(`0`, `0xD1..0xD6`, `0xE8`, `0xBB`/`0xB1` picture-token handshakes), `param[0]` (byte 8) carries
+picture-channel/token flags (`DL_FLAG_*`), `param[1]` (byte 9) is the PCH channel, `param[2]` (byte 10)
+carries siren flags (`DL_SFLAG_*`), and bytes 11–13 are 0. The gateway sends a new command only in the answer to a poll without the ACK bit, so
 after an answer to an ACK poll that carried no command the camera polls once more after ~2 s
 (`BF_ACK_POLL_TICKS`): after a good picture, a command queued meanwhile arrives while the
 Blackfin still holds the delta reference (within `BF_KEEP_ON_S`).

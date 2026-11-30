@@ -81,3 +81,33 @@ def test_edges_listing(tmp_path, capsys):
 def test_bad_channel(tmp_path):
     p = write_capture(tmp_path, [0x01])
     assert dec.main([str(p), "--channel", "5"]) == 2
+
+
+def test_empty_csv_and_header_only_return_error(tmp_path, capsys):
+    empty = tmp_path / "empty.csv"
+    empty.write_text("", encoding="utf-8")
+    assert dec.main([str(empty)]) == 2
+    assert "empty CSV" in capsys.readouterr().err
+
+    hdr_only = tmp_path / "hdr.csv"
+    hdr_only.write_text("Time [s],Channel 0\n", encoding="utf-8")
+    assert dec.main([str(hdr_only)]) == 2
+    assert "no data rows" in capsys.readouterr().err
+
+
+def test_utf8_bom_csv_decodes(tmp_path, capsys):
+    p = write_capture(tmp_path, [0x81, 0x0B])
+    raw = p.read_text(encoding="utf-8")
+    p.write_bytes(("\ufeff" + raw).encode("utf-8"))
+    assert dec.main([str(p), "--channel", "1"]) == 0
+    out = capsys.readouterr().out
+    assert "0x81" in out and "0x0B" in out
+
+
+def test_invalid_baud_and_max_edges(tmp_path, capsys):
+    p = write_capture(tmp_path, [0x01])
+    assert dec.main([str(p), "--baud", "0"]) == 2
+    assert "--baud" in capsys.readouterr().err
+    assert dec.main([str(p), "--baud", "-9600"]) == 2
+    assert dec.main([str(p), "--edges", "--max-edges", "-1"]) == 2
+    assert "--max-edges" in capsys.readouterr().err

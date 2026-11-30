@@ -1,8 +1,9 @@
 # Survey of other Verisure devices
 
-Hardware survey of three additional Verisure devices. The **Siren (`GW-SI`)** now has working
-OpenVerisure firmware ([SIREN/firmware/README.md](../SIREN/firmware/README.md)); the smoke detector
-and voicebox remain research-only. Each device has a README and a bench worksheet.
+Hardware survey of three additional Verisure devices. The **Siren (`GW-SI`)** has working
+OpenVerisure firmware ([SIREN/firmware/README.md](../SIREN/firmware/README.md)), the **Smoke
+detector (`GW-SD3`)** has working RF firmware in progress ([SMOKE_DETECTOR/firmware/README.md](../SMOKE_DETECTOR/firmware/README.md)),
+and the **Voicebox (`GW-AUD-VB`)** remains research-only. Each device has a README and a bench worksheet.
 
 | | Smoke detector GW-SD3 | Voicebox GW-AUD-VB | Siren GW-SI |
 | :--- | :--- | :--- | :--- |
@@ -22,8 +23,8 @@ and voicebox remain research-only. Each device has a README and a bench workshee
 ## What the photos already tell
 
 - None of the three uses the CC1110 SoC of the door sensor and the camera. The siren uses the same
-  CC1101 as our gateway. The voicebox and the smoke detector use Silicon Labs radios. All three
-  probably share the 868.950 MHz link, but that has to be confirmed by listening.
+  CC1101 as our gateway, and both the siren and smoke detector are confirmed on 868.950 MHz. The
+  voicebox uses a Silicon Labs Si4460 radio (868.950 MHz still to be confirmed on the bench).
 - The smoke detector is the easiest place to start: its SWD and UART pads are labelled, and it has a
   standard Cortex-M debug port.
 - The MSP430 boards (siren, voicebox) need the JTAG pads found by continuity first. The siren's
@@ -46,9 +47,9 @@ and voicebox remain research-only. Each device has a README and a bench workshee
 
 ## Photo requests
 
-Parts that cannot be identified from the current photos are listed as a checklist in each README
-under "Photo requests": [smoke detector](../SMOKE_DETECTOR/README.md#photo-requests) and
-[voicebox](../VOICEBOX/README.md#photo-requests).
+Parts that cannot be identified from the current photos are listed as a checklist in the
+[voicebox README](../VOICEBOX/README.md#photo-requests) (smoke detector parts are already mapped in
+[SMOKE_DETECTOR/README.md](../SMOKE_DETECTOR/README.md)).
 Take the new photos, put them in the device's folder, tick the item and the survey is updated from
 them.
 

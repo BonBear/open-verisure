@@ -19,7 +19,7 @@ If you have unused sensors, you can contribute by:
 * Mapping test pads and debug headers (J2 / ISP)
 * Identifying pin connections for sensors, LEDs, buttons, and crystals
 * Dumping factory firmware for cryptographic and protocol analysis
-* Developing new firmware under a dedicated directory (e.g. `VerisureSmokeDetector/`, `VerisureMotionSensor/`)
+* Developing new firmware under a dedicated directory (e.g. `MD_CAM/`, `SIREN/`, `SMOKE_DETECTOR/`, `VOICEBOX/`)
 
 ### 2. Improving Gateway & Integrations
 * Extending Home Assistant MQTT discovery options (e.g. device triggers, actions, sensitivity controls)
@@ -71,6 +71,7 @@ If you have unused sensors, you can contribute by:
    * Verify that the door sensor compiles: `python VerisureDoorSensor/build_and_flash.py --compile-only`.
    * Verify that the camera firmware compiles (SDCC, `MD_CAM/build_and_flash_md_cam.py`).
    * Verify that `868Receiver` builds with PlatformIO (`pio run -d 868Receiver`).
+   * Verify that `SIREN/firmware` builds (`pio run -d SIREN/firmware -e siren_f149_ci`) and `SMOKE_DETECTOR/firmware` builds (`make -C SMOKE_DETECTOR/firmware`).
    * Run the gateway host unit tests (`make -C 868Receiver/test_host`).
    * Run the counter log host tests (`make -C cc1110_common/test_host`).
    * Run the Python script tests (`python -m pytest tests`).

@@ -47,10 +47,15 @@ def write_config(device_id: str, config_h: str, master_hex: Optional[str] = None
         dev = derive_key.clean_device_id(device_id)
     except ValueError as e:
         sys.exit(f"[-] {e}")
-    mk = master_hex or derive_key.get_master_key_from_secrets()
+    mk = master_hex if master_hex is not None else derive_key.get_master_key_from_secrets()
     if not mk:
         sys.exit("[-] No master key: put MASTER_KEY_HEX in 868Receiver/src/secrets.h")
-    key = bytes.fromhex(mk)
+    try:
+        key = bytes.fromhex(mk.strip())
+    except ValueError:
+        sys.exit("[-] Error: Master key must be 32 hex characters.")
+    if len(key) != 16:
+        sys.exit(f"[-] Error: Master key must be 16 bytes (32 hex characters), got {len(key)} bytes.")
     print(f"[+] Master key check value {key_check_value(key)} "
           "(must match 'Master Key : set (check value ...)' in the gateway's status command)")
     if key == bytes.fromhex(derive_key.DEFAULT_MASTER_KEY_HEX):
@@ -203,18 +208,19 @@ def counter_seed(gateway: str, device_id: str, no_seed: bool = False,
         return 1
     try:
         data = replay_query(gateway, device_id)
+        if not data["known"]:
+            gw_seed = 1
+            print(f"[+] Gateway has no counter for {device_id} yet: counter starts at block 1")
+        else:
+            gw_ctr = int(data["counter"])
+            gw_seed = (gw_ctr >> 8) + 2
+            print(f"[+] Gateway's last counter for {device_id}: {gw_ctr}; device starts at block {gw_seed}")
     except Exception as e:
         print(f"[-] No counter seed from the gateway {gateway}: {e}")
         print("    Use --gateway http://<gateway IP> or http://verisure-gateway.local (the gateway answers")
         print("    only to its own names), or --no-seed (counter restarts at block 1, then run")
         print(f"    'replay reset {device_id}' on the gateway).")
         sys.exit(1)
-    if not data["known"]:
-        gw_seed = 1
-        print(f"[+] Gateway has no counter for {device_id} yet: counter starts at block 1")
-    else:
-        gw_seed = (int(data["counter"]) >> 8) + 2
-        print(f"[+] Gateway's last counter for {device_id}: {data['counter']}; device starts at block {gw_seed}")
 
     seed = gw_seed
     if serial_port:
@@ -252,9 +258,9 @@ def replay_counter(gateway: str, device_id: str) -> Optional[int]:
     """The gateway's last accepted counter of a device, 0 if it has none yet, None on any error."""
     try:
         data = replay_query(gateway, device_id)
+        return int(data["counter"]) if data["known"] else 0
     except Exception:
         return None
-    return int(data["counter"]) if data["known"] else 0
 
 
 def wait_for_device(gateway: str, device_id: str, seed: int, timeout: float = 90) -> bool:

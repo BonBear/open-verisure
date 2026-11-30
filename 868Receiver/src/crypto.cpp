@@ -237,7 +237,6 @@ bool cryptoProcessBigPacket(const uint8_t* rxBuf56, const uint8_t masterKey[16],
         gatewayDiagNoteRejected(devId);
         return false;
     }
-    g_gatewayDiag.authOk++;
     // Replay check: every chunk carries the 32-bit counter of its picture's start packet (0xB2),
     // low 16 bits in [0..1], high 16 bits in [46..47] (where 'VS' used to be; it is also the
     // integrity check of the last CBC block). The full value is rebuilt from the device's last
@@ -254,8 +253,13 @@ bool cryptoProcessBigPacket(const uint8_t* rxBuf56, const uint8_t masterKey[16],
     int16_t d = (int16_t)(num - (uint16_t)sess->lastCtr);
     uint32_t tag = sess->lastCtr + (int32_t)d;
     bool resent = plain[2] == 0x83;
-    if (plain[46] != (uint8_t)(tag >> 24) || plain[47] != (uint8_t)(tag >> 16) ||
-        d > PIC_TAG_AHEAD || d < -PIC_TAG_BEHIND ||
+    if (plain[46] != (uint8_t)(tag >> 24) || plain[47] != (uint8_t)(tag >> 16)) {
+        g_gatewayDiag.authFail++;
+        gatewayDiagNoteRejected(devId);
+        return true;            // handled (dropped), not a 24-byte packet
+    }
+    g_gatewayDiag.authOk++;
+    if (d > PIC_TAG_AHEAD || d < -PIC_TAG_BEHIND ||
         (resent ? !sess->hasPicTag || sess->picTagRetired || tag != sess->picTag
                 : sess->hasPicTag && ((int32_t)(tag - sess->picTag) < 0 ||
                                       ((sess->picTagRetired || sess->picTagResendOnly) && tag == sess->picTag)))) {
@@ -426,8 +430,8 @@ bool cryptoProcessPacket(const uint8_t* rxBuf24, int rssi, uint8_t lqi, const ui
             if (sess->hasLastSeq && !isPor) {
                 // Handle 16-bit modular sequence wraparound:
                 // Reject duplicate or stale packets (diff <= 0)
-                int32_t diff = (int32_t)seq - (int32_t)sess->lastSeq;
-                if (diff <= 0 && diff > -32768) {
+                int16_t diff = (int16_t)(seq - sess->lastSeq);
+                if (diff <= 0) {
                     return replayDrop(devId); // Stale or replayed packet!
                 }
             }

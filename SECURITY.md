@@ -14,7 +14,7 @@ This project handles wireless alarm hardware and radio transmissions. While we i
 * Prefer `secrets.h` over typing the key on the setup access point's page: the access point `Verisure-Gateway` has a password unique to each gateway (derived from its MAC, or `DEFAULT_AP_PASS` in `secrets.h`; shown only on the serial console), but its page is plain HTTP, so anyone who knows or cracks that password and is in Wi-Fi range can read what you send. Do the setup where nobody else can listen.
 
 ### 2. Keep Credentials Local
-* `VerisureDoorSensor/config.h`, `MD_CAM/firmware/config.h` and `868Receiver/src/secrets.h` are git-ignored.
+* `VerisureDoorSensor/config.h`, `MD_CAM/firmware/config.h`, `SIREN/firmware/include/config.h`, `SMOKE_DETECTOR/firmware/src/config.h` and `868Receiver/src/secrets.h` are git-ignored.
 * Photos committed to the repository must have their metadata removed first (phone photos carry
   the GPS position in EXIF).
 * **Never force-add or commit these files to a public repository!**

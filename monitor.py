@@ -54,16 +54,11 @@ def parse_arguments():
     port = args.port or os.environ.get("RECEIVER_PORT")
     duration = args.duration
 
-    if args.pos_args:
-        # First positional argument can be duration
-        if len(args.pos_args) >= 1:
-            try:
-                duration = int(args.pos_args[0])
-            except ValueError:
-                port = args.pos_args[0]
-        # Second positional argument can be port
-        if len(args.pos_args) >= 2:
-            port = args.pos_args[1]
+    for arg in args.pos_args:
+        try:
+            duration = int(arg)
+        except ValueError:
+            port = arg
 
     if duration is None:
         duration = 0  # Default to continuous
@@ -96,13 +91,21 @@ def main():
         while True:
             if duration > 0 and (time.time() - t0 >= duration):
                 break
-            line = ser.readline().decode('utf-8', errors='replace').strip()
+            try:
+                raw = ser.readline()
+            except (serial.SerialException, OSError) as e:
+                print(f"\n[-] Serial read error (device disconnected or rebooted): {e}")
+                break
+            line = raw.decode('utf-8', errors='replace').strip()
             if line:
                 print(line)
     except KeyboardInterrupt:
         print("\nCancelled by user.")
     finally:
-        ser.close()
+        try:
+            ser.close()
+        except (serial.SerialException, OSError):
+            pass
         print("\n" + "=" * 65)
         print("  Monitoring finished.")
         print("=" * 65)

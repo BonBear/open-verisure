@@ -1,10 +1,12 @@
-"""derive_key.py: KDF test vector, device ID cleaning, secrets.h parsing, config.h output."""
+"""derive_key.py and port_selector.py unit tests."""
 import sys
+import types
 
 import pytest
 
 import cc1110_tools
 import derive_key
+import port_selector
 from conftest import TEST_CHECK_VALUE, TEST_DEVICE_ID, TEST_DEVICE_KEY_HEX, TEST_MASTER_HEX
 
 
@@ -124,3 +126,28 @@ def test_write_config_header_parseable(tmp_path):
     assert "static const __code uint8_t DEVICE_AES_KEY[16]" in text
     body = text.split("DEVICE_AES_KEY[16] = {", 1)[1].split("};", 1)[0]
     assert bytes(int(b, 16) for b in body.replace(",", " ").split()) == key
+
+
+def test_main_out_bare_filename(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("VERISURE_MASTER_KEY", raising=False)
+    _run_main(monkeypatch, capsys, "--master-key", TEST_MASTER_HEX, "--id", TEST_DEVICE_ID, "--out", "config.h")
+    out = tmp_path / "config.h"
+    assert out.is_file()
+    assert cc1110_tools.config_device_id(str(out)) == TEST_DEVICE_ID
+
+
+def test_port_selector_explicit_mismatch_returns_none(monkeypatch):
+    ports = [types.SimpleNamespace(device="COM3", description="USB Serial", vid=0x303A, pid=0x80C2)]
+    monkeypatch.setattr(port_selector, "get_available_ports", lambda: ports)
+    assert port_selector.select_com_port(preferred_port="COM99") is None
+
+
+def test_port_selector_none_description_does_not_crash(monkeypatch):
+    ports = [
+        types.SimpleNamespace(device="COM3", description=None, vid=0x1234, pid=0x5678),
+        types.SimpleNamespace(device="COM9", description="Gateway", vid=0x303A, pid=0x80C2),
+    ]
+    monkeypatch.setattr(port_selector, "get_available_ports", lambda: ports)
+    monkeypatch.setattr(port_selector.sys.stdin, "isatty", lambda: False)
+    assert port_selector.select_com_port(hint_keyword="Gateway") == "COM9"

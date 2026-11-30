@@ -233,6 +233,16 @@ TEST(serial_cli_freqoffset_pch_alarm_drop_and_setmqtt) {
     CHECK_STR(ConfigManager::get().mqttHost, "192.168.0.10");
     CHECK_EQ(ConfigManager::get().mqttPort, 1883);
     CHECK_STR(ConfigManager::get().mqttTopic, "home/verisure");
+
+    // setmqtt rejects invalid ports without changing existing settings
+    out = runCmd("setmqtt 10.0.0.1 0");
+    CHECK(out.find("Error") != std::string::npos);
+    out = runCmd("setmqtt 10.0.0.1 -1");
+    CHECK(out.find("Error") != std::string::npos);
+    out = runCmd("setmqtt 10.0.0.1 70000");
+    CHECK(out.find("Error") != std::string::npos);
+    CHECK_STR(ConfigManager::get().mqttHost, "192.168.0.10");
+    CHECK_EQ(ConfigManager::get().mqttPort, 1883);
 }
 
 TEST(serial_cli_replay_reset_testspi_overflow_and_reboot) {

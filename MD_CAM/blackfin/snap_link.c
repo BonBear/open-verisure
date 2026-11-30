@@ -927,8 +927,8 @@ static void sharpen_mcu(const unsigned char *cy, unsigned int mx, unsigned int m
         for (x = 0; x < 16; x++) {
             unsigned int xx = mx * 16 + x;
             int c = row[x];
-            int up = yy > 0 ? row[x - OUT_W] : c, dn = yy < IMG_H - 1 ? row[x + OUT_W] : c;
-            int lf = xx > 0 ? row[x - 1] : c, rt = xx < OUT_W - 1 ? row[x + 1] : c;
+            int up = yy > 0 ? row[(int)x - OUT_W] : c, dn = yy < IMG_H - 1 ? row[x + OUT_W] : c;
+            int lf = xx > 0 ? row[(int)x - 1] : c, rt = xx < OUT_W - 1 ? row[x + 1] : c;
             int v = c + (((4 * c - up - dn - lf - rt) * (int)sharp_q) >> 5);
             out[r * 16 + x] = (unsigned char)(v < 0 ? 0 : v > 255 ? 255 : v);
         }
@@ -1313,9 +1313,11 @@ int main(void)
         } else if (rx >= 0xD0 && rx <= 0xD6) {
             /* 0xD0 grayscale, 0xD1 colour, 0xD2 640x480 colour, 0xD3 colour delta, 0xD4
              * grayscale with flash, 0xD5/0xD6 alarm pictures (flash in the dark);
-             * 0xFF800048 (JTAG test) overrides the mode of 0xD0 */
+             * 0xFF800048 (JTAG test: 0xD0DE0000 | mode) overrides the mode of 0xD0 */
             unsigned long c0 = cycles();
-            size = grab_jpeg(rx == 0xD0 ? st[18] : rx - 0xD0);
+            unsigned int d0_mode = ((st[18] >> 16) == 0xD0DEUL && (st[18] & 0xFFUL) <= 6UL)
+                                   ? (unsigned int)(st[18] & 0xFFUL) : 0U;
+            size = grab_jpeg(rx == 0xD0 ? d0_mode : rx - 0xD0);
             st[6] = (cycles() - c0) >> 8;   /* 0xFF800018: last grab + encode, CCLK/256 (~1.07 us) */
             ready = 1;
             ptr = 0;
@@ -1337,7 +1339,7 @@ int main(void)
             tx = 0;
         } else if (rx == 0xA0) {
             ptr = 0;
-            tx = out[ptr++];
+            tx = (ptr < size) ? out[ptr++] : 0;
         } else {
             tx = (ptr < size) ? out[ptr++] : 0;
             st[2]++;

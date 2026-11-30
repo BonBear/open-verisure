@@ -711,8 +711,9 @@ bool mqttPublishCameraImage(const char* deviceId, const uint8_t* jpegBuf, size_t
             feedLoopWDT();
             if (w != n) break;
         }
-        ok = s_mqttClient.endPublish();
-        if (ok && written == len) {
+        if (written != len) {
+            s_wifiClient.stop();
+        } else if (s_mqttClient.endPublish()) {
             Serial.printf("[MQTT] >> Successfully published Camera Image (%u bytes) to %s\n", (unsigned int)len, topic.c_str());
             return true;
         }

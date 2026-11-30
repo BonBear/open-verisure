@@ -336,7 +336,20 @@ class BslBridge:
         if not (1 <= timeout_ms <= 10000):
             raise ValueError(f"timeout_ms must be 1..10000, got {timeout_ms}")
 
-        resp = self._send_cmd(f"XFER {tx.hex().upper()} {expect_rx} {timeout_ms}")
+        prev_timeout = getattr(self.ser, "timeout", None)
+        need_timeout = (timeout_ms / 1000.0) + 0.5
+        changed_timeout = (
+            isinstance(prev_timeout, (int, float))
+            and not isinstance(prev_timeout, bool)
+            and need_timeout > prev_timeout
+        )
+        if changed_timeout:
+            self.ser.timeout = need_timeout
+        try:
+            resp = self._send_cmd(f"XFER {tx.hex().upper()} {expect_rx} {timeout_ms}")
+        finally:
+            if changed_timeout:
+                self.ser.timeout = prev_timeout
         if expect_rx == 0:
             if resp != "OK":
                 raise BslError(f"Unexpected XFER response: {resp!r}")
@@ -626,41 +639,45 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 2
 
-    chunks: list[tuple[int, bytes]] = []
-    if args.command == "flash":
-        mem = load_image(args.image)
-        chunks = prepare_flash_chunks(mem, allow_info=args.allow_info)
-        total_bytes = sum(len(data) for _, data in chunks)
-        print(f"Prepared {len(chunks)} chunk(s), {total_bytes} byte(s) from {args.image}")
+    try:
+        chunks: list[tuple[int, bytes]] = []
+        if args.command == "flash":
+            mem = load_image(args.image)
+            chunks = prepare_flash_chunks(mem, allow_info=args.allow_info)
+            total_bytes = sum(len(data) for _, data in chunks)
+            print(f"Prepared {len(chunks)} chunk(s), {total_bytes} byte(s) from {args.image}")
 
-    port = _select_port(args.port)
-    if not port:
-        print("ERROR: No serial port selected.", file=sys.stderr)
-        return 1
+        port = _select_port(args.port)
+        if not port:
+            print("ERROR: No serial port selected.", file=sys.stderr)
+            return 1
 
-    with serial.Serial(port, 115200, timeout=2.0) as ser:
-        ser.reset_input_buffer()
-        bridge = BslBridge(ser)
-        if args.command == "probe":
-            chip_id, bsl_ver, payload = run_probe(bridge)
-            if chip_id is None or bsl_ver is None:
-                print(
-                    "BSL SYNC OK (0x90) — device locked or BSL v1.10 "
-                    "(TX BSL Version requires unlock / 0x14 read)"
-                )
-            else:
+        with serial.Serial(port, 115200, timeout=2.0) as ser:
+            ser.reset_input_buffer()
+            bridge = BslBridge(ser)
+            if args.command == "probe":
+                chip_id, bsl_ver, payload = run_probe(bridge)
+                if chip_id is None or bsl_ver is None:
+                    print(
+                        "BSL SYNC OK (0x90) — device locked or BSL v1.10 "
+                        "(TX BSL Version requires unlock / 0x14 read)"
+                    )
+                else:
+                    print(
+                        f"Chip ID: 0x{chip_id:04X} | BSL Version: 0x{bsl_ver:04X} "
+                        f"(v{bsl_ver >> 8}.{bsl_ver & 0xFF:02X})"
+                    )
+                    print(f"Raw BSL info (16 B): {payload.hex().upper()}")
+            elif args.command == "flash":
+                chip_id, bsl_ver, _ = run_flash(bridge, chunks, verify=not args.no_verify)
                 print(
                     f"Chip ID: 0x{chip_id:04X} | BSL Version: 0x{bsl_ver:04X} "
                     f"(v{bsl_ver >> 8}.{bsl_ver & 0xFF:02X})"
                 )
-                print(f"Raw BSL info (16 B): {payload.hex().upper()}")
-        elif args.command == "flash":
-            chip_id, bsl_ver, _ = run_flash(bridge, chunks, verify=not args.no_verify)
-            print(
-                f"Chip ID: 0x{chip_id:04X} | BSL Version: 0x{bsl_ver:04X} "
-                f"(v{bsl_ver >> 8}.{bsl_ver & 0xFF:02X})"
-            )
-            print("Flash complete" + (" and verified." if not args.no_verify else "."))
+                print("Flash complete" + (" and verified." if not args.no_verify else "."))
+    except (BslError, serial.SerialException, ValueError, OSError) as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 1
 
     return 0
 

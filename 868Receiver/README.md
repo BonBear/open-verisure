@@ -119,8 +119,9 @@ The web page has the same upload (Firmware Update card).
   detectors, `"smoke_status"` (bit mask 0x01 fault, 0x02 dirty, 0x04 test, 0x10 hushed); the portal
   table and the CLI `status` show Smoke and Chamber instead of Contact and Shock for them.
 * **Home Assistant:** MQTT auto-discovery per device (door sensor entities; camera entity, motion
-  and buttons "Take 640x480 picture" and "Take flash picture" for the camera), an alarm switch, and
-  availability (LWT).
+  and buttons "Take 640x480 picture" and "Take flash picture" for the camera; siren entity, fast-wake
+  switch and thermistor for the siren; smoke, chamber fault/dirty, test, tamper, battery and climate
+  entities for the smoke detector), an alarm switch, and availability (LWT).
 * **Camera downlink:** answers each camera poll within ~0.1 s with the alarm state and a queued
   picture command (one per camera); the answer echoes the poll's 32-bit counter.
 * **Pictures:** chunks are placed by number; a picture ends with its last chunk, the next
@@ -143,7 +144,11 @@ The web page has the same upload (Firmware Update card).
 | `verisure/<id>/state` | out | device telemetry (JSON) |
 | `verisure/<id>/image` | out | latest camera picture (JPEG) |
 | `verisure/<id>/picture/set` | in | `D1`..`D6` picture command for a camera; `HOLD` keeps its Blackfin on 10 min (service) |
+| `verisure/<id>/siren/set` | in | `ON`/`OFF` or JSON `{"state":"ON","tone":"alarm","duration":30}` for a siren |
+| `verisure/<id>/siren/fast_wake/set` | in | `ON` / `OFF` to enable/disable CC1101 WOR fast wake on a siren |
 | `verisure/alarm/set` | in | `ON` / `OFF` (or alarm_control_panel states) |
+| `verisure/alarm/state` | out | current camera alarm state (`ON` / `OFF`, retained) |
+| `verisure/gateway/state` | out | gateway diagnostics JSON (uptime, reset reason, heap, RX/auth/replay counters) |
 | `verisure/status` | out | `online` / `offline` (LWT) |
 
 More: [Home Assistant & MQTT](../documentation/homeassistant_mqtt.md).
@@ -155,7 +160,8 @@ More: [Home Assistant & MQTT](../documentation/homeassistant_mqtt.md).
   **Band 50 Duty (1h)** and **Fallback (868.95)**. API: `/api/status`, `/api/replay?id=<ID>` (a sensor's last accepted counter), `/api/radio`, `/api/scan`, `/api/save`, `/api/reboot`, `/api/reset`,
   `/api/camera.jpg` (newest 320x240 picture, colour or flash), `/api/camera_large.jpg` (640x480; both take `?id=<camera ID>`, default the camera with the newest picture),
   `/api/camera_test?id=<ID>` (POST: publishes a small test JPEG to MQTT), `/api/picture?id=<ID>&cmd=D1`
-  (POST: picture request), `/api/ota` (POST: firmware update, the image as the raw body,
+  (POST: picture request), `/api/siren?id=<ID>&state=ON|OFF[&tone=...][&duration=0..180]` (POST: siren control),
+  `/api/ota` (POST: firmware update, the image as the raw body,
   optional header `X-OTA-MD5`; see above). With a camera the page shows its last picture and picture buttons.
 * **Portal password and access rules:** the page and every API call except `/api/replay` need
   the web portal password (8-64 characters; the browser asks for it, HTTP Basic auth, any user
@@ -163,7 +169,7 @@ More: [Home Assistant & MQTT](../documentation/homeassistant_mqtt.md).
   the serial command `portalpass <password>`, or taken from `DEFAULT_PORTAL_PASS` in `secrets.h`
   while none is stored; only a salted hash is kept in NVS. Without one the API only answers in
   the setup access point. Five wrong passwords from one client within 10 minutes lock that client out for 30 s. `/api/save`,
-  `/api/reboot`, `/api/reset`, `/api/camera_test`, `/api/picture` and `/api/ota` must be POSTs with the header
+  `/api/reboot`, `/api/reset`, `/api/camera_test`, `/api/picture`, `/api/siren` and `/api/ota` must be POSTs with the header
   `X-Gateway: 1` and no foreign `Origin`, and every request needs a `Host` that names the gateway
   (its IP or `verisure-gateway[.local]`). The password crosses the network as plain HTTP: see
   [SECURITY.md](../SECURITY.md).
@@ -178,8 +184,8 @@ More: [Home Assistant & MQTT](../documentation/homeassistant_mqtt.md).
   [hardware_gateway_esp32s2.md](../documentation/hardware_gateway_esp32s2.md)),
   `pch [on|off|cal|status]` (enable/disable the 869.525 MHz picture channel, switch module #2 to 868.950 MHz calibration mode, or inspect PCH/token/duty status),
   `duty` (show rolling 1 h band-50 / band-54 duty-cycle and 868.95 MHz fallback counters),
-  `portalpass [<password>|clear]` (show, set or clear the web portal password), `reset` (erase
-  all NVS settings), `reboot`. The master key is never printed, only its check value.
+  `portalpass [<password>|clear]` (show, set or clear the web portal password), `appass` (show the
+  unique setup access point password), `reset` (erase `"gateway"` NVS settings; replay counters stay), `reboot`. The master key is never printed, only its check value.
   `radio` shows the radio task's counters and `radio reset` clears them. Only in the
   evaluation env `lolin_s2_mini_eval` (`-D RADIO_EVAL=1`): `loopblock <ms>` (block loop() once, max 4 s: below the loop watchdog),
   `wdttest` (block loop() without feeding the watchdog: the gateway must reboot with reset reason
@@ -201,7 +207,7 @@ More: [Home Assistant & MQTT](../documentation/homeassistant_mqtt.md).
     those the radio finished sending.
   * `pch`: picture channel state (`enabled`, `online`, `mode` `"pch"`/`"cal"`, `freq_offset2`, `rssi`, `marcstate`, `pch_chunks`, `main_chunks`, and per-camera `cameras[]` with suppression state).
   * `token`: picture-burst serialization token (`state` `"idle"`/`"held"`/`"reserved"`, `holder`, `legacy`, `hold_ms`, `lease_rem_ms`, `queue`, plus `grants`, `holds`, `releases`, `expiries`, `legacy_claims`).
-  * `duty`: rolling 1 h duty-cycle and fallback accounting (`gw_tx_1h_ms`, `gw_tx_pct_tenths`, `gw_tx_peak_1h_ms`, `gw_tx_over_count`, `gw_tx_over_budget`, `gw_tx_packets`, `gw_tx_total_ms`, `fallback_pictures`, `fallback_chunks`, `fallback_airtime_ms`, `cam_b50_over_count`, `any_b50_over_budget`, `cur_bucket_age_ms`, and per-camera `cameras[]` band 50/54 stats).
+  * `duty`: rolling 1 h duty-cycle and fallback accounting (`gw_tx_1h_ms`, `gw_tx_pct_tenths`, `gw_tx_peak_1h_ms`, `gw_tx_over_count`, `gw_tx_over_budget`, `gw_tx_packets`, `gw_tx_total_ms`, `gw_b54_1h_ms`, `gw_b54_pct_tenths`, `gw_b54_packets`, `fallback_pictures`, `fallback_chunks`, `fallback_airtime_ms`, `cam_b50_over_count`, `any_b50_over_budget`, `cur_bucket_age_ms`, and per-camera `cameras[]` band 50/54 stats).
 
 ## Source files
 

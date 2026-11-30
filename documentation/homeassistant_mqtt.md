@@ -63,8 +63,11 @@ homeassistant/
 
 ## 🎯 Entity Configuration in Home Assistant
 
-The gateway picks the entity set from the device ID: IDs starting with `2NCE` are motion cameras,
-IDs starting with `2S5F` are sirens (`GW-SI`), and all others are door/window sensors.
+The gateway picks the entity set from the device ID and packet type: IDs starting with `2NCE` are
+motion cameras, IDs starting with `2S5F` are sirens (`GW-SI`), packets with smoke type bytes
+`0x5D`–`0x5F` are smoke detectors (`GW-SD3`, 11 HA entities: smoke, chamber fault/dirty, test,
+tamper, low battery, battery %, voltage, signal, temperature, humidity), and all others are
+door/window sensors.
 
 ### Door/window sensor (7 entities)
 
@@ -195,6 +198,7 @@ Access: every endpoint except `GET /api/replay` needs the web portal password (H
 * **`POST /api/camera_test?id=<ID>`:** (`id` required) Publishes a tiny test JPEG on the camera's MQTT image topic (checks the Home Assistant camera entity without the camera).
 * **`GET /api/scan`:** Wi-Fi scan in the background: answers `202 {"scanning":true}` until it is done, then the networks with RSSI and encryption flags (ask again until a list comes back).
 * **`POST /api/picture?id=<ID>&cmd=D1..D6`:** Queues a picture request for a camera, like `picture/set` over MQTT (the camera's card on the web page uses it).
+* **`POST /api/siren?id=<ID>&state=ON|OFF[&tone=...][&duration=0..180]`:** Queues a siren command (and triggers a WOR wake burst when Fast Wake is enabled).
 * **`POST /api/save`:** Persists Wi-Fi SSID, password, MQTT broker host, port, credentials, topic prefix, and Master Key into ESP32-S2 NVS (Non-Volatile Storage). An empty password or key field keeps the saved value (they are never sent to the browser), except that a new MQTT host with an empty MQTT password drops the stored one (it is never sent to another broker); a new SSID with an empty password is an open network. `portal_pass` (8-64 characters) sets the web portal password; it is required on the first save in the setup access point.
 * **`POST /api/reboot`:** Triggers a software restart of the gateway.
 * **`POST /api/reset`:** Resets NVS parameters to compiled defaults (Wi-Fi, MQTT, master key and the portal password; the replay counters stay).
