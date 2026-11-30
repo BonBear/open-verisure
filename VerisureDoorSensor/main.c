@@ -120,6 +120,7 @@ volatile __xdata uint16_t g_tx_fail = 0;
  * ============================================================================ */
 
 #include "../cc1110_common/aes.c"
+#include "../common/uplink_plain.h"
 
 /* ============================================================================
  * Battery Voltage Monitoring (Internal ADC)
@@ -337,44 +338,6 @@ static uint8_t ctr_page;     // page the next entry goes to
 static uint16_t ctr_next;    // next free entry in ctr_page (CTR_ENTRIES = full)
 
 #include "../cc1110_common/ctr_log.c"
-
-/** @brief Find the newest valid block and log the next one, which this boot uses (its packets
- *  are held while it is not logged: ctr_use).
- *  @return The first counter value of this boot. */
-static uint32_t ctr_boot(void) {
-    uint32_t best = 0, v;
-    bool found = false;
-    uint8_t pg;
-    uint16_t i, used[2];
-
-    for (pg = 0; pg < 2; pg++) {
-        used[pg] = 0;                    // slots up to the last written one (valid or not)
-        for (i = 0; i < CTR_ENTRIES; i++) {
-            const __code uint8_t *e = ctr_entry(CTR_PAGE0 + pg, i);
-            if (ctr_erased(e))
-                continue;
-            used[pg] = i + 1;
-            if (ctr_decode(e, &v) && (!found || v > best)) {
-                best = v;
-                found = true;
-                ctr_page = CTR_PAGE0 + pg;
-            }
-        }
-    }
-    if (!found)
-        ctr_page = CTR_PAGE0;
-    ctr_next = used[ctr_page - CTR_PAGE0];
-    // An empty log means the chip was just flashed: start at CTR_SEED, which build_and_flash.py
-    // sets above the gateway's last accepted counter, so no 'replay reset' is needed.
-    // A found log skips one block (best + 2): the block after the newest entry may have been
-    // used without being logged (ctr_limit). best <= CTR_BLOCK_MAX, so this cannot overflow.
-    best = found ? best + 2 : (CTR_SEED >= 1 && CTR_SEED <= CTR_BLOCK_MAX ? CTR_SEED : 1);
-    ctr_limit = best - 1;            // newest + 1, or below the seed: nothing used yet
-    ctr_safe = true;                 // ctr_page holds the newest entry (or there is none)
-    ctr_retry = 0;
-    ctr_log(best);
-    return best << 8;
-}
 
 /* ============================================================================
  * Battery guard at boot
@@ -783,8 +746,6 @@ void main(void) {
             // a new block of 256 is logged in flash before it is used; a block that cannot be
             // logged (and is not the one after the newest entry) is not sent (see ctr_use)
             bool ctr_ok = ctr_use(ctr >> 8);
-            plain[0] = (uint8_t)(ctr >> 8);
-            plain[1] = (uint8_t)ctr;
 
             uint8_t flags = 0;
             if (is_open) flags |= 0x01;                       // Bit 0: Reed switch open
@@ -797,20 +758,9 @@ void main(void) {
             flags |= 0x20;                                    // Bit 5: persistent counter in [14..15]
             flags |= rst_cause << 6;                          // Bits 7:6: reset cause (SLEEP.RST)
 
-            plain[2] = flags;
-            plain[3] = batt_pct;
-            plain[4] = (uint8_t)(batt_mv >> 8);
-            plain[5] = (uint8_t)(batt_mv & 0xFF);
-            plain[6] = (uint8_t)DEVICE_ID[0]; // Echo Device ID for anti-spoofing
-            plain[7] = (uint8_t)DEVICE_ID[1];
-            plain[8] = (uint8_t)DEVICE_ID[2];
-            plain[9] = (uint8_t)DEVICE_ID[3];
-            plain[10] = 'V';                  // Magic bytes "VS" for authentication
-            plain[11] = 'S';
-            plain[12] = P0;                   // Diagnostic: Port 0 raw states
-            plain[13] = P1;                   // Diagnostic: Port 1 raw states
-            plain[14] = (uint8_t)(ctr >> 16); // Counter, high half
-            plain[15] = (uint8_t)(ctr >> 24);
+            // counter, flags, battery, ID echo, "VS", the raw port states P0 and P1 as
+            // diagnostics, counter high half (common/uplink_plain.h)
+            UPLINK_PLAIN_FILL(plain, ctr, flags, batt_pct, batt_mv, DEVICE_ID, P0, P1);
 
             // 3. Encrypt the 16 payload bytes directly into tx_buf[8..23]. The AES coprocessor
             //    loses its key in PM2 (packets after the first sleep failed authentication at

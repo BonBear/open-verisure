@@ -1,23 +1,12 @@
 #include "packet.h"
 
+#include "../../../common/uplink_plain.h"
+
 void pkt_build_plain(const char *device_id, const pkt_fields_t *f, uint8_t plain[16])
 {
-  plain[0]  = (uint8_t)(f->counter >> 8);
-  plain[1]  = (uint8_t)f->counter;
-  plain[2]  = (uint8_t)((f->flags & 0x1Fu) | PKT_FLAG_CTR32 | ((f->rst_cause & 0x3u) << 6));
-  plain[3]  = f->batt_pct;
-  plain[4]  = (uint8_t)(f->batt_mv >> 8);
-  plain[5]  = (uint8_t)f->batt_mv;
-  plain[6]  = (uint8_t)device_id[0];   /* ID echo, checked by the gateway */
-  plain[7]  = (uint8_t)device_id[1];
-  plain[8]  = (uint8_t)device_id[2];
-  plain[9]  = (uint8_t)device_id[3];
-  plain[10] = 'V';                     /* magic */
-  plain[11] = 'S';
-  plain[12] = f->diag0;
-  plain[13] = f->diag1;
-  plain[14] = (uint8_t)(f->counter >> 16);
-  plain[15] = (uint8_t)(f->counter >> 24);
+  const uint8_t flags = (uint8_t)((f->flags & 0x1Fu) | PKT_FLAG_CTR32 | ((f->rst_cause & 0x3u) << 6));
+
+  UPLINK_PLAIN_FILL(plain, f->counter, flags, f->batt_pct, f->batt_mv, device_id, f->diag0, f->diag1);
 }
 
 uint16_t pkt_crc16(const uint8_t *data, uint32_t len)

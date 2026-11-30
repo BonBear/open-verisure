@@ -49,7 +49,7 @@ def test_expected_files(package, path):
 
 
 @pytest.mark.parametrize("d", [
-    "cc1110_common/", "documentation/", "868Receiver/src/", "868Receiver/lib/GuardedWebServer/",
+    "cc1110_common/", "common/", "documentation/", "868Receiver/src/", "868Receiver/lib/GuardedWebServer/",
     "MD_CAM/blackfin/",
 ])
 def test_expected_dirs(package, d):

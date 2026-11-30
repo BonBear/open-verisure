@@ -25,7 +25,7 @@ INCLUDE = [
     "derive_key.py", "cc1110_tools.py", "port_selector.py", "monitor.py",
     "868Receiver/README.md", "868Receiver/platformio.ini", "868Receiver/.gitignore", "868Receiver/src",
     "868Receiver/lib", "868Receiver/web",
-    "cc1110_common",
+    "cc1110_common", "common",
     "VerisureDoorSensor/README.md", "VerisureDoorSensor/main.c", "VerisureDoorSensor/config.h.example",
     "VerisureDoorSensor/build_and_flash.py",
     "MD_CAM/README.md", "MD_CAM/build_and_flash_md_cam.py", "MD_CAM/firmware", "MD_CAM/blackfin",

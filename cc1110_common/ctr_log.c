@@ -3,8 +3,9 @@
  * comment in either main.c), shared by the door sensor and the camera. Included by both main.c
  * files; not compiled on its own. The includer defines CTR_PAGE0, CTR_ENTRIES, CTR_BLOCK_MAX,
  * CTR_PAGE_ADDR(), X_FWDATA_H/L, DMA_TRIG_FLASH, WDT_FEED(), dma_desc, ctr_buf, ctr_page and
- * ctr_next (their memory class may differ between the devices), and ctr_boot(), which sets
- * ctr_limit, ctr_safe and ctr_retry below before the first ctr_log().
+ * ctr_next (their memory class may differ between the devices) and CTR_SEED (the first block
+ * of an empty log). ctr_boot() at the end, called once per boot on the crystal, sets ctr_limit,
+ * ctr_safe and ctr_retry below before the first ctr_log().
  *
  * Residual risks (each needs a fault outside the flash specification, and none is detected):
  * an entry that reads back correctly and loses charge later (the next boot then starts at the
@@ -166,4 +167,43 @@ static bool ctr_use(uint32_t block) {
     if (block >= ctr_limit)
         ctr_log(block);
     return block <= ctr_limit;
+}
+
+/** @brief Find the newest valid block and log the next one, which this boot uses (its packets
+ *  are held while it is not logged: ctr_use).
+ *  @return The first counter value of this boot. */
+static uint32_t ctr_boot(void) {
+    uint32_t best = 0, v;
+    bool found = false;
+    uint8_t pg;
+    uint16_t i, used[2];
+
+    for (pg = 0; pg < 2; pg++) {
+        used[pg] = 0;                    // slots up to the last written one (valid or not)
+        for (i = 0; i < CTR_ENTRIES; i++) {
+            const __code uint8_t *e = ctr_entry(CTR_PAGE0 + pg, i);
+            if (ctr_erased(e))
+                continue;
+            used[pg] = i + 1;
+            if (ctr_decode(e, &v) && (!found || v > best)) {
+                best = v;
+                found = true;
+                ctr_page = CTR_PAGE0 + pg;
+            }
+        }
+    }
+    if (!found)
+        ctr_page = CTR_PAGE0;
+    ctr_next = used[ctr_page - CTR_PAGE0];
+    // An empty log means the chip was just flashed: start at CTR_SEED, which the build script
+    // (build_and_flash.py, build_and_flash_md_cam.py) sets above the gateway's last accepted
+    // counter, so no 'replay reset' is needed.
+    // A found log skips one block (best + 2): the block after the newest entry may have been
+    // used without being logged (ctr_limit). best <= CTR_BLOCK_MAX, so this cannot overflow.
+    best = found ? best + 2 : (CTR_SEED >= 1 && CTR_SEED <= CTR_BLOCK_MAX ? CTR_SEED : 1);
+    ctr_limit = best - 1;            // newest + 1, or below the seed: nothing used yet
+    ctr_safe = true;                 // ctr_page holds the newest entry (or there is none)
+    ctr_retry = 0;
+    ctr_log(best);
+    return best << 8;
 }

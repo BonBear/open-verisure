@@ -1,6 +1,6 @@
 /**
  * @file test_ctr_log.cpp
- * @brief Directed tests of the persistent packet counter log (ctr_log.c + each ctr_boot) on the
+ * @brief Directed tests of the persistent packet counter log (ctr_log.c with ctr_boot, per device) on the
  *        emulated CC1110 flash: seed, boot steps, block rollover, page switch, a power cut at
  *        every flash operation, garbage and worn entries, CTR_BLOCK_MAX, no crystal, and the
  *        packets the counter rule holds (blocks that could not be logged).
