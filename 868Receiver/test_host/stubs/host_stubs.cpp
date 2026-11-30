@@ -13,6 +13,16 @@ unsigned long millis() { return s_millis; }
 void hostSetMillis(unsigned long ms) { s_millis = ms; }
 void hostAdvanceMillis(unsigned long ms) { s_millis += ms; }
 
+/* ---- delay() / feedLoopWDT(): a wait moves the fake clock; the host_net.cpp sockets get data per wait ---- */
+void hostNetOnDelay(unsigned long ms);          // host_net.cpp
+void delay(unsigned long ms) {
+    s_millis += ms;
+    hostNetOnDelay(ms);
+}
+static unsigned long s_wdtFeeds = 0;
+void feedLoopWDT() { s_wdtFeeds++; }
+unsigned long hostWdtFeeds() { return s_wdtFeeds; }
+
 /* ---- Serial ---------------------------------------------------------------------------------- */
 HostSerial Serial;
 
