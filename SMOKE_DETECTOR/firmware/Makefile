@@ -24,7 +24,7 @@ RAILLIB := $(RAIL)/autogen/librail_release/librail_efr32xg14_gcc_release.a
 BUILD   := build
 TARGET  := $(BUILD)/smoke
 
-SRCS := src/main.c src/chamber_scan.c src/cp92.c src/cp92_probe.c src/packet.c src/ctr_log.c src/radio.c src/battery.c src/power.c src/policy.c src/ic301.c src/button.c \
+SRCS := src/main.c src/bench.c src/chamber_scan.c src/cp92.c src/cp92_probe.c src/packet.c src/ctr_log.c src/radio.c src/battery.c src/power.c src/policy.c src/ic301.c src/button.c \
         src/autogen/rail_config.c \
         $(DEV_DIR)/Source/startup_efr32fg14p.c \
         $(DEV_DIR)/Source/system_efr32fg14p.c \
@@ -47,7 +47,7 @@ LDFLAGS  := $(CPUFLAGS) -T$(DEV_DIR)/Source/GCC/efr32fg14p.ld \
 
 # Bench variants (-D flags, see README.md); CI runs `make variants`, so every variant must keep
 # building warning-free.
-VARIANTS := PB11_TEST IC301_TEST CHAMBER_SCAN RADIO_TEST_CW BENCH_NO_EM2 BENCH_PIN_RESET_OFF CP92_PROBE
+VARIANTS := PB11_TEST IC301_TEST CHAMBER_SCAN RADIO_TEST_CW BENCH_NO_EM2 BENCH_PIN_RESET_OFF BENCH_WDOG_HANG CP92_PROBE
 
 .PHONY: all clean flash variants
 all: $(TARGET).hex $(TARGET).bin
