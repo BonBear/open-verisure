@@ -91,7 +91,7 @@ The 16 records are 16 languages of the same 14 sounds: entries 1-14 are used, en
 
 Clip formats:
 - **Tones** are signed 8-bit PCM at 16 kHz. This matches the stock capture: the 1563 B chirp lasts 98 ms (`PA4` low 101 ms) and the 8000 B tone 500 ms (`PA4` low 499 ms).
-- **Voice clips** hold 2 samples per byte at 16 kHz: with the 4 ms pause unit every script adds up to whole seconds minus ~60 ms in all 16 records. Standard IMA ADPCM (high nibble first, start at step 0) gives intelligible but distorted speech, ~50 % of the samples clip; OKI/Dialogic ADPCM and raw 4-bit PCM are worse. The exact variant (step table, clamp or predictor) is still open.
+- **Voice clips** hold 2 samples per byte at 16 kHz: with the 4 ms pause unit every script adds up to whole seconds minus ~60 ms in all 16 records. Standard IMA ADPCM (high nibble first, start at step 0) gives intelligible but distorted speech, ~50 % of the samples clip; raw 4-bit PCM is worse. Silence is coded as alternating `0`/`8` and small codes dominate, so the sign + 3-bit magnitude ADPCM family is right, but the unclamped IMA predictor drifts. A listening test of the Swedish gas alarm rated IMA, leaky IMA, Yamaha ADPCM-A and ADPCM-B about equal (intelligible with some noise), and Whisper scores them alike, so the exact variant stays open. It only matters for reusing the stock prompts in other hardware: `IC301` decodes the clips itself, so our firmware just sends `81 a b`. Scripts (git-ignored): `scratch/smoke_adpcm_variants.py`, `scratch/smoke_lang_id.py`.
 
 Shared tone clips (the same in all records):
 
@@ -239,7 +239,7 @@ Repeat after a hard power cut (Otii core killed, then powered again): the unit b
 ## 8. Next bench steps
 
 - [x] Dump `IC6` (`W25Q16JL`, 2 MiB): sound table + audio clips only, no firmware (see section 4).
-- [ ] Find the exact voice ADPCM variant (IMA decodes intelligibly but distorted). Table, scripts, tones, languages and messages are decoded (section 4).
+- [ ] (Optional) Find the exact voice ADPCM variant (IMA, ADPCM-A/B all intelligible with noise; not needed while `IC301` plays the clips). Table, scripts, tones, languages and messages are decoded (section 4).
 - [ ] Bench sweep of `81 a b` on `3EA8W6D6`: listen to sounds 1-14 and the 16 voice variants (section 4).
 - [x] Saleae Logic 4 capture of the stock firmware (see section 7). `IC81` and the `LED81` drive were not resolved.
 - [x] Chamber mapping (2026-11-27, see section 7a): `IC301` sequences `IC81`/`LED81`; `PC6` is a battery load test; test button on `PA0`.
