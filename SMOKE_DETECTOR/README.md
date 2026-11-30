@@ -100,6 +100,8 @@ supply:
    GBL image, no Cortex-M vector table, no text. The table holds 14 sounds (smoke alarm, gas alarm, check
    detector, test OK, chirps) in 16 languages (record 01 = Swedish) as small play/pause scripts;
    tones are 8-bit PCM at 16 kHz, voice is IMA-like 4-bit ADPCM (`docs/re_worksheet.md` section 4).
+   Proposal for playing "in another room" alarms through the gateway:
+   [docs/cross_room_alarm.md](docs/cross_room_alarm.md).
    Saleae sniff of the stock firmware done: `PB11` is the EFR32's chamber trigger to `IC301` (10.6 µs pulse
    every 4 s, ~1.1 s high on a test press), the test sound does not read `IC6`, and `CP92` is
    power-gated with its output on `PF3`, later found to be analog and ratiometric (see [docs/re_worksheet.md](docs/re_worksheet.md) section 7).
