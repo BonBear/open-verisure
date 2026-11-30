@@ -137,8 +137,8 @@ struct Model {
         if (flags & 0x20) return !(hasLast && ctrMode && ctr <= lastCtr);
         if (ctrMode) return false;
         if (hasLast && !(flags & 0x08)) {
-            int32_t diff = (int32_t)seq - (int32_t)lastSeq;
-            if (diff <= 0 && diff > -32768) return false;
+            int16_t diff = (int16_t)(seq - lastSeq);
+            if (diff <= 0) return false;
         }
         return true;
     }
@@ -285,6 +285,7 @@ TEST(fuzz_crypto_picture_tag_window) {
     VerisureTelemetry t;
     uint32_t lastCtr = 0, picTag = 0;
     bool hasPicTag = false;
+    bool haveChunk0 = false;
     uint8_t data[40];
     for (int it = 0; it < n; it++) {
         if (it % (n / (int)NSTART + 1) == 0) {                  // next start value, fresh world
@@ -295,6 +296,7 @@ TEST(fuzz_crypto_picture_tag_window) {
             lastCtr = starts[(it / (n / (int)NSTART + 1)) % NSTART];
             REQUIRE(rx24(packet(CAM, lastCtr, 0x20, 90, 3000, 0xBA, 0), &t));
             hasPicTag = false;
+            haveChunk0 = false;
         }
         unsigned op = r.below(100);
         r.fill(data, sizeof(data));
@@ -339,16 +341,19 @@ TEST(fuzz_crypto_picture_tag_window) {
                          (type == 0x83 ? hasPicTag && !retired && tag == picTag
                                        : !hasPicTag || (int32_t)(tag - picTag) > 0 ||
                                              (!retired && !resendOnly && tag == picTag));
+            bool dup0 = observable && hasPicTag && tag == picTag && haveChunk0;
             imageReceiverPublishPending();      // a finished picture is published after the poll answer
             int before = hostMqtt.images;
             CHECK_EQ(rx56(bigPacket(CAM, p)), wellFormed);
             if (taken) {
+                if (!hasPicTag || tag != picTag) haveChunk0 = false;
+                if (type == 0x82 && idx == 0) haveChunk0 = true;
                 picTag = tag;
                 hasPicTag = true;
-                if (observable) CHECK(cryptoHostTestPicTagRetired(CAM));
+                if (observable && !dup0) CHECK(cryptoHostTestPicTagRetired(CAM));
             }
             imageReceiverPublishPending();
-            if (observable && wellFormed) CHECK_EQ(hostMqtt.images > before, taken);
+            if (observable && wellFormed) CHECK_EQ(hostMqtt.images > before, taken && !dup0);
         } else if (op < 92) {                                   // a bit-flipped chunk
             uint8_t p[48];
             chunkPlain(p, lastCtr, 0x82, (uint16_t)r.below(2000), (uint8_t)(0x80 | r.range(1, 40)), data, 40);
@@ -366,6 +371,7 @@ TEST(fuzz_crypto_picture_tag_window) {
             if (hostMqtt.images > before) {
                 picTag = lastCtr + 1;
                 hasPicTag = true;
+                haveChunk0 = true;
             }
         } else if (op < 97) {
             hostAdvanceMillis(r.below(30000));

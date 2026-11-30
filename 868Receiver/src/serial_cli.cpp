@@ -498,9 +498,12 @@ static void processCommand(char* cmd) {
         char topic[33] = "verisure";
         int parsed = sscanf(cmd + 8, "%64s %d %32s %64s %32s", host, &port, user, pass, topic);
         if (parsed >= 2) {
-            if (ConfigManager::setMqtt(host, (uint16_t)port, user, pass, topic)) {
+            if (port < 1 || port > 65535) {
+                Serial.println("[CLI] Error: MQTT port must be between 1 and 65535!");
+            } else if (ConfigManager::setMqtt(host, (uint16_t)port, user, pass, topic)) {
                 ConfigManager::save();
-                Serial.printf("[CLI] MQTT saved: %s:%d (Topic: %s)\n", host, port, ConfigManager::get().mqttTopic);
+                Serial.printf("[CLI] MQTT saved: %s:%u (Topic: %s)\n",
+                              host, (unsigned)ConfigManager::get().mqttPort, ConfigManager::get().mqttTopic);
             }
         } else {
             Serial.println("[CLI] Usage: setmqtt <host> <port> [user] [pass] [topic]");

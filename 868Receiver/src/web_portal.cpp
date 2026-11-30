@@ -26,7 +26,15 @@ static bool s_isApMode = false;
 static std::atomic<bool> s_gotIpEvent{false};
 static std::atomic<bool> s_staDisconnectedEvent{false};
 static std::atomic<uint8_t> s_staDisconnectReason{0};
-static unsigned long s_rebootAt = 0;
+static bool s_rebootPending = false;
+static unsigned long s_rebootSince = 0;
+static unsigned long s_rebootDelayMs = 0;
+
+static void scheduleReboot(unsigned long delayMs) {
+    s_rebootPending = true;
+    s_rebootSince = millis();
+    s_rebootDelayMs = delayMs;
+}
 static int s_cachedRssi = -100;
 static uint8_t s_cachedMarc = 0;
 static uint32_t s_cachedPackets = 0;
@@ -524,20 +532,20 @@ static void handleApiSave() {
     ConfigManager::save();
     s_server.send(200, "application/json", "{\"ok\":true}");
 
-    s_rebootAt = millis() + 1500;
+    scheduleReboot(1500);
 }
 
 static void handleApiReboot() {
     if (!authorize(ACCESS_WRITE)) return;
     s_server.send(200, "application/json", "{\"ok\":true}");
-    s_rebootAt = millis() + 1000;
+    scheduleReboot(1000);
 }
 
 static void handleApiReset() {
     if (!authorize(ACCESS_WRITE)) return;
     ConfigManager::resetToDefaults();
     s_server.send(200, "application/json", "{\"ok\":true}");
-    s_rebootAt = millis() + 1000;
+    scheduleReboot(1000);
 }
 
 static const uint8_t S_MINIMAL_JPEG[] = {
@@ -755,7 +763,7 @@ static void handleApiOtaBody() {
                 // in the setup AP (maybe without a portal password yet) no update: it also
                 // could not be confirmed there (no station Wi-Fi) and would be rolled back
                 otaRefuse(403, "{\"ok\":false,\"error\":\"No firmware update in the setup access point\"}");
-            } else if (s_rebootAt) {
+            } else if (s_rebootPending) {
                 // an update was just activated: a second one would overwrite the selected slot
                 otaRefuse(409, "{\"ok\":false,\"error\":\"Rebooting into the new firmware, try again afterwards\"}");
             } else if (!otaBegin((size_t)max(0, s_server.clientContentLength()), s_server.header("X-OTA-MD5").c_str())) {
@@ -804,7 +812,7 @@ static void handleApiOta() {
         return;
     }
     s_server.send(200, "application/json", "{\"ok\":true,\"message\":\"Firmware written and verified, rebooting\"}");
-    s_rebootAt = millis() + 1500;
+    scheduleReboot(1500);
 }
 
 void webPortalInit() {
@@ -925,7 +933,7 @@ void webPortalLoop(int currentRssi, uint8_t marcstate, uint32_t totalPackets) {
         }
     }
 
-    if (s_rebootAt > 0 && millis() >= s_rebootAt) {
+    if (s_rebootPending && (millis() - s_rebootSince >= s_rebootDelayMs)) {
         Serial.println("[System] Rebooting ESP32 now...");
         delay(100);
         ESP.restart();

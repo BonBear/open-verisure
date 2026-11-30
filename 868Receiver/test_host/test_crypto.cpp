@@ -440,8 +440,12 @@ TEST(replay_old_format_sequence) {
     CHECK(!sendOld(id, 3, 0x04));               // tamper gets no exception
     CHECK(sendOld(id, 0, 0x08));                // power-on reset restarts the sequence
     CHECK(sendOld(id, 1));
+    CHECK(sendOld(id, 0x7FFF));
+    CHECK(sendOld(id, 0xFFFE));
     CHECK(sendOld(id, 0xFFFF));                 // far ahead (wrap window)
     CHECK(sendOld(id, 0x0000));                 // wraps around
+    CHECK(sendOld(id, 5));
+    CHECK(!sendOld(id, 65530));                 // pre-wrap packet rejected after wrap to 5
 }
 
 /* ---- 'replay reset' -------------------------------------------------------------------------- */
@@ -587,8 +591,15 @@ TEST(big_packet_wrong_tag_high_half) {
     makeChunk(p, 0x00051001, 0x82, 0, 0x80 | 40);
     p[47] ^= 0x01;
     sealBig(pkt, CAM, p);
+    const uint32_t authOk = g_gatewayDiag.authOk;
+    const uint32_t authFail = g_gatewayDiag.authFail;
+    const uint32_t picStale = g_gatewayDiag.picStale;
     CHECK(cryptoProcessBigPacket(pkt, m));
     CHECK_EQ(s_chunks, 0);
+    CHECK_EQ(g_gatewayDiag.authOk, authOk);
+    CHECK_EQ(g_gatewayDiag.authFail, authFail + 1);
+    CHECK_EQ(g_gatewayDiag.picStale, picStale);
+    CHECK_STR(g_gatewayDiag.lastRejectedId, CAM);
     CHECK(sendChunk(CAM, 0x00051001));
     CHECK_EQ(s_chunks, 1);
 }

@@ -197,7 +197,7 @@ void world(bool apMode, bool password) {
         inited = true;
     }
     s_isApMode = apMode;
-    s_rebootAt = 0;
+    s_rebootPending = false;
     s_deferReply = false;
     s_otaBody = s_otaAllowed = s_otaReplied = false;
     s_cachedRssi = -100;
@@ -414,17 +414,17 @@ TEST(web_state_changing_requests_need_the_csrf_header_and_a_same_host_origin) {
     CHECK_EQ(post("/api/reboot", "", writeH() + "Origin: http://evil.example\r\n").code, 403);
     CHECK_EQ(post("/api/reboot", "", writeH() + "Origin: evil\r\n").code, 403);       // no scheme
     CHECK_EQ(post("/api/reboot", "", writeH() + "Origin: null\r\n").code, 403);
-    CHECK_EQ(s_rebootAt, 0);
+    CHECK(!s_rebootPending);
     CHECK_EQ(post("/api/reboot", "", hostH() + XG).code, 401);             // the header alone is not enough
     CHECK_EQ(post("/api/reboot", "", hostH() + XG).code, 401);
-    CHECK_EQ(s_rebootAt, 0);
+    CHECK(!s_rebootPending);
     CHECK_EQ(post("/api/reboot", "", writeH() + "Origin: http://verisure-gateway.local\r\n").code, 200);
-    CHECK(s_rebootAt != 0);
-    s_rebootAt = 0;
+    CHECK(s_rebootPending);
+    s_rebootPending = false;
     CHECK_EQ(post("/api/reboot", "", writeH() + "Origin: http://verisure-gateway.local:8080\r\n").code, 200);   // ports are not compared
-    s_rebootAt = 0;
+    s_rebootPending = false;
     CHECK_EQ(post("/api/reboot", "").code, 200);                           // no Origin: allowed (not every client sends one)
-    CHECK(s_rebootAt != 0);
+    CHECK(s_rebootPending);
 }
 
 TEST(web_csrf_check_comes_before_the_password_check) {
@@ -442,7 +442,7 @@ TEST(web_a_get_request_never_runs_a_write_route) {
         CHECK_EQ(r.code, 200);                                             // the page: unknown GET routes show it
         CHECK(r.bodyHas("<!DOCTYPE"));
     }
-    CHECK_EQ(s_rebootAt, 0);
+    CHECK(!s_rebootPending);
     CHECK_STR(ConfigManager::get().mqttHost, "broker");
     CHECK_EQ(downlinkCommandForPoll(SIR, 0, nullptr, nullptr), 0);
 }
@@ -458,7 +458,7 @@ TEST(web_every_write_route_refuses_a_missing_or_wrong_password) {
         CHECK_EQ(postF(path, body, hostH() + authH("wrong") + XG).code, 401);        // wrong password
         CHECK_EQ(postF(path, body, hostH() + authH()).code, 403);                    // no CSRF header
     }
-    CHECK_EQ(s_rebootAt, 0);
+    CHECK(!s_rebootPending);
     CHECK_STR(ConfigManager::get().mqttHost, "broker");
     CHECK_EQ(g_ota.begins, 0);
     CHECK_EQ(downlinkCommandForPoll(SIR, 0, nullptr, nullptr), 0);
@@ -476,15 +476,17 @@ TEST(web_reboot_waits_for_its_delay_then_restarts_once) {
     const unsigned before = hostRestarts();
     const unsigned long t0 = millis();
     CHECK_EQ(post("/api/reboot").code, 200);
-    CHECK_EQ(s_rebootAt, t0 + 1000);                                      // ~1 s, so the reply gets out
+    CHECK(s_rebootPending);
+    CHECK_EQ(s_rebootSince, t0);
+    CHECK_EQ(s_rebootDelayMs, 1000UL);                                    // ~1 s, so the reply gets out
     webPortalLoop(-90, 0x0D, 5);
     CHECK_EQ(hostRestarts(), before);                                     // the reply is sent first
     // a loop pass moves the fake clock by ~1 ms (handleClient), so set it absolutely
-    hostSetMillis(s_rebootAt - 3);
+    hostSetMillis(s_rebootSince + s_rebootDelayMs - 3);
     webPortalLoop(-90, 0x0D, 5);
-    CHECK(millis() < s_rebootAt);
+    CHECK((unsigned long)(millis() - s_rebootSince) < s_rebootDelayMs);
     CHECK_EQ(hostRestarts(), before);
-    hostSetMillis(s_rebootAt);
+    hostSetMillis(s_rebootSince + s_rebootDelayMs);
     webPortalLoop(-90, 0x0D, 5);
     CHECK_EQ(hostRestarts(), before + 1);
     CHECK_EQ(s_cachedRssi, -90);                                          // the loop caches the radio values for /api/status
@@ -663,7 +665,7 @@ TEST(web_api_save_rejects_bad_input_and_changes_nothing) {
     CHECK_STR(ConfigManager::get().mqttHost, "broker");                    // not one setting changed
     CHECK_EQ(ConfigManager::get().mqttPort, 1883);
     CHECK(!ConfigManager::hasPortalPassword());
-    CHECK_EQ(s_rebootAt, 0);
+    CHECK(!s_rebootPending);
 }
 
 TEST(web_api_save_stores_the_settings_hashes_the_password_and_schedules_a_reboot) {
@@ -686,7 +688,8 @@ TEST(web_api_save_stores_the_settings_hashes_the_password_and_schedules_a_reboot
     CHECK_EQ(c.masterKey[0], 0x00);
     CHECK_EQ(c.masterKey[15], 0x0F);
     CHECK(ConfigManager::checkPortalPassword("portal-pass-test"));
-    CHECK_EQ(s_rebootAt, millis() + 1500);                                 // after the reply, so the browser gets it
+    CHECK(s_rebootPending);
+    CHECK_EQ(s_rebootDelayMs, 1500UL);                                     // after the reply, so the browser gets it
     // it was saved: a reload from the flash gives the same, and the flash holds no plain password
     ConfigManager::begin();
     CHECK_STR(ConfigManager::get().mqttHost, "broker.local");
@@ -730,7 +733,8 @@ TEST(web_api_reset_wipes_the_settings_and_schedules_a_reboot) {
     CHECK_EQ(post("/api/reset").code, 200);
     CHECK(strcmp(ConfigManager::get().mqttHost, "broker") != 0);
     CHECK(!ConfigManager::hasPortalPassword());
-    CHECK_EQ(s_rebootAt, millis() + 1000);
+    CHECK(s_rebootPending);
+    CHECK_EQ(s_rebootDelayMs, 1000UL);
 }
 
 /* ---- siren, picture and camera endpoints ------------------------------------------------------- */
@@ -934,7 +938,7 @@ TEST(web_api_ota_refuses_before_the_body_is_read) {
     CHECK_EQ(g_ota.begins, 0);
     // an update was just activated
     world(false, true);
-    s_rebootAt = 1;
+    s_rebootPending = true;
     r = call(otaReq(writeH(), img));
     CHECK_EQ(r.code, 409);
     CHECK_EQ(g_ota.begins, 0);
@@ -951,7 +955,7 @@ TEST(web_api_ota_refuses_before_the_body_is_read) {
     CHECK_EQ(g_ota.writes, 0);
     CHECK_EQ(g_ota.aborts, 0);
     CHECK_EQ(g_ota.finishes, 0);
-    CHECK_EQ(s_rebootAt, 0);
+    CHECK(!s_rebootPending);
 }
 
 TEST(web_api_ota_writes_the_image_and_reboots_after_a_verified_finish) {
@@ -968,7 +972,7 @@ TEST(web_api_ota_writes_the_image_and_reboots_after_a_verified_finish) {
     CHECK_EQ(g_ota.writes, 3);                                             // 1436 + 1436 + 128
     CHECK_EQ(g_ota.finishes, 1);
     CHECK_EQ(g_ota.aborts, 0);
-    CHECK(s_rebootAt != 0);
+    CHECK(s_rebootPending);
     CHECK(hostWdtFeeds() >= feeds + 3);                                    // the loop watchdog is fed for every piece
     // the check at the end fails: the reason is returned and no reboot is scheduled
     world(false, true);
@@ -978,7 +982,7 @@ TEST(web_api_ota_writes_the_image_and_reboots_after_a_verified_finish) {
     CHECK_EQ(r.code, 400);
     CHECK_STR(r.body.c_str(), "{\"ok\":false,\"error\":\"MD5 mismatch\"}");
     CHECK_EQ(g_ota.finishes, 1);
-    CHECK_EQ(s_rebootAt, 0);
+    CHECK(!s_rebootPending);
 }
 
 TEST(web_api_ota_aborts_when_the_connection_drops_and_never_finishes) {
@@ -992,7 +996,7 @@ TEST(web_api_ota_aborts_when_the_connection_drops_and_never_finishes) {
     CHECK_EQ(g_ota.aborts, 1);
     CHECK_EQ(g_ota.finishes, 0);
     CHECK(r.sock->out.find("200 OK") == std::string::npos);
-    CHECK_EQ(s_rebootAt, 0);
+    CHECK(!s_rebootPending);
     // the state machine is clean for the next upload
     CHECK(!s_otaBody);
     CHECK(!s_otaAllowed);
@@ -1011,5 +1015,5 @@ TEST(web_api_ota_needs_a_raw_body) {
     r = call(req + writeH() + "\r\n" + multipart);
     CHECK_EQ(r.code, 415);
     CHECK_EQ(g_ota.begins, 0);
-    CHECK_EQ(s_rebootAt, 0);
+    CHECK(!s_rebootPending);
 }

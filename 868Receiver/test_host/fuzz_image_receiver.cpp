@@ -1233,3 +1233,74 @@ TEST(fuzz_image_same_tag_0x82_ignored_during_resend) {
     CHECK(current() == pic3);
     checkOutputs();
 }
+
+// Replayed or out-of-order 0x82 chunks with the same active picTag must not retire/abort the
+// in-flight picture via (isFirst || wrapped); and replayed 0x83 chunks must not advance rsRounds.
+TEST(fuzz_image_replayed_chunks_do_not_abort_or_exhaust_resend) {
+    Rng r(0x1A6E0014);
+    resetAll();
+    hostAdvanceMillis(1000);
+    FuzzJpeg j = fuzzMakeJpeg(r, 320, 11, r.range(60, 140), r.range(5, 40));
+    std::vector<uint8_t> pic = fuzzAssemble(j);
+    unsigned nc = chunksOf(pic.size());
+    REQUIRE(nc >= 6);
+    uint32_t tag = s_picTag++;
+
+    // Send 0, 1, 3 (skipping 2), then replay 0 (isFirst) and 1, then deliver out-of-order 2.
+    chunk(CAM, 0, chunkLen(pic, 0), true, false, &pic[0 * CHUNK], 0, tag);
+    chunk(CAM, 1, chunkLen(pic, 1), false, false, &pic[1 * CHUNK], 0, tag);
+    chunk(CAM, 3, chunkLen(pic, 3), false, false, &pic[3 * CHUNK], 0, tag);
+    chunk(CAM, 0, chunkLen(pic, 0), true, false, &pic[0 * CHUNK], 0, tag);
+    chunk(CAM, 1, chunkLen(pic, 1), false, false, &pic[1 * CHUNK], 0, tag);
+    chunk(CAM, 2, chunkLen(pic, 2), false, false, &pic[2 * CHUNK], 0, tag);
+    CHECK_EQ(hostMqtt.images, 0);
+    CHECK(current().empty());
+
+    // Finish the remaining chunks (skipping chunk 4 to enter resend, keeping chunk 5+).
+    for (unsigned c = 5; c < nc; c++) {
+        chunk(CAM, (uint16_t)c, chunkLen(pic, c), false, c + 1 == nc, &pic[c * CHUNK], 0, tag);
+    }
+    hostAdvanceMillis(30);
+    imageReceiverPollSeen(CAM);
+    uint16_t first = 0;
+    uint32_t map = 0;
+    REQUIRE(takeResendRequest(CAM, &first, &map));
+    CHECK_EQ(first, 4);
+    imageReceiverAfterPollAnswer(CAM);
+    resend(CAM, 4, chunkLen(pic, 4), false, &pic[4 * CHUNK]);
+    imageReceiverPollSeen(CAM);
+    CHECK(!takeResendRequest(CAM, &first, &map));
+    imageReceiverAfterPollAnswer(CAM);
+    CHECK_EQ(hostMqtt.images, 1);
+    CHECK(hostMqtt.last == pic);
+    CHECK(current() == pic);
+
+    // Replayed 0x83 chunks must not advance/exhaust RS_MAX_ROUNDS (two holes: 1 and 4 -> rsReqEnd = 4).
+    resetAll();
+    hostAdvanceMillis(1000);
+    uint32_t tag2 = s_picTag++;
+    for (unsigned c = 0; c < nc; c++) {
+        if (c != 1 && c != 4) {
+            chunk(CAM, (uint16_t)c, chunkLen(pic, c), c == 0, c + 1 == nc, &pic[c * CHUNK], 0, tag2);
+        }
+    }
+    hostAdvanceMillis(30);
+    imageReceiverPollSeen(CAM);
+    REQUIRE(takeResendRequest(CAM, &first, &map));
+    CHECK_EQ(first, 1);
+    imageReceiverAfterPollAnswer(CAM);
+    // Deliver chunk 4 (rsReqEnd = 4 -> triggers round 2), then replay chunk 4 50 times (> RS_MAX_ROUNDS = 40).
+    resend(CAM, 4, chunkLen(pic, 4), false, &pic[4 * CHUNK]);
+    for (int k = 0; k < 50; k++) {
+        resend(CAM, 4, chunkLen(pic, 4), false, &pic[4 * CHUNK]);
+    }
+    // Deliver missing chunk 1 -> picture completes intact (resend was not exhausted).
+    resend(CAM, 1, chunkLen(pic, 1), false, &pic[1 * CHUNK]);
+    imageReceiverPollSeen(CAM);
+    CHECK(!takeResendRequest(CAM, &first, &map));
+    imageReceiverAfterPollAnswer(CAM);
+    CHECK_EQ(hostMqtt.images, 1);
+    CHECK(hostMqtt.last == pic);
+    CHECK(current() == pic);
+    checkOutputs();
+}
