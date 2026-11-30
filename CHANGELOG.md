@@ -31,6 +31,10 @@ All notable changes to this project. The format follows
   self-heal, poll-answer TX deadline, wake bursts) and the web portal (`test_web_portal.cpp`, 33:
   auth and lock-out, host/CSRF checks, input validation, OTA) on simulated CC1101 chips, SPI and
   FreeRTOS stubs; 270 gateway host tests in all.
+- The receive path's CRC check, RSSI/FREQEST conversion, CAL time window and frame routing moved
+  from `main.cpp` into the header `rx_frame.h` (no behavior change) with host tests
+  (`test_rx_frame.cpp`, 11: CRC-16/CMS check value, single-bit errors, routing table); 281 gateway
+  host tests in all.
 - Web portal and CLI `status` show smoke detectors with smoke wording (portal SMOKE!/Clear, CLI SMOKE ALARM/Clear; Chamber:
   OK/FAULT/DIRTY/TEST/HUSHED) instead of door contact/shock; `/api/status` sensors carry `smoke_status`.
 - Smoke detector class: packets with `plain[12]` = `0x5D` (status), `0x5E` (temperature) or `0x5F`
