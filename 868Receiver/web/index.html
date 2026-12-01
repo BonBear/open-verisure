@@ -6,9 +6,11 @@
 <title>Verisure Sub-1GHz Gateway</title>
 <style>
 :root {
-  --bg: #0f172a;
-  --card: #1e293b;
-  --border: #334155;
+  --bg: #0b1120;
+  --surface: #151f32;
+  --surface-2: #0f172a;
+  --border: #243249;
+  --border-light: #334155;
   --text: #f8fafc;
   --text-muted: #94a3b8;
   --primary: #3b82f6;
@@ -18,49 +20,137 @@
   --warning: #f59e0b;
 }
 * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
-body { background: var(--bg); color: var(--text); padding: 16px; min-height: 100vh; }
-.container { max-width: 900px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px; }
-header { display: flex; justify-content: space-between; align-items: center; padding: 16px 20px; background: var(--card); border-radius: 12px; border: 1px solid var(--border); flex-wrap: wrap; gap: 10px; }
+body { background: var(--bg); color: var(--text); padding: 16px; min-height: 100vh; line-height: 1.45; }
+.container { max-width: 980px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
+
+/* Header */
+header { display: flex; justify-content: space-between; align-items: center; padding: 16px 20px; background: var(--surface); border-radius: 12px; border: 1px solid var(--border); flex-wrap: wrap; gap: 12px; }
 .logo-title { display: flex; align-items: center; gap: 12px; }
-.shield { font-size: 28px; }
-h1 { font-size: 20px; font-weight: 700; }
-.badge { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 20px; font-size: 12px; font-weight: 600; }
-.badge-sta { background: rgba(16, 185, 129, 0.2); color: var(--success); border: 1px solid var(--success); }
-.badge-ap { background: rgba(245, 158, 11, 0.2); color: var(--warning); border: 1px solid var(--warning); }
-.badge-alarm { background: rgba(239, 68, 68, 0.2); color: var(--danger); border: 1px solid var(--danger); }
-.badge-ok { background: rgba(16, 185, 129, 0.2); color: var(--success); border: 1px solid var(--success); }
-.card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 20px; }
-.card h2 { font-size: 16px; margin-bottom: 16px; display: flex; align-items: center; gap: 8px; color: #cbd5e1; }
-.stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-bottom: 16px; }
-.stat-box { background: rgba(15, 23, 42, 0.6); padding: 12px; border-radius: 8px; border: 1px solid var(--border); }
+.shield { font-size: 26px; width: 42px; height: 42px; display: flex; align-items: center; justify-content: center; background: rgba(59, 130, 246, 0.14); border: 1px solid rgba(59, 130, 246, 0.35); border-radius: 10px; }
+h1 { font-size: 19px; font-weight: 700; letter-spacing: -0.2px; }
+.subtitle { font-size: 12px; color: var(--text-muted); margin-top: 2px; }
+.header-badges { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+/* Badges */
+.badge { display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border-radius: 20px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+.badge-sta, .badge-ok { background: rgba(16, 185, 129, 0.16); color: var(--success); border: 1px solid rgba(16, 185, 129, 0.45); }
+.badge-ap, .badge-warn { background: rgba(245, 158, 11, 0.16); color: var(--warning); border: 1px solid rgba(245, 158, 11, 0.45); }
+.badge-alarm { background: rgba(239, 68, 68, 0.18); color: var(--danger); border: 1px solid rgba(239, 68, 68, 0.5); }
+.badge-muted { background: rgba(148, 163, 184, 0.12); color: var(--text-muted); border: 1px solid var(--border-light); }
+.badge-info { background: rgba(59, 130, 246, 0.16); color: #60a5fa; border: 1px solid rgba(59, 130, 246, 0.45); }
+.type-pill { display: inline-block; font-size: 10px; font-weight: 700; letter-spacing: 0.4px; text-transform: uppercase; padding: 2px 6px; border-radius: 4px; margin-left: 6px; vertical-align: middle; background: rgba(148, 163, 184, 0.15); color: #cbd5e1; }
+.type-cam { background: rgba(59, 130, 246, 0.2); color: #93c5fd; }
+.type-siren { background: rgba(245, 158, 11, 0.2); color: #fcd34d; }
+.type-smoke { background: rgba(239, 68, 68, 0.2); color: #fca5a5; }
+.type-door { background: rgba(16, 185, 129, 0.18); color: #6ee7b7; }
+
+/* Warning banner */
+.warn-banner { display: none; padding: 14px 18px; border-radius: 10px; background: rgba(239, 68, 68, 0.12); border: 1px solid rgba(239, 68, 68, 0.55); color: #fecaca; font-size: 13px; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.warn-banner.show { display: flex; }
+
+/* Tabs */
+.tab-bar { display: flex; gap: 6px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 6px; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.tab-btn { flex: 1; min-width: 110px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 10px 14px; border-radius: 8px; border: 1px solid transparent; background: transparent; color: var(--text-muted); font-size: 14px; font-weight: 600; cursor: pointer; transition: background 0.15s, color 0.15s, border-color 0.15s; white-space: nowrap; }
+.tab-btn:hover { background: rgba(148, 163, 184, 0.08); color: var(--text); }
+.tab-btn.active { background: rgba(59, 130, 246, 0.16); color: #93c5fd; border-color: rgba(59, 130, 246, 0.45); }
+.tab-count { font-size: 11px; padding: 1px 7px; border-radius: 12px; background: rgba(148, 163, 184, 0.18); color: var(--text); }
+.tab-btn.active .tab-count { background: rgba(59, 130, 246, 0.35); color: #dbeafe; }
+.tab-dot { width: 8px; height: 8px; border-radius: 50%; display: none; }
+.tab-dot.danger { display: inline-block; background: var(--danger); box-shadow: 0 0 6px var(--danger); }
+.tab-dot.warn { display: inline-block; background: var(--warning); }
+.tab-panel { display: none; flex-direction: column; gap: 16px; }
+.tab-panel.active { display: flex; }
+
+/* Cards & Grids */
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 20px; }
+.card-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 16px; flex-wrap: wrap; }
+.card h2 { font-size: 16px; font-weight: 700; display: flex; align-items: center; gap: 8px; color: #e2e8f0; margin-bottom: 14px; }
+.card-head h2 { margin-bottom: 0; }
+.card h3 { font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; color: var(--text-muted); margin-bottom: 12px; }
+.kpi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+.stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
+.two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+@media (max-width: 820px) { .kpi-grid { grid-template-columns: repeat(2, 1fr); } .two-col { grid-template-columns: 1fr; } }
+@media (max-width: 520px) { .kpi-grid { grid-template-columns: 1fr; } }
+
+.stat-box { background: var(--surface-2); padding: 13px 14px; border-radius: 9px; border: 1px solid var(--border); display: flex; flex-direction: column; gap: 4px; }
 .stat-label { font-size: 11px; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.5px; }
-.stat-val { font-size: 18px; font-weight: 700; margin-top: 4px; }
-table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 14px; }
-th, td { padding: 10px 12px; text-align: left; border-bottom: 1px solid var(--border); }
-th { color: var(--text-muted); font-size: 12px; font-weight: 600; text-transform: uppercase; }
+.stat-val { font-size: 18px; font-weight: 700; color: var(--text); }
+.stat-sub { font-size: 12px; color: var(--text-muted); }
+
+/* Progress bars */
+.bar-track { width: 100%; height: 6px; background: #1e293b; border-radius: 4px; overflow: hidden; margin-top: 6px; }
+.bar-fill { height: 100%; width: 0%; background: var(--primary); border-radius: 4px; transition: width 0.25s; }
+.bar-fill.ok { background: var(--success); }
+.bar-fill.warn { background: var(--warning); }
+.bar-fill.danger { background: var(--danger); }
+
+/* Filter chips */
+.filter-bar { display: flex; gap: 6px; flex-wrap: wrap; }
+.chip { padding: 5px 11px; border-radius: 16px; font-size: 12px; font-weight: 600; background: var(--surface-2); border: 1px solid var(--border-light); color: var(--text-muted); cursor: pointer; }
+.chip:hover { color: var(--text); border-color: var(--primary); }
+.chip.active { background: rgba(59, 130, 246, 0.2); color: #93c5fd; border-color: var(--primary); }
+
+/* Tables */
+.table-wrap { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+th, td { padding: 10px 10px; text-align: left; border-bottom: 1px solid var(--border); vertical-align: middle; }
+th { color: var(--text-muted); font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.4px; white-space: nowrap; }
 tr:last-child td { border-bottom: none; }
-.form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
-@media (max-width: 600px) { .form-grid { grid-template-columns: 1fr; } }
+tbody tr:hover { background: rgba(148, 163, 184, 0.04); }
+.mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; }
+.muted { color: var(--text-muted); }
+
+/* Forms & Buttons */
+.form-section { padding-top: 16px; margin-top: 16px; border-top: 1px solid var(--border); }
+.form-section:first-of-type { padding-top: 0; margin-top: 0; border-top: none; }
+.form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+@media (max-width: 640px) { .form-grid { grid-template-columns: 1fr; } }
 .form-group { display: flex; flex-direction: column; gap: 6px; }
 .form-group.full { grid-column: 1 / -1; }
-label { font-size: 13px; color: var(--text-muted); font-weight: 500; }
-input, select { background: #0f172a; border: 1px solid var(--border); color: var(--text); padding: 10px 12px; border-radius: 6px; font-size: 14px; outline: none; }
-input:focus { border-color: var(--primary); }
-.input-row { display: flex; gap: 8px; }
+label { font-size: 12px; color: var(--text-muted); font-weight: 600; }
+input, select { background: var(--surface-2); border: 1px solid var(--border-light); color: var(--text); padding: 9px 12px; border-radius: 7px; font-size: 14px; outline: none; width: 100%; }
+input:focus, select:focus { border-color: var(--primary); }
+.input-row { display: flex; gap: 8px; align-items: stretch; }
 .input-row input { flex: 1; }
-button { background: var(--primary); color: white; border: none; padding: 10px 16px; border-radius: 6px; font-size: 14px; font-weight: 600; cursor: pointer; transition: background 0.2s; }
+button { background: var(--primary); color: #fff; border: none; padding: 9px 15px; border-radius: 7px; font-size: 13px; font-weight: 600; cursor: pointer; transition: background 0.15s; white-space: nowrap; }
 button:hover { background: var(--primary-hover); }
 button.secondary { background: #334155; }
 button.secondary:hover { background: #475569; }
 button.danger { background: #dc2626; }
 button.danger:hover { background: #b91c1c; }
-.btn-bar { display: flex; justify-content: flex-end; gap: 12px; margin-top: 20px; flex-wrap: wrap; }
-.scan-list { max-height: 150px; overflow-y: auto; background: #0f172a; border: 1px solid var(--border); border-radius: 6px; margin-top: 8px; display: none; }
-.scan-item { padding: 8px 12px; cursor: pointer; display: flex; justify-content: space-between; font-size: 13px; border-bottom: 1px solid #1e293b; }
-.scan-item:hover { background: #1e293b; }
-.pulse-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--success); display: inline-block; animation: pulse 1.5s infinite; }
-@keyframes pulse { 0% { opacity: 0.3; transform: scale(0.9); } 50% { opacity: 1; transform: scale(1.2); } 100% { opacity: 0.3; transform: scale(0.9); } }
-.toast { position: fixed; bottom: 20px; right: 20px; background: var(--card); border: 1px solid var(--success); color: var(--text); padding: 14px 20px; border-radius: 8px; box-shadow: 0 10px 25px rgba(0,0,0,0.5); display: none; z-index: 100; font-size: 14px; }
+button.sm { padding: 5px 10px; font-size: 12px; }
+.btn-row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+.btn-bar { display: flex; justify-content: flex-end; gap: 10px; margin-top: 18px; flex-wrap: wrap; }
+.hint { color: var(--text-muted); font-size: 12px; margin-top: 6px; }
+.status-line { background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px; padding: 9px 12px; font-size: 13px; color: #cbd5e1; margin-bottom: 12px; }
+.msg-line { font-size: 13px; margin-bottom: 10px; min-height: 18px; }
+
+/* Camera */
+.cam-frame { background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px; padding: 12px; text-align: center; margin-bottom: 12px; }
+.cam-frame img { max-width: 100%; border-radius: 6px; display: none; margin: 0 auto; }
+
+/* Wi-Fi scan list */
+.scan-list { max-height: 160px; overflow-y: auto; background: var(--surface-2); border: 1px solid var(--border-light); border-radius: 7px; margin-top: 8px; display: none; }
+.scan-item { padding: 8px 12px; cursor: pointer; display: flex; justify-content: space-between; font-size: 13px; border-bottom: 1px solid var(--border); }
+.scan-item:last-child { border-bottom: none; }
+.scan-item:hover { background: var(--surface); }
+
+/* Danger / maintenance rows */
+.action-row { display: flex; justify-content: space-between; align-items: center; gap: 14px; padding: 14px 0; border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+.action-row:last-child { border-bottom: none; padding-bottom: 0; }
+.action-row:first-child { padding-top: 0; }
+.action-title { font-size: 14px; font-weight: 600; color: var(--text); }
+.action-desc { font-size: 12px; color: var(--text-muted); margin-top: 2px; max-width: 620px; }
+
+/* Empty state */
+.empty-state { text-align: center; padding: 32px 16px; color: var(--text-muted); font-size: 14px; }
+
+/* Misc */
+.pulse-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--success); display: inline-block; animation: pulse 1.8s infinite; }
+@keyframes pulse { 0% { opacity: 0.35; transform: scale(0.9); } 50% { opacity: 1; transform: scale(1.2); } 100% { opacity: 0.35; transform: scale(0.9); } }
+.toast { position: fixed; bottom: 20px; right: 20px; background: var(--surface); border: 1px solid var(--success); color: var(--text); padding: 13px 18px; border-radius: 9px; box-shadow: 0 10px 25px rgba(0, 0, 0, 0.55); display: none; z-index: 100; font-size: 13px; max-width: 360px; }
+code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; font-size: 12px; }
 </style>
 </head>
 <body>
@@ -70,299 +160,568 @@ button.danger:hover { background: #b91c1c; }
       <div class="shield">&#128737;&#65039;</div>
       <div>
         <h1>Verisure Sub-1GHz Gateway</h1>
-        <div style="font-size: 12px; color: var(--text-muted);">TI CC1101 &bull; 868.950 MHz &bull; AES-128 KDF</div>
+        <div class="subtitle">TI CC1101 &bull; 868.950 MHz &bull; AES-128 KDF</div>
       </div>
     </div>
-    <div id="net-badge" class="badge badge-sta">Connected</div>
+    <div class="header-badges">
+      <span id="alarm-badge" class="badge badge-muted">Alarm: --</span>
+      <span id="mqtt-badge" class="badge badge-muted">MQTT: --</span>
+      <span id="net-badge" class="badge badge-sta">Connecting...</span>
+    </div>
   </header>
 
-  <div id="warn-card" class="card" style="display:none; border-color: var(--danger); color: var(--danger); font-size: 14px;"></div>
+  <div id="warn-card" class="warn-banner">
+    <span id="warn-text"></span>
+    <button type="button" id="warn-settings-btn" class="sm secondary" style="display:none;" onclick="switchTab('settings')">Open Settings</button>
+  </div>
 
-  <!-- Live Telemetry -->
-  <div class="card">
-    <h2><span class="pulse-dot"></span> Live Telemetry & Radio</h2>
-    <div class="stats-grid">
-      <div class="stat-box">
-        <div class="stat-label">Radio Frequency</div>
-        <div class="stat-val">868.950 MHz</div>
-      </div>
-      <div class="stat-box">
-        <div class="stat-label">Radio RSSI (Noise Floor)</div>
-        <div id="radio-rssi" class="stat-val">- dBm</div>
-      </div>
-      <div class="stat-box">
-        <div class="stat-label">Total Received Packets</div>
-        <div id="radio-packets" class="stat-val">0</div>
-      </div>
+  <nav class="tab-bar" role="tablist" aria-label="Gateway sections">
+    <button type="button" class="tab-btn active" role="tab" id="tab-btn-overview" data-tab="overview" aria-selected="true" onclick="switchTab('overview')">
+      Overview <span id="dot-overview" class="tab-dot"></span>
+    </button>
+    <button type="button" class="tab-btn" role="tab" id="tab-btn-devices" data-tab="devices" aria-selected="false" onclick="switchTab('devices')">
+      Devices <span id="devices-count" class="tab-count">0</span>
+    </button>
+    <button type="button" class="tab-btn" role="tab" id="tab-btn-radio" data-tab="radio" aria-selected="false" onclick="switchTab('radio')">
+      Radio &amp; Health <span id="dot-radio" class="tab-dot"></span>
+    </button>
+    <button type="button" class="tab-btn" role="tab" id="tab-btn-settings" data-tab="settings" aria-selected="false" onclick="switchTab('settings')">
+      Settings
+    </button>
+  </nav>
+
+  <!-- ==================== TAB 1: OVERVIEW ==================== -->
+  <section id="tab-overview" class="tab-panel active" role="tabpanel">
+    <div class="kpi-grid">
       <div class="stat-box">
         <div class="stat-label">Active Sensors</div>
-        <div id="sensor-count" class="stat-val">0</div>
+        <div id="kpi-sensors" class="stat-val">0</div>
+        <div id="kpi-sensors-sub" class="stat-sub">Waiting for packets</div>
       </div>
       <div class="stat-box">
-        <div class="stat-label">Picture Radio (#2)</div>
-        <div id="pch-radio" class="stat-val">--</div>
+        <div class="stat-label">Radio #1 (868.95 MHz)</div>
+        <div id="kpi-r1" class="stat-val">-- dBm</div>
+        <div id="kpi-r1-sub" class="stat-sub">0 packets received</div>
       </div>
       <div class="stat-box">
-        <div class="stat-label">Radio #2 RSSI (Noise Floor)</div>
-        <div id="pch-rssi" class="stat-val">--</div>
-      </div>
-      <div class="stat-box">
-        <div class="stat-label">PCH Chunks</div>
-        <div id="pch-chunks" class="stat-val">0</div>
-      </div>
-      <div class="stat-box">
-        <div class="stat-label">Picture Token</div>
-        <div id="pic-token" class="stat-val">Idle</div>
+        <div class="stat-label">Picture Radio #2</div>
+        <div id="kpi-r2" class="stat-val">--</div>
+        <div id="kpi-r2-sub" class="stat-sub">869.525 MHz PCH</div>
       </div>
       <div class="stat-box">
         <div class="stat-label">Band 50 Duty (1h)</div>
-        <div id="duty-b50" class="stat-val">--</div>
-      </div>
-      <div class="stat-box">
-        <div class="stat-label">Fallback (868.95)</div>
-        <div id="duty-fb" class="stat-val">0 pics</div>
+        <div id="kpi-duty" class="stat-val">--</div>
+        <div id="kpi-duty-sub" class="stat-sub">GW / max camera</div>
+        <div class="bar-track"><div id="kpi-duty-bar" class="bar-fill ok"></div></div>
       </div>
     </div>
 
-    <div style="overflow-x: auto;">
-      <table>
-        <thead>
-          <tr>
-            <th>Device ID</th>
-            <th>Contact / Motion / Smoke</th>
-            <th>Shock / Chamber</th>
-            <th>Tamper</th>
-            <th>Battery</th>
-            <th>Temp / RH</th>
-            <th>Signal</th>
-            <th>Sequence</th>
-            <th>Last Seen</th>
-          </tr>
-        </thead>
-        <tbody id="sensors-table-body">
-          <tr><td colspan="9" style="text-align: center; color: var(--text-muted); padding: 20px;">Waiting for radio signal from sensors...</td></tr>
-        </tbody>
-      </table>
-    </div>
-  </div>
-
-  <!-- Camera (shown once a camera has been heard) -->
-  <div id="camera-card" class="card" style="display:none;">
-    <h2>&#128247; Camera <span id="cam-id"></span></h2>
-    <img id="cam-img" alt="" style="max-width:100%; border-radius:8px; display:none;"
-         onload="this.style.display='block'; document.getElementById('cam-none').style.display='none';"
-         onerror="this.style.display='none'; document.getElementById('cam-none').style.display='block';">
-    <div id="cam-none" style="color:var(--text-muted); font-size:13px;">No picture since the gateway started.</div>
-    <div id="cam-info" style="color:var(--text-muted); font-size:13px; margin:8px 0;"></div>
-    <div id="cam-msg" style="font-size:13px; margin-bottom:8px;"></div>
-    <button type="button" onclick="takePicture('D1')">Take picture</button>
-    <button type="button" class="secondary" onclick="takePicture('D4')">Flash picture</button>
-    <div style="color:var(--text-muted); font-size:12px; margin-top:6px;">The camera picks the request up with its next poll (every ~30 s armed, ~2 min disarmed).</div>
-  </div>
-
-  <!-- Sirens (shown once one or more sirens have been heard) -->
-  <div id="siren-card" class="card" style="display:none;">
-    <h2>&#128266; Siren Control</h2>
-    <div class="form-grid" style="margin-bottom:12px;">
-      <div class="form-group">
-        <label for="siren-select">Siren Device</label>
-        <select id="siren-select" onchange="updateSirenInfo()"></select>
-      </div>
-      <div class="form-group">
-        <label for="siren-tone">Tone</label>
-        <select id="siren-tone">
-          <option value="alarm">alarm (continuous 2 s burst)</option>
-          <option value="ding_dong">ding_dong (bell)</option>
-          <option value="chime">chime (2-tone)</option>
-          <option value="double_beep">double_beep</option>
-          <option value="beep">beep</option>
-          <option value="tone">tone (2.1 kHz)</option>
-        </select>
-      </div>
-      <div class="form-group">
-        <label for="siren-dur">Duration (s, optional for chimes)</label>
-        <input type="number" id="siren-dur" min="0" max="180" placeholder="Auto (60s alarm / 1-shot chime)">
-      </div>
-    </div>
-    <div id="siren-info" style="color:var(--text-muted); font-size:13px; margin-bottom:8px;"></div>
-    <div id="siren-msg" style="font-size:13px; margin-bottom:8px;"></div>
-    <button type="button" class="danger" onclick="controlSiren('ON')">Trigger</button>
-    <button type="button" class="secondary" onclick="controlSiren('OFF')">Stop</button>
-    <div style="color:var(--text-muted); font-size:12px; margin-top:6px;">The siren picks the command up on its next poll (5 s while sounding, 30 s armed, 2 min disarmed).</div>
-  </div>
-
-  <!-- Smoke Detectors (shown once one or more GW-SD3 smoke detectors have been heard) -->
-  <div id="smoke-card" class="card" style="display:none;">
-    <h2>&#128293; Smoke Detector Control</h2>
-    <div class="form-grid" style="margin-bottom:12px;">
-      <div class="form-group">
-        <label for="smoke-select">Smoke Detector</label>
-        <select id="smoke-select" onchange="updateSmokeInfo(true)"></select>
-      </div>
-      <div class="form-group">
-        <label for="smoke-sound">Sound</label>
-        <select id="smoke-sound">
-          <option value="11">Chirp (11)</option>
-          <option value="13">Chirp 2x (13)</option>
-          <option value="5">Chirp 3x (5)</option>
-          <option value="12">Soft tone (12)</option>
-          <option value="8">Test OK (8)</option>
-          <option value="3">Check detector (3)</option>
-          <option value="4">Check other room (4)</option>
-          <option value="2">Smoke other room (2)</option>
-          <option value="1">Smoke alarm (1)</option>
-          <option value="9">Gas alarm (9)</option>
-        </select>
-      </div>
-      <div class="form-group">
-        <label for="smoke-rep">Repeats (1&ndash;60)</label>
-        <input type="number" id="smoke-rep" min="1" max="60" value="1">
-      </div>
-      <div class="form-group">
-        <label for="smoke-int">Interval (s, 1&ndash;60)</label>
-        <input type="number" id="smoke-int" min="1" max="60" value="2">
-      </div>
-      <div class="form-group">
-        <label for="smoke-lang">Voice Language</label>
-        <select id="smoke-lang" onchange="setSmokeLanguage()">
-          <option value="English">English</option>
-          <option value="Swedish">Swedish</option>
-          <option value="Danish">Danish</option>
-          <option value="Norwegian">Norwegian</option>
-          <option value="Finnish">Finnish</option>
-          <option value="Dutch">Dutch</option>
-          <option value="French">French</option>
-          <option value="German">German</option>
-          <option value="Polish">Polish</option>
-          <option value="Russian">Russian</option>
-          <option value="Greek">Greek</option>
-          <option value="Spanish">Spanish</option>
-          <option value="Italian">Italian</option>
-          <option value="Arabic">Arabic</option>
-          <option value="Portuguese">Portuguese</option>
-          <option value="Chinese">Chinese</option>
-        </select>
-      </div>
-      <div class="form-group">
-        <label for="smoke-fw">Fast Wake (WOR)</label>
-        <select id="smoke-fw" onchange="setSmokeFastWake()">
-          <option value="OFF">OFF (5.7 uA, 1 h poll)</option>
-          <option value="ON">ON (13.3 uA, &lt;2 s WOR)</option>
-        </select>
-      </div>
-    </div>
-    <div id="smoke-info" style="color:var(--text-muted); font-size:13px; margin-bottom:8px;"></div>
-    <div id="smoke-msg" style="font-size:13px; margin-bottom:8px;"></div>
-    <button type="button" onclick="controlSmoke('play')">Play Sound</button>
-    <button type="button" class="secondary" onclick="controlSmoke('chirp')">Chirp</button>
-    <button type="button" class="danger" onclick="controlSmoke('stop')">Stop</button>
-    <div style="color:var(--text-muted); font-size:12px; margin-top:6px;">With Fast Wake ON the detector wakes within ~2 s over 869.525 MHz WOR; with Fast Wake OFF it picks up the command on its next hourly poll (or test button press).</div>
-  </div>
-
-  <!-- Gateway Configuration -->
-  <form id="config-form" class="card" onsubmit="saveConfig(event)">
-    <h2>&#9881;&#65039; Gateway Configuration</h2>
-    <div class="form-grid">
-      <div class="form-group full">
-        <label>Wi-Fi Network (SSID)</label>
-        <div class="input-row">
-          <input type="text" id="wifi_ssid" name="wifi_ssid" placeholder="Your Wi-Fi SSID" required>
-          <button type="button" class="secondary" onclick="scanWifi()">Scan Wi-Fi</button>
-        </div>
-        <div id="scan-results" class="scan-list"></div>
-      </div>
-
-      <div class="form-group full">
-        <label>Wi-Fi Password</label>
-        <div class="input-row">
-          <input type="password" id="wifi_pass" name="wifi_pass" placeholder="Leave blank to keep the saved one (or for an open network)">
-          <button type="button" class="secondary" onclick="togglePass('wifi_pass')">&#128065;</button>
+    <div class="card">
+      <div class="card-head">
+        <h2><span class="pulse-dot"></span> Sensors</h2>
+        <div class="filter-bar" id="sensor-filters">
+          <button type="button" class="chip active" data-filter="all" onclick="setSensorFilter('all')">All</button>
+          <button type="button" class="chip" data-filter="door" onclick="setSensorFilter('door')">Door</button>
+          <button type="button" class="chip" data-filter="camera" onclick="setSensorFilter('camera')">Camera</button>
+          <button type="button" class="chip" data-filter="siren" onclick="setSensorFilter('siren')">Siren</button>
+          <button type="button" class="chip" data-filter="smoke" onclick="setSensorFilter('smoke')">Smoke</button>
         </div>
       </div>
-
-      <div class="form-group">
-        <label>MQTT Broker Host / IP</label>
-        <input type="text" id="mqtt_host" name="mqtt_host" placeholder="e.g. 192.168.0.100">
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Device</th>
+              <th>State</th>
+              <th>Detail</th>
+              <th>Tamper</th>
+              <th>Battery</th>
+              <th>Climate</th>
+              <th>Signal</th>
+              <th>Seen</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody id="sensors-table-body">
+            <tr><td colspan="9" class="empty-state">Waiting for radio signal from sensors...</td></tr>
+          </tbody>
+        </table>
       </div>
+    </div>
+  </section>
 
-      <div class="form-group">
-        <label>MQTT Port</label>
-        <input type="number" id="mqtt_port" name="mqtt_port" value="1883">
+  <!-- ==================== TAB 2: DEVICES ==================== -->
+  <section id="tab-devices" class="tab-panel" role="tabpanel">
+    <div id="devices-empty" class="card empty-state">
+      No controllable devices (camera, siren, or smoke detector) have been heard yet. Once a device checks in, its controls appear here automatically.
+    </div>
+
+    <!-- Camera -->
+    <div id="camera-card" class="card" style="display:none;">
+      <div class="card-head">
+        <h2>&#128247; Camera <span id="cam-id" class="mono muted"></span></h2>
+        <select id="cam-select" style="width:auto; min-width:150px; display:none;" onchange="selectCamera()"></select>
       </div>
-
-      <div class="form-group">
-        <label>MQTT Username</label>
-        <input type="text" id="mqtt_user" name="mqtt_user" placeholder="Optional">
+      <div class="cam-frame">
+        <img id="cam-img" alt="Latest camera picture"
+             onload="this.style.display='block'; document.getElementById('cam-none').style.display='none';"
+             onerror="this.style.display='none'; document.getElementById('cam-none').style.display='block';">
+        <div id="cam-none" class="muted" style="font-size:13px; padding:18px 0;">No picture received since the gateway started.</div>
       </div>
+      <div id="cam-info" class="status-line"></div>
+      <div id="cam-msg" class="msg-line"></div>
+      <div class="btn-row">
+        <button type="button" onclick="takePicture('D1')">Take picture</button>
+        <button type="button" class="secondary" onclick="takePicture('D4')">Flash picture</button>
+        <button type="button" class="secondary" onclick="refreshCameraImage(true)">Refresh image</button>
+      </div>
+      <div class="hint">The camera picks the request up with its next poll (every ~30 s armed, ~2 min disarmed).</div>
+    </div>
 
-      <div class="form-group">
-        <label>MQTT Password</label>
-        <div class="input-row">
-          <input type="password" id="mqtt_pass" name="mqtt_pass" placeholder="Optional; blank keeps the saved one (only while the host stays the same)">
-          <button type="button" class="secondary" onclick="togglePass('mqtt_pass')">&#128065;</button>
+    <!-- Sirens -->
+    <div id="siren-card" class="card" style="display:none;">
+      <h2>&#128266; Siren Control</h2>
+      <div class="form-grid" style="margin-bottom:12px;">
+        <div class="form-group">
+          <label for="siren-select">Siren Device</label>
+          <select id="siren-select" onchange="updateSirenInfo()"></select>
+        </div>
+        <div class="form-group">
+          <label for="siren-tone">Tone</label>
+          <select id="siren-tone">
+            <option value="alarm">alarm (continuous 2 s burst)</option>
+            <option value="ding_dong">ding_dong (bell)</option>
+            <option value="chime">chime (2-tone)</option>
+            <option value="double_beep">double_beep</option>
+            <option value="beep">beep</option>
+            <option value="tone">tone (2.1 kHz)</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="siren-dur">Duration (s, optional for chimes)</label>
+          <input type="number" id="siren-dur" min="0" max="180" placeholder="Auto (60s alarm / 1-shot chime)">
+        </div>
+      </div>
+      <div id="siren-info" class="status-line"></div>
+      <div id="siren-msg" class="msg-line"></div>
+      <div class="btn-row">
+        <button type="button" class="danger" onclick="controlSiren('ON')">Trigger</button>
+        <button type="button" class="secondary" onclick="controlSiren('OFF')">Stop</button>
+      </div>
+      <div class="hint">The siren picks the command up on its next poll (5 s while sounding, 30 s armed, 2 min disarmed).</div>
+    </div>
+
+    <!-- Smoke Detectors -->
+    <div id="smoke-card" class="card" style="display:none;">
+      <h2>&#128293; Smoke Detector Control</h2>
+      <div class="form-grid" style="margin-bottom:12px;">
+        <div class="form-group">
+          <label for="smoke-select">Smoke Detector</label>
+          <select id="smoke-select" onchange="updateSmokeInfo(true)"></select>
+        </div>
+        <div class="form-group">
+          <label for="smoke-sound">Sound</label>
+          <select id="smoke-sound">
+            <option value="11">Chirp (11)</option>
+            <option value="13">Chirp 2x (13)</option>
+            <option value="5">Chirp 3x (5)</option>
+            <option value="12">Soft tone (12)</option>
+            <option value="8">Test OK (8)</option>
+            <option value="3">Check detector (3)</option>
+            <option value="4">Check other room (4)</option>
+            <option value="2">Smoke other room (2)</option>
+            <option value="1">Smoke alarm (1)</option>
+            <option value="9">Gas alarm (9)</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="smoke-rep">Repeats (1&ndash;60)</label>
+          <input type="number" id="smoke-rep" min="1" max="60" value="1">
+        </div>
+        <div class="form-group">
+          <label for="smoke-int">Interval (s, 1&ndash;60)</label>
+          <input type="number" id="smoke-int" min="1" max="60" value="2">
+        </div>
+        <div class="form-group">
+          <label for="smoke-lang">Voice Language</label>
+          <select id="smoke-lang" onchange="setSmokeLanguage()">
+            <option value="English">English</option>
+            <option value="Swedish">Swedish</option>
+            <option value="Danish">Danish</option>
+            <option value="Norwegian">Norwegian</option>
+            <option value="Finnish">Finnish</option>
+            <option value="Dutch">Dutch</option>
+            <option value="French">French</option>
+            <option value="German">German</option>
+            <option value="Polish">Polish</option>
+            <option value="Russian">Russian</option>
+            <option value="Greek">Greek</option>
+            <option value="Spanish">Spanish</option>
+            <option value="Italian">Italian</option>
+            <option value="Arabic">Arabic</option>
+            <option value="Portuguese">Portuguese</option>
+            <option value="Chinese">Chinese</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="smoke-fw">Fast Wake (WOR)</label>
+          <select id="smoke-fw" onchange="setSmokeFastWake()">
+            <option value="OFF">OFF (5.7 uA, 1 h poll)</option>
+            <option value="ON">ON (13.3 uA, &lt;2 s WOR)</option>
+          </select>
+        </div>
+      </div>
+      <div id="smoke-info" class="status-line"></div>
+      <div id="smoke-msg" class="msg-line"></div>
+      <div class="btn-row">
+        <button type="button" onclick="controlSmoke('play')">Play Sound</button>
+        <button type="button" class="secondary" onclick="controlSmoke('chirp')">Chirp</button>
+        <button type="button" class="danger" onclick="controlSmoke('stop')">Stop</button>
+      </div>
+      <div class="hint">With Fast Wake ON the detector wakes within ~2 s over 869.525 MHz WOR; with Fast Wake OFF it picks up the command on its next hourly poll (or test button press).</div>
+    </div>
+  </section>
+
+  <!-- ==================== TAB 3: RADIO & HEALTH ==================== -->
+  <section id="tab-radio" class="tab-panel" role="tabpanel">
+    <div class="two-col">
+      <div class="card">
+        <h2>Radio #1 &bull; Main (868.950 MHz)</h2>
+        <div class="stats-grid">
+          <div class="stat-box">
+            <div class="stat-label">Noise Floor RSSI</div>
+            <div id="r1-rssi" class="stat-val">-- dBm</div>
+            <div id="r1-marc" class="stat-sub">MARC: --</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-label">Total Packets</div>
+            <div id="r1-packets" class="stat-val">0</div>
+            <div id="r1-frames" class="stat-sub">Task frames: 0</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-label">FIFO / Queue Drops</div>
+            <div id="r1-drops" class="stat-val">0 / 0</div>
+            <div id="r1-qhw" class="stat-sub">Queue high-water: 0</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-label">Downlink TX</div>
+            <div id="r1-tx" class="stat-val">0</div>
+            <div id="r1-tx-err" class="stat-sub">Late: 0 &bull; Timeout: 0</div>
+          </div>
         </div>
       </div>
 
-      <div class="form-group">
-        <label>MQTT Topic Prefix</label>
-        <input type="text" id="mqtt_topic" name="mqtt_topic" value="verisure">
-      </div>
-
-      <div class="form-group full">
-        <label>Web Portal Password (8&ndash;64 characters)</label>
-        <div class="input-row">
-          <input type="password" id="portal_pass" name="portal_pass" minlength="8" maxlength="64" autocomplete="new-password" placeholder="Leave blank to keep the current one">
-          <button type="button" class="secondary" onclick="togglePass('portal_pass')">&#128065;</button>
+      <div class="card">
+        <h2>Radio #2 &bull; Picture Channel (869.525 MHz)</h2>
+        <div class="stats-grid">
+          <div class="stat-box">
+            <div class="stat-label">Module State</div>
+            <div id="r2-state" class="stat-val">--</div>
+            <div id="r2-offset" class="stat-sub">Freq offset: --</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-label">Noise Floor RSSI</div>
+            <div id="r2-rssi" class="stat-val">--</div>
+            <div id="r2-marc" class="stat-sub">MARC: --</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-label">PCH Chunks</div>
+            <div id="r2-chunks" class="stat-val">0</div>
+            <div id="r2-main-chunks" class="stat-sub">Main fallback: 0</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-label">FIFO Overflows</div>
+            <div id="r2-ovf" class="stat-val">0</div>
+            <div id="r2-frames" class="stat-sub">Task frames: 0</div>
+          </div>
         </div>
-        <small style="color: var(--text-muted); font-size: 11px; margin-top: 4px;">
-          Asked for by the browser (any user name). It protects the settings, the master key and the camera.
-        </small>
       </div>
+    </div>
 
-      <div class="form-group full">
-        <label>Master AES-128 Encryption Key (32 hex characters)</label>
-        <div class="input-row">
-          <input type="text" id="master_key" name="master_key" pattern="[0-9a-fA-F]{32}" maxlength="32" placeholder="Leave blank to keep the current key" autocomplete="off">
-          <button type="button" class="secondary" onclick="generateKey()">Generate Key</button>
+    <div class="card">
+      <h2>Picture Token &amp; Duty Cycle (Rolling 1h)</h2>
+      <div class="stats-grid">
+        <div class="stat-box">
+          <div class="stat-label">Picture Token</div>
+          <div id="tok-state" class="stat-val">Idle</div>
+          <div id="tok-stats" class="stat-sub">Grants: 0 &bull; Holds: 0</div>
         </div>
-        <small style="color: var(--text-muted); font-size: 11px; margin-top: 4px;">
-          Unique device keys are automatically derived from this Master Key via KDF: <code>AES_Master(Device_ID)</code>.
-        </small>
+        <div class="stat-box">
+          <div class="stat-label">GW Band 50 TX (1%)</div>
+          <div id="duty-gw-b50" class="stat-val">--</div>
+          <div id="duty-gw-b50-sub" class="stat-sub">Peak: -- &bull; Over: 0</div>
+          <div class="bar-track"><div id="duty-gw-b50-bar" class="bar-fill ok"></div></div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-label">GW Band 54 TX (10%)</div>
+          <div id="duty-gw-b54" class="stat-val">--</div>
+          <div id="duty-gw-b54-sub" class="stat-sub">Packets: 0</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-label">868.95 Fallback</div>
+          <div id="duty-fb" class="stat-val">0 pics</div>
+          <div id="duty-fb-sub" class="stat-sub">0 chunks &bull; 0 ms</div>
+        </div>
+      </div>
+      <div id="cam-duty-wrap" class="table-wrap" style="margin-top:14px; display:none;">
+        <table>
+          <thead>
+            <tr>
+              <th>Camera</th>
+              <th>Band 50 (1h)</th>
+              <th>Band 54 (1h)</th>
+              <th>PCH / Fallback Chunks</th>
+              <th>PCH Status</th>
+            </tr>
+          </thead>
+          <tbody id="cam-duty-body"></tbody>
+        </table>
       </div>
     </div>
 
-    <div class="btn-bar">
-      <button type="button" class="danger" onclick="factoryReset()">Factory Reset NVS</button>
-      <button type="button" class="secondary" onclick="rebootGateway()">Reboot</button>
-      <button type="submit">Save & Reboot</button>
+    <div class="card">
+      <h2>Gateway Health &amp; Security</h2>
+      <div class="stats-grid">
+        <div class="stat-box">
+          <div class="stat-label">Uptime</div>
+          <div id="diag-uptime" class="stat-val">--</div>
+          <div id="diag-reset" class="stat-sub">Reset: --</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-label">Free Heap</div>
+          <div id="diag-heap" class="stat-val">--</div>
+          <div id="diag-min-heap" class="stat-sub">Min: --</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-label">Auth OK / CRC OK</div>
+          <div id="diag-auth-ok" class="stat-val">0 / 0</div>
+          <div id="diag-stale" class="stat-sub">Pic stale: 0</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-label">Auth Fail / Replay Drop</div>
+          <div id="diag-auth-fail" class="stat-val">0 / 0</div>
+          <div id="diag-rejected" class="stat-sub">Last rejected: none</div>
+        </div>
+      </div>
     </div>
-  </form>
+  </section>
 
-  <!-- Firmware update over Wi-Fi -->
-  <div class="card">
-    <h2>&#11014;&#65039; Firmware Update</h2>
-    <div id="fw-info" style="color:var(--text-muted); font-size:13px; margin-bottom:10px;"></div>
-    <div class="input-row">
-      <input type="file" id="fw-file" accept=".bin,application/octet-stream">
-      <button type="button" onclick="uploadFirmware()">Upload &amp; Reboot</button>
+  <!-- ==================== TAB 4: SETTINGS & SYSTEM ==================== -->
+  <section id="tab-settings" class="tab-panel" role="tabpanel">
+    <form id="config-form" class="card" onsubmit="saveConfig(event)">
+      <h2>&#9881;&#65039; Gateway Configuration</h2>
+
+      <div class="form-section">
+        <h3>Wi-Fi Network</h3>
+        <div class="form-grid">
+          <div class="form-group full">
+            <label for="wifi_ssid">Wi-Fi SSID</label>
+            <div class="input-row">
+              <input type="text" id="wifi_ssid" name="wifi_ssid" placeholder="Your Wi-Fi SSID" required>
+              <button type="button" class="secondary" onclick="scanWifi()">Scan Wi-Fi</button>
+            </div>
+            <div id="scan-results" class="scan-list"></div>
+          </div>
+          <div class="form-group full">
+            <label for="wifi_pass">Wi-Fi Password</label>
+            <div class="input-row">
+              <input type="password" id="wifi_pass" name="wifi_pass" placeholder="Leave blank to keep the saved one (or for an open network)">
+              <button type="button" class="secondary" onclick="togglePass('wifi_pass')">&#128065;</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="form-section">
+        <h3>MQTT &amp; Home Assistant</h3>
+        <div class="form-grid">
+          <div class="form-group">
+            <label for="mqtt_host">MQTT Broker Host / IP</label>
+            <input type="text" id="mqtt_host" name="mqtt_host" placeholder="e.g. 192.168.0.100">
+          </div>
+          <div class="form-group">
+            <label for="mqtt_port">MQTT Port</label>
+            <input type="number" id="mqtt_port" name="mqtt_port" value="1883">
+          </div>
+          <div class="form-group">
+            <label for="mqtt_user">MQTT Username</label>
+            <input type="text" id="mqtt_user" name="mqtt_user" placeholder="Optional">
+          </div>
+          <div class="form-group">
+            <label for="mqtt_pass">MQTT Password</label>
+            <div class="input-row">
+              <input type="password" id="mqtt_pass" name="mqtt_pass" placeholder="Optional; blank keeps the saved one">
+              <button type="button" class="secondary" onclick="togglePass('mqtt_pass')">&#128065;</button>
+            </div>
+          </div>
+          <div class="form-group">
+            <label for="mqtt_topic">MQTT Topic Prefix</label>
+            <input type="text" id="mqtt_topic" name="mqtt_topic" value="verisure">
+          </div>
+        </div>
+      </div>
+
+      <div class="form-section">
+        <h3>Security &amp; Encryption</h3>
+        <div class="form-grid">
+          <div class="form-group full">
+            <label for="portal_pass">Web Portal Password (8&ndash;64 characters)</label>
+            <div class="input-row">
+              <input type="password" id="portal_pass" name="portal_pass" minlength="8" maxlength="64" autocomplete="new-password" placeholder="Leave blank to keep the current one">
+              <button type="button" class="secondary" onclick="togglePass('portal_pass')">&#128065;</button>
+            </div>
+            <div class="hint">Asked for by the browser (any user name). Protects settings, master key, device controls, and camera pictures.</div>
+          </div>
+          <div class="form-group full">
+            <label for="master_key">Master AES-128 Encryption Key (32 hex characters)</label>
+            <div class="input-row">
+              <input type="text" id="master_key" name="master_key" pattern="[0-9a-fA-F]{32}" maxlength="32" placeholder="Leave blank to keep the current key" autocomplete="off">
+              <button type="button" class="secondary" onclick="generateKey()">Generate Key</button>
+            </div>
+            <div class="hint">Unique device keys are derived automatically via KDF: <code>AES_Master(Device_ID)</code>.</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="btn-bar">
+        <button type="submit">Save &amp; Reboot</button>
+      </div>
+    </form>
+
+    <div class="card">
+      <h2>&#11014;&#65039; Firmware Update (OTA)</h2>
+      <div id="fw-info" class="status-line">Loading firmware info...</div>
+      <div class="input-row">
+        <input type="file" id="fw-file" accept=".bin,application/octet-stream">
+        <button type="button" onclick="uploadFirmware()">Upload &amp; Reboot</button>
+      </div>
+      <div id="fw-progress-wrap" class="bar-track" style="display:none; margin-top:10px; height:8px;">
+        <div id="fw-progress-bar" class="bar-fill"></div>
+      </div>
+      <div id="fw-msg" class="msg-line" style="margin-top:8px; margin-bottom:0;"></div>
+      <div class="hint">Upload <code>firmware.bin</code> (<code>.pio/build/lolin_s2_mini/</code>). Verified before activation; rolls back automatically if Wi-Fi is not reached within 5 minutes.</div>
     </div>
-    <div id="fw-msg" style="font-size:13px; margin-top:8px;"></div>
-    <small style="color: var(--text-muted); font-size: 11px;">
-      The gateway's <code>firmware.bin</code> (<code>.pio/build/lolin_s2_mini/</code>). It is checked before it is
-      activated; a new firmware that does not reach Wi-Fi within 5 minutes is rolled back.
-    </small>
-  </div>
+
+    <div class="card">
+      <h2>System Maintenance</h2>
+      <div class="action-row">
+        <div>
+          <div class="action-title">Reboot Gateway</div>
+          <div class="action-desc">Restarts the ESP32-S2 without changing any stored configuration or replay counters.</div>
+        </div>
+        <button type="button" class="secondary" onclick="rebootGateway()">Reboot</button>
+      </div>
+      <div class="action-row">
+        <div>
+          <div class="action-title">Factory Reset NVS</div>
+          <div class="action-desc">Erases stored Wi-Fi, MQTT, master key, and web portal password from NVS. Replay counters are kept, and defaults compiled into <code>secrets.h</code> return.</div>
+        </div>
+        <button type="button" class="danger" onclick="factoryReset()">Factory Reset NVS</button>
+      </div>
+    </div>
+  </section>
 </div>
 
 <div id="toast" class="toast"></div>
 
 <script>
+const VALID_TABS = ['overview', 'devices', 'radio', 'settings'];
+let activeTab = 'overview';
+let sensorFilter = 'all';
+let lastStatusData = null;
+
+function esc(str) {
+  return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+function fmtUptime(sec) {
+  sec = Math.max(0, Math.floor(sec || 0));
+  const d = Math.floor(sec / 86400);
+  const h = Math.floor((sec % 86400) / 3600);
+  const m = Math.floor((sec % 3600) / 60);
+  const s = sec % 60;
+  if (d > 0) return d + 'd ' + h + 'h ' + m + 'm';
+  if (h > 0) return h + 'h ' + m + 'm ' + s + 's';
+  if (m > 0) return m + 'm ' + s + 's';
+  return s + 's';
+}
+
+function fmtAge(sec) {
+  sec = Math.max(0, Math.floor(sec || 0));
+  if (sec < 60) return sec + 's ago';
+  if (sec < 3600) return Math.floor(sec / 60) + 'm ' + (sec % 60) + 's ago';
+  return Math.floor(sec / 3600) + 'h ' + Math.floor((sec % 3600) / 60) + 'm ago';
+}
+
+function sensorType(s) {
+  if (s.camera) return 'camera';
+  if (s.siren || (s.id && s.id.startsWith('2S5F'))) return 'siren';
+  if (s.smoke) return 'smoke';
+  return 'door';
+}
+
+function switchTab(tab, updateHash) {
+  if (!VALID_TABS.includes(tab)) tab = 'overview';
+  activeTab = tab;
+  VALID_TABS.forEach(t => {
+    const btn = document.getElementById('tab-btn-' + t);
+    const panel = document.getElementById('tab-' + t);
+    const isAct = (t === tab);
+    btn.classList.toggle('active', isAct);
+    btn.setAttribute('aria-selected', isAct ? 'true' : 'false');
+    panel.classList.toggle('active', isAct);
+  });
+  if (updateHash !== false && location.hash !== '#' + tab) {
+    history.replaceState(null, '', '#' + tab);
+  }
+  if (tab === 'devices' && camId) refreshCameraImage(false);
+}
+
+function jumpToDevice(type, id) {
+  switchTab('devices');
+  if (type === 'camera') {
+    const sel = document.getElementById('cam-select');
+    if (sel && Array.from(sel.options).some(o => o.value === id)) {
+      sel.value = id;
+      selectCamera();
+    }
+  } else if (type === 'siren') {
+    const sel = document.getElementById('siren-select');
+    if (sel && Array.from(sel.options).some(o => o.value === id)) {
+      sel.value = id;
+      updateSirenInfo();
+    }
+  } else if (type === 'smoke') {
+    const sel = document.getElementById('smoke-select');
+    if (sel && Array.from(sel.options).some(o => o.value === id)) {
+      sel.value = id;
+      smokeSyncedId = null;
+      updateSmokeInfo(true);
+    }
+  }
+}
+
+function setSensorFilter(f) {
+  sensorFilter = f;
+  document.querySelectorAll('#sensor-filters .chip').forEach(el => {
+    el.classList.toggle('active', el.getAttribute('data-filter') === f);
+  });
+  if (lastStatusData) renderSensorTable(lastStatusData.sensors || []);
+}
+
+window.addEventListener('hashchange', () => {
+  const h = location.hash.replace('#', '');
+  if (VALID_TABS.includes(h)) switchTab(h, false);
+});
+
+let toastTimer = null;
 function showToast(msg, isErr) {
   const t = document.getElementById('toast');
-  t.innerText = msg;
+  t.textContent = msg;
   t.style.borderColor = isErr ? 'var(--danger)' : 'var(--success)';
   t.style.display = 'block';
-  setTimeout(() => { t.style.display = 'none'; }, 4000);
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { t.style.display = 'none'; }, 4000);
 }
 
 // Every state-changing request carries X-Gateway: a page on another site cannot send that header
@@ -393,33 +752,45 @@ function upload(url, file, onProgress) {
 async function uploadFirmware() {
   const f = document.getElementById('fw-file').files[0];
   const msg = document.getElementById('fw-msg');
-  if (!f) { msg.textContent = 'Choose a firmware .bin file first.'; return; }
+  const wrap = document.getElementById('fw-progress-wrap');
+  const bar = document.getElementById('fw-progress-bar');
+  if (!f) { msg.style.color = 'var(--warning)'; msg.textContent = 'Choose a firmware .bin file first.'; return; }
   if (!confirm('Install ' + f.name + ' (' + f.size + ' bytes) and reboot the gateway?')) return;
   msg.style.color = 'var(--text)';
+  wrap.style.display = 'block';
+  bar.className = 'bar-fill';
+  bar.style.width = '0%';
   try {
     const r = await upload('/api/ota', f, (n, t) => {
-      msg.textContent = n < t ? 'Uploading... ' + Math.floor(100 * n / t) + ' %' : 'Checking the image...';
+      const pct = Math.floor(100 * n / t);
+      bar.style.width = pct + '%';
+      msg.textContent = n < t ? ('Uploading... ' + pct + ' %') : 'Checking the image...';
     });
     let reply = {};
     try { reply = JSON.parse(r.text); } catch (e) {}
     if (r.status === 200 && reply.ok) {
+      bar.style.width = '100%';
+      bar.className = 'bar-fill ok';
       msg.style.color = 'var(--success)';
       msg.textContent = 'Firmware installed, the gateway reboots. Reloading in 15 s...';
       setTimeout(() => { location.reload(); }, 15000);
     } else {
+      bar.className = 'bar-fill danger';
       msg.style.color = 'var(--danger)';
       msg.textContent = 'Update refused (HTTP ' + r.status + '): ' + (reply.error || r.text) + '. The running firmware is unchanged.';
     }
   } catch (err) {
+    bar.className = 'bar-fill danger';
     msg.style.color = 'var(--danger)';
     msg.textContent = 'Upload failed (connection lost). The running firmware is unchanged.';
   }
 }
 
-function showWarnings(list) {
+function showWarnings(list, showSettingsBtn) {
   const w = document.getElementById('warn-card');
-  w.textContent = list.join(' ');
-  w.style.display = list.length ? 'block' : 'none';
+  document.getElementById('warn-text').textContent = list.join(' ');
+  document.getElementById('warn-settings-btn').style.display = (list.length && showSettingsBtn && activeTab !== 'settings') ? 'inline-block' : 'none';
+  w.classList.toggle('show', list.length > 0);
 }
 
 function togglePass(id) {
@@ -434,6 +805,83 @@ function generateKey() {
   document.getElementById('master_key').value = hex;
 }
 
+function setBar(id, pct, warnAt, dangerAt) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  const clamped = Math.max(0, Math.min(100, pct));
+  el.style.width = clamped + '%';
+  el.className = 'bar-fill ' + (pct >= dangerAt ? 'danger' : (pct >= warnAt ? 'warn' : 'ok'));
+}
+
+function renderSensorTable(sensors) {
+  const tbody = document.getElementById('sensors-table-body');
+  const filtered = sensorFilter === 'all' ? sensors : sensors.filter(s => sensorType(s) === sensorFilter);
+  if (filtered.length === 0) {
+    const emptyMsg = sensors.length === 0
+      ? 'Waiting for radio signal from sensors...'
+      : 'No sensors match the selected filter.';
+    tbody.innerHTML = '<tr><td colspan="9" class="empty-state">' + emptyMsg + '</td></tr>';
+    return;
+  }
+  let rows = '';
+  filtered.forEach(s => {
+    const type = sensorType(s);
+    const typeLabels = { door: 'Door', camera: 'Cam', siren: 'Siren', smoke: 'Smoke' };
+    const typeClasses = { door: 'type-door', camera: 'type-cam', siren: 'type-siren', smoke: 'type-smoke' };
+    const typePill = '<span class="type-pill ' + typeClasses[type] + '">' + typeLabels[type] + '</span>';
+
+    const stateBadge = type === 'camera'
+      ? (s.magnet ? '<span class="badge badge-alarm">MOTION</span>' : '<span class="badge badge-ok">No motion</span>')
+      : (type === 'siren'
+          ? (s.magnet ? '<span class="badge badge-alarm">SOUNDING</span>' : '<span class="badge badge-ok">Idle</span>')
+          : (type === 'smoke'
+              ? (s.magnet ? '<span class="badge badge-alarm">SMOKE!</span>' : '<span class="badge badge-ok">Clear</span>')
+              : (s.magnet ? '<span class="badge badge-alarm">OPEN</span>' : '<span class="badge badge-ok">CLOSED</span>')));
+
+    // smoke_status bits (smoke_packet.h): 0x01 fault, 0x02 dirty, 0x04 test, 0x10 hushed
+    const st = s.smoke_status || 0;
+    const chamber = [(st & 0x01) ? 'FAULT' : '', (st & 0x02) ? 'DIRTY' : '', (st & 0x04) ? 'TEST' : '',
+                     (st & 0x10) ? 'HUSHED' : ''].filter(x => x).join(' ');
+    const detailBadge = (type === 'camera' || type === 'siren') ? '<span class="muted">&mdash;</span>'
+      : (type === 'smoke'
+          ? ((st & 0x03) ? '<span class="badge badge-alarm">' + chamber + '</span>'
+             : (chamber ? '<span class="badge badge-warn">' + chamber + '</span>' : '<span class="badge badge-ok">OK</span>'))
+          : (s.shock ? '<span class="badge badge-alarm">SHOCK!</span>' : '<span class="badge badge-ok">Clear</span>'));
+
+    const tamperBadge = s.button ? '<span class="badge badge-alarm">TAMPER</span>'
+      : (s.power_on ? '<span class="badge badge-warn">Power-On</span>' : '<span class="muted">Normal</span>');
+
+    const battColor = s.low_battery ? ' style="color:var(--danger); font-weight:600;"' : '';
+    const battCell = '<span' + battColor + '>' + Number(s.battery_mv) + ' mV</span> <span class="muted">(' + Number(s.battery_pct) + '%)</span>';
+
+    const tempParts = [];
+    if (s.temperature_c !== undefined) tempParts.push(Number(s.temperature_c).toFixed(1) + ' &deg;C');
+    if (s.humidity_pct !== undefined) tempParts.push(Number(s.humidity_pct) + '%');
+    const climateCell = tempParts.length ? tempParts.join(' / ') : '<span class="muted">&mdash;</span>';
+
+    const safeId = esc(s.id);
+    const actionBtn = type !== 'door'
+      ? '<button type="button" class="sm secondary" data-jump-type="' + type + '" data-jump-id="' + safeId + '">Control</button>'
+      : '';
+
+    rows += '<tr>'
+      + '<td><strong class="mono">' + safeId + '</strong>' + typePill + '</td>'
+      + '<td>' + stateBadge + '</td>'
+      + '<td>' + detailBadge + '</td>'
+      + '<td>' + tamperBadge + '</td>'
+      + '<td>' + battCell + '</td>'
+      + '<td>' + climateCell + '</td>'
+      + '<td>' + Number(s.rssi) + ' dBm <span class="muted">(LQI ' + Number(s.lqi) + ')</span></td>'
+      + '<td>' + fmtAge(s.last_seen_sec) + ' <span class="muted mono">#' + Number(s.seq) + '</span></td>'
+      + '<td style="text-align:right;">' + actionBtn + '</td>'
+      + '</tr>';
+  });
+  tbody.innerHTML = rows;
+  tbody.querySelectorAll('button[data-jump-type]').forEach(btn => {
+    btn.addEventListener('click', () => jumpToDevice(btn.getAttribute('data-jump-type'), btn.getAttribute('data-jump-id')));
+  });
+}
+
 let initialLoaded = false;
 async function fetchStatus() {
   try {
@@ -441,73 +889,174 @@ async function fetchStatus() {
     if (res.status === 401 || res.status === 429) {
       // a wrong or changed password: stop polling, or the page would lock this client out
       clearInterval(statusTimer);
-      showWarnings(['Wrong or changed web portal password (or too many tries): reload the page to log in again.']);
+      showWarnings(['Wrong or changed web portal password (or too many tries): reload the page to log in again.'], false);
       return;
     }
     if (res.status === 403) {
       const r = await res.json();
       if (r.error === 'no_portal_password')
-        showWarnings([r.message]);
+        showWarnings([r.message], false);
       return;
     }
     if (!res.ok) return;
     const data = await res.json();
-    const warn = [];
-    if (data.config.master_key_example)
-      warn.push('The master key is the public example key: anyone can make packets this gateway accepts. Set your own key (python derive_key.py --generate-master).');
-    if (!data.config.portal_password_set)
-      warn.push('Set a web portal password below (required before the gateway leaves setup mode).');
-    showWarnings(warn);
-    document.getElementById('portal_pass').required = !data.config.portal_password_set;
+    lastStatusData = data;
 
-    // Badges & Stats
+    // Warnings
+    const warn = [];
+    if (data.config && data.config.master_key_example)
+      warn.push('The master key is the public example key: anyone can make packets this gateway accepts. Set your own key.');
+    if (data.config && !data.config.portal_password_set)
+      warn.push('Set a web portal password in Settings (required before the gateway leaves setup mode).');
+    showWarnings(warn, true);
+    if (data.config) document.getElementById('portal_pass').required = !data.config.portal_password_set;
+
+    // Header badges
     const nb = document.getElementById('net-badge');
     if (data.wifi.mode === 'AP') {
       nb.className = 'badge badge-ap';
-      nb.innerText = 'Access Point (' + data.wifi.ip + ')';
+      nb.textContent = 'AP: ' + data.wifi.ip;
     } else {
       nb.className = 'badge badge-sta';
-      nb.innerText = 'Wi-Fi: ' + data.wifi.ssid + ' (' + data.wifi.ip + ')';
+      nb.textContent = 'Wi-Fi: ' + data.wifi.ssid + ' (' + data.wifi.ip + ')';
     }
+    if (data.mqtt) {
+      const mb = document.getElementById('mqtt-badge');
+      mb.className = 'badge ' + (data.mqtt.connected ? 'badge-ok' : 'badge-warn');
+      mb.textContent = data.mqtt.connected ? 'MQTT: Connected' : ('MQTT: ' + (data.mqtt.status || 'Offline'));
+    }
+    const ab = document.getElementById('alarm-badge');
+    ab.className = 'badge ' + (data.armed ? 'badge-alarm' : 'badge-ok');
+    ab.textContent = data.armed ? 'Alarm: Armed' : 'Alarm: Disarmed';
 
-    document.getElementById('radio-rssi').innerText = data.radio.rssi + ' dBm';
-    document.getElementById('radio-packets').innerText = data.radio.total_packets;
-    document.getElementById('sensor-count').innerText = data.sensors.length;
+    // Overview KPIs
+    const sensors = data.sensors || [];
+    const counts = { door: 0, camera: 0, siren: 0, smoke: 0 };
+    let anyAlarm = false;
+    sensors.forEach(s => {
+      const t = sensorType(s);
+      counts[t]++;
+      if (s.magnet || s.shock || s.button || ((s.smoke_status || 0) & 0x03)) anyAlarm = true;
+    });
+    document.getElementById('dot-overview').className = 'tab-dot' + (anyAlarm ? ' danger' : '');
+    document.getElementById('kpi-sensors').textContent = String(sensors.length);
+    const parts = [];
+    if (counts.door) parts.push(counts.door + ' door');
+    if (counts.camera) parts.push(counts.camera + ' cam');
+    if (counts.siren) parts.push(counts.siren + ' siren');
+    if (counts.smoke) parts.push(counts.smoke + ' smoke');
+    document.getElementById('kpi-sensors-sub').textContent = parts.length ? parts.join(', ') : 'Waiting for packets';
+
+    document.getElementById('kpi-r1').textContent = data.radio.rssi + ' dBm';
+    document.getElementById('kpi-r1-sub').textContent = data.radio.total_packets + ' packets received';
+
+    let radioWarn = false;
     if (data.pch) {
       const p = data.pch;
-      document.getElementById('pch-radio').textContent = !p.online ? 'Offline'
-        : (p.mode === 'cal' ? 'CAL 868.95 MHz' : ('869.525 MHz (' + (p.enabled ? 'ON' : 'OFF') + ')'));
-      document.getElementById('pch-rssi').textContent = p.online ? (p.rssi + ' dBm') : '--';
-      document.getElementById('pch-chunks').textContent = p.main_chunks > 0
-        ? (p.pch_chunks + ' (+' + p.main_chunks + ' main)') : String(p.pch_chunks);
+      if (!p.online && p.enabled) radioWarn = true;
+      const r2Label = !p.online ? 'Offline'
+        : (p.mode === 'cal' ? 'CAL 868.95' : (p.enabled ? 'Online (ON)' : 'Online (OFF)'));
+      document.getElementById('kpi-r2').textContent = r2Label;
+      document.getElementById('kpi-r2-sub').textContent = p.online
+        ? (p.rssi + ' dBm | ' + p.pch_chunks + ' PCH chunks') : 'Not detected / disabled';
+
+      document.getElementById('r2-state').textContent = r2Label;
+      document.getElementById('r2-offset').textContent = 'Freq offset: ' + p.freq_offset2;
+      document.getElementById('r2-rssi').textContent = p.online ? (p.rssi + ' dBm') : '--';
+      document.getElementById('r2-marc').textContent = 'MARC: ' + (p.marcstate || '--');
+      document.getElementById('r2-chunks').textContent = String(p.pch_chunks);
+      document.getElementById('r2-main-chunks').textContent = 'Main fallback: ' + p.main_chunks;
     }
+
+    // Radio #1 & task diag
+    document.getElementById('r1-rssi').textContent = data.radio.rssi + ' dBm';
+    document.getElementById('r1-marc').textContent = 'MARC: ' + (data.radio.marcstate || '--');
+    document.getElementById('r1-packets').textContent = String(data.radio.total_packets);
+    if (data.radio_diag) {
+      const d1 = data.radio_diag;
+      document.getElementById('r1-frames').textContent = 'Task frames: ' + d1.frames;
+      document.getElementById('r1-drops').textContent = d1.fifo_overflows + ' / ' + d1.queue_drops;
+      document.getElementById('r1-qhw').textContent = 'Queue high-water: ' + d1.queue_high_water + '/256';
+      document.getElementById('r1-tx').textContent = String(d1.tx_done);
+      document.getElementById('r1-tx-err').textContent = 'Late: ' + d1.tx_late + ' | Timeout: ' + d1.tx_timeouts;
+      if (d1.fifo_overflows > 0 || d1.queue_drops > 0) radioWarn = true;
+    }
+    if (data.radio_diag2) {
+      const d2 = data.radio_diag2;
+      document.getElementById('r2-ovf').textContent = String(d2.fifo_overflows);
+      document.getElementById('r2-frames').textContent = 'Task frames: ' + d2.frames;
+      if (d2.fifo_overflows > 0) radioWarn = true;
+    }
+
+    // Picture token
     if (data.token) {
       const tk = data.token;
       const st = tk.state === 'held' ? 'Held' : (tk.state === 'reserved' ? 'Reserved' : 'Idle');
-      document.getElementById('pic-token').textContent = (tk.state !== 'idle' && tk.holder)
+      document.getElementById('tok-state').textContent = (tk.state !== 'idle' && tk.holder)
         ? (st + ' (' + tk.holder + ')') : st;
+      const qLen = Array.isArray(tk.queue) ? tk.queue.length : 0;
+      document.getElementById('tok-stats').textContent =
+        'Grants: ' + tk.grants + ' | Holds: ' + tk.holds + ' | Queue: ' + qLen;
     }
+
+    // Duty cycle
     if (data.duty) {
       const du = data.duty;
       let maxCamTenths = 0;
       if (Array.isArray(du.cameras)) {
-        du.cameras.forEach(c => {
-          if (c.b50_pct_tenths > maxCamTenths) maxCamTenths = c.b50_pct_tenths;
-        });
+        du.cameras.forEach(c => { if (c.b50_pct_tenths > maxCamTenths) maxCamTenths = c.b50_pct_tenths; });
       }
-      const b50El = document.getElementById('duty-b50');
-      b50El.textContent = du.gw_tx_1h_ms + ' ms (' + (du.gw_tx_pct_tenths / 10).toFixed(1) + '%) / cam ' + (maxCamTenths / 10).toFixed(1) + '%';
+      const gwPct = du.gw_tx_pct_tenths / 10;
+      const camPct = maxCamTenths / 10;
       const overCount = (du.gw_tx_over_count || 0) + (du.cam_b50_over_count || 0);
-      b50El.style.color = (du.any_b50_over_budget || overCount > 0) ? 'var(--danger)' : '';
+      const over = du.any_b50_over_budget || overCount > 0;
+      if (over) radioWarn = true;
+
+      const kpiDuty = document.getElementById('kpi-duty');
+      kpiDuty.textContent = gwPct.toFixed(1) + '% / ' + camPct.toFixed(1) + '%';
+      kpiDuty.style.color = over ? 'var(--danger)' : '';
+      document.getElementById('kpi-duty-sub').textContent = du.gw_tx_1h_ms + ' ms GW | ' + du.fallback_pictures + ' fallback';
+      setBar('kpi-duty-bar', Math.max(gwPct, camPct), 70, 95);
+
+      const gwB50 = document.getElementById('duty-gw-b50');
+      gwB50.textContent = du.gw_tx_1h_ms + ' ms (' + gwPct.toFixed(1) + '%)';
+      gwB50.style.color = du.gw_tx_over_budget ? 'var(--danger)' : '';
+      document.getElementById('duty-gw-b50-sub').textContent = 'Peak: ' + du.gw_tx_peak_1h_ms + ' ms | Over: ' + du.gw_tx_over_count;
+      setBar('duty-gw-b50-bar', gwPct, 70, 95);
+
+      document.getElementById('duty-gw-b54').textContent = du.gw_b54_1h_ms + ' ms (' + (du.gw_b54_pct_tenths / 10).toFixed(1) + '%)';
+      document.getElementById('duty-gw-b54-sub').textContent = 'Packets: ' + du.gw_b54_packets;
+
       const fbEl = document.getElementById('duty-fb');
-      fbEl.textContent = du.fallback_pictures > 0
-        ? (du.fallback_pictures + ' pic (' + du.fallback_chunks + ' ch)')
-        : '0 pics';
+      fbEl.textContent = du.fallback_pictures + ' pics';
       fbEl.style.color = du.fallback_pictures > 0 ? 'var(--warning)' : '';
+      document.getElementById('duty-fb-sub').textContent = du.fallback_chunks + ' chunks | ' + du.fallback_airtime_ms + ' ms';
+
+      renderCameraDutyTable(du.cameras || [], (data.pch && data.pch.cameras) ? data.pch.cameras : []);
     }
-    if (data.firmware)
-      document.getElementById('fw-info').textContent = 'Running: slot ' + data.firmware.partition + ' (' +
-        data.firmware.state + '), MD5 ' + data.firmware.md5;
+
+    // Gateway Health & Security (diag)
+    if (data.diag) {
+      const dg = data.diag;
+      document.getElementById('diag-uptime').textContent = fmtUptime(dg.uptime);
+      document.getElementById('diag-reset').textContent = 'Reset: ' + (dg.reset_reason || 'unknown');
+      document.getElementById('diag-heap').textContent = Math.round((dg.free_heap || 0) / 1024) + ' KB';
+      document.getElementById('diag-min-heap').textContent = 'Min free: ' + Math.round((dg.min_free_heap || 0) / 1024) + ' KB';
+      document.getElementById('diag-auth-ok').textContent = (dg.auth_ok || 0) + ' / ' + (dg.rx_crc_ok || 0);
+      document.getElementById('diag-stale').textContent = 'Pic stale: ' + (dg.pic_stale || 0);
+      const afEl = document.getElementById('diag-auth-fail');
+      afEl.textContent = (dg.auth_fail || 0) + ' / ' + (dg.replay_drop || 0);
+      afEl.style.color = (dg.auth_fail > 0) ? 'var(--danger)' : ((dg.replay_drop > 0) ? 'var(--warning)' : '');
+      document.getElementById('diag-rejected').textContent = 'Last rejected: ' + (dg.last_rejected_id || 'none');
+    }
+
+    document.getElementById('dot-radio').className = 'tab-dot' + (radioWarn ? ' warn' : '');
+
+    // Firmware info
+    if (data.firmware) {
+      document.getElementById('fw-info').textContent =
+        'Running slot: ' + data.firmware.partition + ' (' + data.firmware.state + ') | MD5: ' + data.firmware.md5;
+    }
 
     // Prefill form on initial load
     if (!initialLoaded && data.config) {
@@ -520,71 +1069,91 @@ async function fetchStatus() {
         ? 'Key is set (hidden). Leave blank to keep it.'
         : '32 hex characters';
       initialLoaded = true;
+      // First-time setup convenience: jump to Settings if no hash was requested
+      if (!location.hash && (data.wifi.mode === 'AP' || !data.config.portal_password_set)) {
+        switchTab('settings', false);
+      }
     }
 
-    // Render sensor table
-    const tbody = document.getElementById('sensors-table-body');
-    if (data.sensors.length === 0) {
-      tbody.innerHTML = '<tr><td colspan="9" style="text-align: center; color: var(--text-muted); padding: 20px;">Waiting for radio signal from sensors...</td></tr>';
-    } else {
-      let rows = '';
-      data.sensors.forEach(s => {
-        const magBadge = s.camera
-          ? (s.magnet ? '<span class="badge badge-alarm">MOTION</span>' : '<span class="badge badge-ok">No motion</span>')
-          : (s.siren
-              ? (s.magnet ? '<span class="badge badge-alarm">SOUNDING</span>' : '<span class="badge badge-ok">Idle</span>')
-              : (s.smoke
-                  ? (s.magnet ? '<span class="badge badge-alarm">SMOKE!</span>' : '<span class="badge badge-ok">Clear</span>')
-                  : (s.magnet ? '<span class="badge badge-alarm">OPEN (ALARM)</span>' : '<span class="badge badge-ok">CLOSED</span>')));
-        // smoke_status bits (smoke_packet.h): 0x01 fault, 0x02 dirty, 0x04 test, 0x10 hushed
-        const st = s.smoke_status || 0;
-        const chamber = [(st & 0x01) ? 'FAULT' : '', (st & 0x02) ? 'DIRTY' : '', (st & 0x04) ? 'TEST' : '',
-                         (st & 0x10) ? 'HUSHED' : ''].filter(x => x).join(' ');
-        const shockBadge = (s.camera || s.siren) ? '&mdash;'
-          : (s.smoke
-              ? ((st & 0x03) ? '<span class="badge badge-alarm">' + chamber + '</span>'
-                 : (chamber ? '<span class="badge badge-ap">' + chamber + '</span>' : '<span class="badge badge-ok">OK</span>'))
-              : (s.shock ? '<span class="badge badge-alarm">SHOCK!</span>' : '<span class="badge badge-ok">Clear</span>'));
-        const btnBadge = s.button ? '<span class="badge badge-alarm">TAMPER</span>' : (s.power_on ? '<span class="badge badge-ap">Power-On</span>' : 'Normal');
-        const battBadge = s.low_battery ? '<span style="color:var(--danger)">' + s.battery_mv + ' mV (' + s.battery_pct + '%)</span>' : s.battery_mv + ' mV (' + s.battery_pct + '%)';
-        const tempParts = [];
-        if (s.temperature_c !== undefined) tempParts.push(Number(s.temperature_c).toFixed(1) + ' &deg;C');
-        if (s.humidity_pct !== undefined) tempParts.push(Number(s.humidity_pct) + '%');
-        const tempCell = tempParts.length ? tempParts.join(' / ') : '&mdash;';
-        rows += `<tr>
-          <td><strong>${s.id}</strong></td>
-          <td>${magBadge}</td>
-          <td>${shockBadge}</td>
-          <td>${btnBadge}</td>
-          <td>${battBadge}</td>
-          <td>${tempCell}</td>
-          <td>${s.rssi} dBm (LQI ${s.lqi})</td>
-          <td>#${s.seq}</td>
-          <td>${s.last_seen_sec}s ago</td>
-        </tr>`;
-      });
-      tbody.innerHTML = rows;
-    }
+    renderSensorTable(sensors);
     updateCamera(data);
     updateSirens(data);
     updateSmokes(data);
+
+    const devCount = counts.camera + counts.siren + counts.smoke;
+    document.getElementById('devices-count').textContent = String(devCount);
+    document.getElementById('devices-empty').style.display = devCount > 0 ? 'none' : 'block';
   } catch (err) {
     console.error(err);
   }
 }
 
-let camId = null, camLoaded = 0;
+function renderCameraDutyTable(dutyCams, pchCams) {
+  const wrap = document.getElementById('cam-duty-wrap');
+  const body = document.getElementById('cam-duty-body');
+  if (!dutyCams.length) { wrap.style.display = 'none'; return; }
+  wrap.style.display = 'block';
+  const pchMap = {};
+  pchCams.forEach(p => { pchMap[p.id] = p; });
+  let html = '';
+  dutyCams.forEach(c => {
+    const p = pchMap[c.id];
+    const pchStatus = !p ? '<span class="muted">&mdash;</span>'
+      : (p.suppressed ? '<span class="badge badge-warn">Suppressed (' + p.suppress_rem_sec + 's)</span>'
+         : '<span class="badge badge-ok">OK</span>');
+    html += '<tr>'
+      + '<td class="mono"><strong>' + esc(c.id) + '</strong></td>'
+      + '<td>' + c.b50_1h_ms + ' ms (' + (c.b50_pct_tenths / 10).toFixed(1) + '%)</td>'
+      + '<td>' + c.b54_1h_ms + ' ms (' + (c.b54_pct_tenths / 10).toFixed(1) + '%)</td>'
+      + '<td>' + c.pch_chunks + ' / ' + c.fallback_chunks + '</td>'
+      + '<td>' + pchStatus + '</td>'
+      + '</tr>';
+  });
+  body.innerHTML = html;
+}
+
+/* ==================== CAMERA ==================== */
+let camList = [], camId = null, camLoaded = 0;
 function updateCamera(data) {
-  const cam = data.sensors.find(s => s.camera);
-  document.getElementById('camera-card').style.display = cam ? 'block' : 'none';
-  if (!cam) return;
+  camList = (data.sensors || []).filter(s => s.camera);
+  document.getElementById('camera-card').style.display = camList.length ? 'block' : 'none';
+  if (!camList.length) { camId = null; return; }
+
+  const sel = document.getElementById('cam-select');
+  sel.style.display = camList.length > 1 ? 'block' : 'none';
+  const prev = sel.value;
+  const existing = Array.from(sel.options).map(o => o.value).join(',');
+  const next = camList.map(c => c.id).join(',');
+  if (existing !== next) {
+    sel.innerHTML = '';
+    camList.forEach(c => {
+      const opt = document.createElement('option');
+      opt.value = c.id;
+      opt.textContent = c.id;
+      sel.appendChild(opt);
+    });
+    if (prev && camList.some(c => c.id === prev)) sel.value = prev;
+  }
+  const cam = camList.find(c => c.id === sel.value) || camList[0];
+  const changed = camId !== cam.id;
   camId = cam.id;
   document.getElementById('cam-id').textContent = cam.id;
   document.getElementById('cam-info').textContent =
-    'Alarm ' + (data.armed ? 'armed' : 'disarmed') + ' | last poll ' + cam.last_seen_sec + ' s ago';
-  if (Date.now() - camLoaded > 15000) {         // the newest picture, at most every 15 s
+    'Alarm ' + (data.armed ? 'armed' : 'disarmed') + ' | ' + (cam.magnet ? 'MOTION' : 'No motion')
+    + ' | battery ' + cam.battery_mv + ' mV | last poll ' + fmtAge(cam.last_seen_sec);
+  if (activeTab === 'devices') refreshCameraImage(changed);
+}
+
+function selectCamera() {
+  camLoaded = 0;
+  if (lastStatusData) updateCamera(lastStatusData);
+}
+
+function refreshCameraImage(force) {
+  if (!camId) return;
+  if (force || Date.now() - camLoaded > 15000) {
     camLoaded = Date.now();
-    document.getElementById('cam-img').src = '/api/camera.jpg?id=' + encodeURIComponent(cam.id) + '&t=' + camLoaded;
+    document.getElementById('cam-img').src = '/api/camera.jpg?id=' + encodeURIComponent(camId) + '&t=' + camLoaded;
   }
 }
 
@@ -593,18 +1162,20 @@ async function takePicture(cmd) {
   const info = document.getElementById('cam-msg');
   try {
     const res = await post('/api/picture?id=' + encodeURIComponent(camId) + '&cmd=' + cmd);
-    info.textContent = res.ok ? cmd + ' requested; the picture appears here when it has arrived.' : 'Request failed.';
-    if (res.ok) camLoaded = Date.now() - 5000;   // look again in ~10 s
+    info.style.color = res.ok ? 'var(--success)' : 'var(--danger)';
+    info.textContent = res.ok ? (cmd + ' requested for ' + camId + '; the picture appears here when it has arrived.') : 'Request failed.';
+    if (res.ok) camLoaded = Date.now() - 5000;
   } catch (err) {
+    info.style.color = 'var(--danger)';
     info.textContent = 'Request failed.';
   }
 }
 
+/* ==================== SIRENS ==================== */
 let sirenList = [];
 function updateSirens(data) {
-  sirenList = data.sensors.filter(s => s.siren || (s.id && s.id.startsWith('2S5F')));
-  const card = document.getElementById('siren-card');
-  card.style.display = sirenList.length ? 'block' : 'none';
+  sirenList = (data.sensors || []).filter(s => s.siren || (s.id && s.id.startsWith('2S5F')));
+  document.getElementById('siren-card').style.display = sirenList.length ? 'block' : 'none';
   if (!sirenList.length) return;
   const sel = document.getElementById('siren-select');
   const prev = sel.value;
@@ -629,7 +1200,7 @@ function updateSirenInfo() {
   const info = document.getElementById('siren-info');
   if (!s) { info.textContent = ''; return; }
   const temp = (s.temperature_c !== undefined) ? (' | temp ' + Number(s.temperature_c).toFixed(1) + ' \u00B0C') : '';
-  info.textContent = s.id + ': ' + (s.magnet ? 'SOUNDING' : 'Idle') + temp + ' | last poll ' + s.last_seen_sec + ' s ago';
+  info.textContent = s.id + ': ' + (s.magnet ? 'SOUNDING' : 'Idle') + temp + ' | last poll ' + fmtAge(s.last_seen_sec);
 }
 
 async function controlSiren(state) {
@@ -663,12 +1234,12 @@ async function controlSiren(state) {
   }
 }
 
+/* ==================== SMOKE DETECTORS ==================== */
 let smokeList = [];
 let smokeSyncedId = null;
 function updateSmokes(data) {
-  smokeList = data.sensors.filter(s => s.smoke);
-  const card = document.getElementById('smoke-card');
-  card.style.display = smokeList.length ? 'block' : 'none';
+  smokeList = (data.sensors || []).filter(s => s.smoke);
+  document.getElementById('smoke-card').style.display = smokeList.length ? 'block' : 'none';
   if (!smokeList.length) return;
   const sel = document.getElementById('smoke-select');
   const prev = sel.value;
@@ -702,7 +1273,7 @@ function updateSmokeInfo(syncControls) {
   const parts = [s.id + ': ' + (s.magnet ? 'SMOKE!' : 'Clear'), playing, 'Fast Wake: ' + fwCfg + (fwCfg !== fwReported ? (' (device: ' + fwReported + ')') : ''), 'Lang: ' + lang];
   if (s.temperature_c !== undefined) parts.push(Number(s.temperature_c).toFixed(1) + ' \u00B0C');
   if (s.humidity_pct !== undefined) parts.push(Number(s.humidity_pct) + '% RH');
-  parts.push('last poll ' + s.last_seen_sec + ' s ago');
+  parts.push('last poll ' + fmtAge(s.last_seen_sec));
   info.textContent = parts.join(' | ');
   if (syncControls) {
     const langEl = document.getElementById('smoke-lang');
@@ -788,13 +1359,14 @@ async function setSmokeFastWake() {
   }
 }
 
+/* ==================== SETTINGS & SYSTEM ==================== */
 async function scanWifi() {
   const box = document.getElementById('scan-results');
   box.style.display = 'block';
   box.innerHTML = '<div style="padding:10px; color:var(--text-muted); font-size:13px;">Scanning for networks...</div>';
   try {
     let list = null;
-    for (let i = 0; i < 40 && !Array.isArray(list); i++) {   // the scan runs in the background
+    for (let i = 0; i < 40 && !Array.isArray(list); i++) {
       if (i) await new Promise(r => setTimeout(r, 500));
       list = await (await fetch('/api/scan')).json();
     }
@@ -838,7 +1410,7 @@ async function saveConfig(e) {
   const fd = new FormData(form);
   const json = {};
   fd.forEach((v, k) => { json[k] = v; });
-  json.mqtt_port = parseInt(json.mqtt_port, 10) || 1883;   // a number, not a string
+  json.mqtt_port = parseInt(json.mqtt_port, 10) || 1883;
 
   try {
     const res = await post('/api/save', json);
@@ -871,6 +1443,9 @@ async function factoryReset() {
     setTimeout(() => { location.reload(); }, 6000);
   } catch (err) {}
 }
+
+const initHash = location.hash.replace('#', '');
+if (VALID_TABS.includes(initHash)) switchTab(initHash, false);
 
 const statusTimer = setInterval(fetchStatus, 2000);
 fetchStatus();

@@ -160,15 +160,13 @@ More: [Home Assistant & MQTT](../documentation/homeassistant_mqtt.md).
 
 ## Web portal and serial console
 
-* **Web portal** (port 80, captive portal on first start): status, Wi-Fi/MQTT/key settings, sensor
-  list, plus live tiles for **Picture Radio (#2)**, **Radio #2 RSSI**, **PCH Chunks**, **Picture Token**,
-  **Band 50 Duty (1h)** and **Fallback (868.95)**. API: `/api/status`, `/api/replay?id=<ID>` (a sensor's last accepted counter), `/api/radio`, `/api/scan`, `/api/save`, `/api/reboot`, `/api/reset`,
+* **Web portal** (port 80, captive portal on first start): organized into four tabs — **Overview** (KPI summary and filterable sensor table), **Devices** (camera, siren, and smoke detector controls), **Radio & Health** (CC1101 #1/#2 stats, picture token, rolling 1 h Band 50/54 duty cycle, and gateway health/security counters), and **Settings** (Wi-Fi/MQTT/security configuration, OTA firmware update, reboot, and NVS reset). API: `/api/status`, `/api/replay?id=<ID>` (a sensor's last accepted counter), `/api/radio`, `/api/scan`, `/api/save`, `/api/reboot`, `/api/reset`,
   `/api/camera.jpg` (newest 320x240 picture, colour or flash), `/api/camera_large.jpg` (640x480; both take `?id=<camera ID>`, default the camera with the newest picture),
   `/api/camera_test?id=<ID>` (POST: publishes a small test JPEG to MQTT), `/api/picture?id=<ID>&cmd=D1`
   (POST: picture request), `/api/siren?id=<ID>&state=ON|OFF[&tone=...][&duration=0..180]` (POST: siren control),
   `/api/smoke?id=<ID>&action=play|chirp|stop|language|fast_wake[&sound=...][&repeats=1..60][&interval=1..60][&language=...][&state=ON|OFF]` (POST: GW-SD3 smoke detector control — play sound, chirp, stop/mute, voice language, fast wake),
   `/api/ota` (POST: firmware update, the image as the raw body,
-  optional header `X-OTA-MD5`; see above). With a camera, siren, or smoke detector heard, the page shows its control card.
+  optional header `X-OTA-MD5`; see above). With a camera, siren, or smoke detector heard, its control card appears under the **Devices** tab.
 * **Portal password and access rules:** the page and every API call except `/api/replay` need
   the web portal password (8-64 characters; the browser asks for it, HTTP Basic auth, any user
   name). It is chosen on the first save in the setup access point (required there), set with
