@@ -1,6 +1,6 @@
 # Home Assistant & MQTT Integration
 
-This document details how the gateway integrates the Verisure Sub-1GHz door/window sensors and motion cameras into **Home Assistant** via MQTT Auto-Discovery, as well as the Gateway Web Dashboard's REST API.
+This document details how the gateway integrates the Verisure Sub-1GHz door/window sensors, motion cameras, sirens (`GW-SI`), and smoke detectors (`GW-SD3`) into **Home Assistant** via MQTT Auto-Discovery, as well as the Gateway Web Dashboard's REST API.
 
 ---
 
@@ -43,18 +43,26 @@ verisure/
     picture/set              <-- picture command to a camera (D1..D6, HOLD)
     siren/set                <-- siren ON/OFF JSON command (siren only: state, duration, tone)
     siren/fast_wake/set      <-- siren CC1101 WOR fast-wake switch (siren only: ON / OFF)
+    smoke/play/set           <-- smoke detector sound command (JSON or tone name/ID 1..14, optional language 0..15)
+    smoke/stop               <-- smoke detector stop/mute command
+    smoke/fast_wake/set      <-- smoke detector WOR fast-wake switch (ON / OFF)
+    smoke/language/set       <-- smoke detector IC301 voice language (0..15 or name, persisted in NVS, default Swedish)
   alarm/
     set                      <-- alarm on/off for the cameras
     state                    <-- current alarm state
   gateway/
     state                    <-- gateway diagnostics
 homeassistant/
-  binary_sensor/verisure_<deviceId>_<key>/config   <-- contact, vibration, motion, button (tamper)
-  sensor/verisure_<deviceId>_<key>/config          <-- battery, voltage, rssi
+  binary_sensor/verisure_<deviceId>_<key>/config   <-- contact, vibration, motion, button (tamper), smoke, chamber_fault, maintenance, test, playing, low_battery
+  sensor/verisure_<deviceId>_<key>/config          <-- battery, voltage, rssi, temperature, humidity
   camera/verisure_<deviceId>_camera/config         <-- camera picture (camera only)
   button/verisure_<deviceId>_picture*/config       <-- picture buttons (camera only)
   siren/verisure_<deviceId>_siren/config           <-- HA siren entity with duration & available_tones (siren only)
   switch/verisure_<deviceId>_fast_wake/config      <-- "Fast Wake (Doorbell)" CC1101 WOR switch (siren only)
+  switch/verisure_<deviceId>_smoke_fast_wake/config <-- "Fast Wake" WOR switch (smoke detector only)
+  button/verisure_<deviceId>_smoke_stop/config     <-- "Stop / Mute" button (smoke detector only)
+  button/verisure_<deviceId>_smoke_chirp/config    <-- "Chirp Test" button (smoke detector only)
+  select/verisure_<deviceId>_smoke_language/config <-- "Voice Language" select 0..15 (smoke detector only)
   switch/verisure_gateway_alarm/config             <-- "Alarm (cameras)" switch
   sensor/verisure_gateway_<key>/config             <-- gateway diagnostics
 ```
@@ -114,6 +122,30 @@ Example `verisure/2S5F554X/siren/set` payloads:
 {"state":"ON","tone":"alarm","duration":30}
 {"state":"ON","tone":"ding_dong"}
 {"state":"OFF"}
+```
+
+### Smoke detector (`GW-SD3`, 16 entities)
+
+| Entity | Platform | Device Class / Topic | Description |
+| :--- | :---: | :---: | :--- |
+| **Smoke** | `binary_sensor` | `smoke` | Active smoke alarm (`smoke`: `ON` / `OFF`) |
+| **Chamber Fault** | `binary_sensor` | `problem` | Optical chamber fault diagnostic (`chamber_fault`) |
+| **Chamber Dirty** | `binary_sensor` | `problem` | Chamber maintenance / dirty diagnostic (`maintenance`) |
+| **Test Button** | `binary_sensor` | – | Front test button press (`test`: `ON` / `OFF`) |
+| **Sound Playing** | `binary_sensor` | `sound` | `IC301` speaker currently active (`playing`: `ON` / `OFF`) |
+| **Tamper** | `binary_sensor` | `tamper` | `IC44` Hall-effect ceiling bracket tamper (`button`: `ON` = unmounted) |
+| **Temperature** | `sensor` | `temperature` (`°C`) | EFR32FG14 die temperature from `0x5E` (`temperature_c`, optional until received) |
+| **Humidity** | `sensor` | `humidity` (`%`) | `CE82` analog ratiometric relative humidity from `0x5F` (`humidity_pct`, optional until received) |
+| **Battery**, **Battery Voltage**, **Low Battery**, **Signal Strength** | `sensor` / `binary_sensor` | as for the door sensor | Battery `%`, `mV`, low-battery flag (< 2.75 V), and RF `rssi` (`expire_after` 9000 s) |
+| **Fast Wake** | `switch` | `verisure/<id>/smoke/fast_wake/set` | Optional ~1 s WOR listening on `869.525 MHz` for near-instant downlink & cross-room alarm (`ON` / `OFF`) |
+| **Stop / Mute** | `button` | `verisure/<id>/smoke/stop` | Stops active playback / mutes sound |
+| **Chirp Test** | `button` | `verisure/<id>/smoke/play/set` | Triggers a short audible chirp test |
+| **Voice Language** | `select` | `verisure/<id>/smoke/language/set` | Selects `IC301` voice prompt language (`0..15`, persisted per detector in NVS, default `Swedish`) |
+
+Example `verisure/3EA8W6D6/smoke/play/set` payloads:
+```json
+{"sound":"chirp"}
+{"sound":2,"repeats":3,"interval":10,"language":"English"}
 ```
 
 ### Gateway
@@ -187,7 +219,7 @@ mirrors `contact` and is what the camera's Motion entity uses.
 
 ## 🌐 Gateway Web Dashboard & REST API
 
-The gateway hosts an embedded web server on port 80 (`http://verisure-gateway.local` or `http://<gateway-ip>`). It provides a dark-mode responsive interface for monitoring sensor telemetry and configuring network parameters.
+The gateway hosts an embedded web server on port 80 (`http://verisure-gateway.local` or `http://<gateway-ip>`). It provides a dark-mode responsive interface organised into four tabs (**Overview**, **Devices**, **Radio**, **Settings**) for monitoring sensor telemetry, controlling cameras/sirens/smoke detectors, inspecting radio health, and configuring network parameters.
 
 Access: every endpoint except `GET /api/replay` needs the web portal password (HTTP Basic auth, any user name; set in the setup access point on the first save, with the serial command `portalpass <password>`, or with `DEFAULT_PORTAL_PASS` in `secrets.h`). Without a password the API only answers in the setup access point. Every `POST` needs the header `X-Gateway: 1` and no foreign `Origin` (CSRF protection), every request a `Host` that names the gateway (its IP or `verisure-gateway[.local]`), and 5 wrong passwords from one client within 10 minutes lock that client out for 30 s. Basic auth over plain HTTP can be read by anyone on the same network (see `SECURITY.md`).
 
@@ -200,6 +232,8 @@ Access: every endpoint except `GET /api/replay` needs the web portal password (H
 * **`GET /api/scan`:** Wi-Fi scan in the background: answers `202 {"scanning":true}` until it is done, then the networks with RSSI and encryption flags (ask again until a list comes back).
 * **`POST /api/picture?id=<ID>&cmd=D1..D6`:** Queues a picture request for a camera, like `picture/set` over MQTT (the camera's card on the web page uses it).
 * **`POST /api/siren?id=<ID>&state=ON|OFF[&tone=...][&duration=0..180]`:** Queues a siren command (and triggers a WOR wake burst when Fast Wake is enabled).
+* **`POST /api/smoke?id=<ID>&action=play|chirp|stop|language|fast_wake[&sound=...][&repeats=1..60][&interval=1..60][&language=...][&state=ON|OFF]`:** Controls a `GW-SD3` smoke detector (play tone/voice, chirp, stop/mute, set persistent voice language `0..15`, or toggle WOR Fast Wake).
+* **`POST /api/ota`:** Firmware update over HTTP (raw `.bin` body, optional `X-OTA-MD5` header).
 * **`POST /api/save`:** Persists Wi-Fi SSID, password, MQTT broker host, port, credentials, topic prefix, and Master Key into ESP32-S2 NVS (Non-Volatile Storage). An empty password or key field keeps the saved value (they are never sent to the browser), except that a new MQTT host with an empty MQTT password drops the stored one (it is never sent to another broker); a new SSID with an empty password is an open network. `portal_pass` (8-64 characters) sets the web portal password; it is required on the first save in the setup access point.
 * **`POST /api/reboot`:** Triggers a software restart of the gateway.
 * **`POST /api/reset`:** Resets NVS parameters to compiled defaults (Wi-Fi, MQTT, master key and the portal password; the replay counters stay).
