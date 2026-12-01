@@ -232,5 +232,6 @@ GatewayDiagSample gatewayDiagSample() {
     s.resetReason = "poweron";
     s.freeHeap = 100000;
     s.minFreeHeap = 90000;
+    s.maxAllocHeap = 80000;
     return s;
 }

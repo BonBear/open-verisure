@@ -1041,7 +1041,7 @@ async function fetchStatus() {
       document.getElementById('diag-uptime').textContent = fmtUptime(dg.uptime);
       document.getElementById('diag-reset').textContent = 'Reset: ' + (dg.reset_reason || 'unknown');
       document.getElementById('diag-heap').textContent = Math.round((dg.free_heap || 0) / 1024) + ' KB';
-      document.getElementById('diag-min-heap').textContent = 'Min free: ' + Math.round((dg.min_free_heap || 0) / 1024) + ' KB';
+      document.getElementById('diag-min-heap').textContent = 'Min: ' + Math.round((dg.min_free_heap || 0) / 1024) + ' KB \u00b7 Max blk: ' + Math.round((dg.max_alloc_heap || 0) / 1024) + ' KB';
       document.getElementById('diag-auth-ok').textContent = (dg.auth_ok || 0) + ' / ' + (dg.rx_crc_ok || 0);
       document.getElementById('diag-stale').textContent = 'Pic stale: ' + (dg.pic_stale || 0);
       const afEl = document.getElementById('diag-auth-fail');
