@@ -94,8 +94,8 @@ def build_make_command(
     """Construct the GNU make command line for SMOKE_DETECTOR/firmware."""
     cmd = [
         make_exe,
-        f"GECKO_SDK={gecko_sdk.replace(os.sep, '/')}",
-        f"BUILD={build_dir.replace(os.sep, '/')}",
+        f"GECKO_SDK={gecko_sdk.replace('\\', '/')}",
+        f"BUILD={build_dir.replace('\\', '/')}",
     ]
     if extra_cflags:
         cmd.append(f"EXTRA_CFLAGS={extra_cflags}")
