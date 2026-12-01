@@ -117,7 +117,8 @@ The web page has the same upload (Firmware Update card).
   status, temperature and humidity of the latest packets are kept between packet types, the test
   button only for its own packet. A detector that was first seen as a door sensor is announced again
   and its retained `_contact`/`_vibration` topics are cleared. The portal's sensor JSON has `"smoke"` and, for smoke
-  detectors, `"smoke_status"` (bit mask 0x01 fault, 0x02 dirty, 0x04 test, 0x10 hushed, 0x40 playing, 0x80 fast-wake); the portal
+  detectors, `"smoke_status"` (bit mask 0x01 fault, 0x02 dirty, 0x04 test, 0x10 hushed, 0x40 playing, 0x80 fast-wake),
+  `"smoke_fast_wake"`, and `"smoke_language"`; the portal
   table and the CLI `status` show Smoke and Chamber instead of Contact and Shock for them.
 * **Home Assistant:** MQTT auto-discovery per device (door sensor entities; camera entity, motion
   and buttons "Take 640x480 picture" and "Take flash picture" for the camera; siren entity, fast-wake
@@ -165,15 +166,16 @@ More: [Home Assistant & MQTT](../documentation/homeassistant_mqtt.md).
   `/api/camera.jpg` (newest 320x240 picture, colour or flash), `/api/camera_large.jpg` (640x480; both take `?id=<camera ID>`, default the camera with the newest picture),
   `/api/camera_test?id=<ID>` (POST: publishes a small test JPEG to MQTT), `/api/picture?id=<ID>&cmd=D1`
   (POST: picture request), `/api/siren?id=<ID>&state=ON|OFF[&tone=...][&duration=0..180]` (POST: siren control),
+  `/api/smoke?id=<ID>&action=play|chirp|stop|language|fast_wake[&sound=...][&repeats=1..60][&interval=1..60][&language=...][&state=ON|OFF]` (POST: GW-SD3 smoke detector control — play sound, chirp, stop/mute, voice language, fast wake),
   `/api/ota` (POST: firmware update, the image as the raw body,
-  optional header `X-OTA-MD5`; see above). With a camera the page shows its last picture and picture buttons.
+  optional header `X-OTA-MD5`; see above). With a camera, siren, or smoke detector heard, the page shows its control card.
 * **Portal password and access rules:** the page and every API call except `/api/replay` need
   the web portal password (8-64 characters; the browser asks for it, HTTP Basic auth, any user
   name). It is chosen on the first save in the setup access point (required there), set with
   the serial command `portalpass <password>`, or taken from `DEFAULT_PORTAL_PASS` in `secrets.h`
   while none is stored; only a salted hash is kept in NVS. Without one the API only answers in
   the setup access point. Five wrong passwords from one client within 10 minutes lock that client out for 30 s. `/api/save`,
-  `/api/reboot`, `/api/reset`, `/api/camera_test`, `/api/picture`, `/api/siren` and `/api/ota` must be POSTs with the header
+  `/api/reboot`, `/api/reset`, `/api/camera_test`, `/api/picture`, `/api/siren`, `/api/smoke` and `/api/ota` must be POSTs with the header
   `X-Gateway: 1` and no foreign `Origin`, and every request needs a `Host` that names the gateway
   (its IP or `verisure-gateway[.local]`). The password crosses the network as plain HTTP: see
   [SECURITY.md](../SECURITY.md).

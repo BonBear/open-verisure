@@ -9,6 +9,7 @@
 #include "picture_token.h"
 #include "duty_cycle.h"
 #include "ha_discovery.h"
+#include "smoke_packet.h"
 #include "portal_util.h"     // hostOnly, jsonGetString, jsonGetInt
 #include "ota_update.h"
 #include <WiFi.h>
@@ -398,7 +399,11 @@ static void handleApiStatus() {
         json += "\"camera\":" + String(haIsMotionCameraSensor(rec->lastTelem.deviceId) ? "true" : "false") + ",";
         json += "\"siren\":" + String(haIsSirenSensor(rec->lastTelem.deviceId) ? "true" : "false") + ",";
         json += "\"smoke\":" + String(rec->lastTelem.isSmoke ? "true" : "false") + ",";
-        if (rec->lastTelem.isSmoke) json += "\"smoke_status\":" + String(rec->lastTelem.smokeStatus) + ",";
+        if (rec->lastTelem.isSmoke) {
+            json += "\"smoke_status\":" + String(rec->lastTelem.smokeStatus) + ",";
+            json += "\"smoke_fast_wake\":" + String(downlinkGetSmokeFastWake(rec->lastTelem.deviceId) ? "true" : "false") + ",";
+            json += "\"smoke_language\":\"" + String(haSmokeLanguageName(downlinkGetSmokeLanguage(rec->lastTelem.deviceId))) + "\",";
+        }
         if (rec->hasTemp) {
             char tbuf[12];
             snprintf(tbuf, sizeof(tbuf), "%.1f", rec->tempC);
@@ -719,6 +724,176 @@ static void handleApiSiren() {
     s_server.send(200, "application/json", resp);
 }
 
+static bool parseStrictUint(const String& s, unsigned int minVal, unsigned int maxVal, uint8_t* out) {
+    if (s.length() == 0) return false;
+    unsigned int val = 0;
+    for (unsigned i = 0; i < s.length(); i++) {
+        if (!isdigit((unsigned char)s[i])) return false;
+        val = val * 10U + (unsigned int)(s[i] - '0');
+        if (val > maxVal) return false;
+    }
+    if (val < minVal) return false;
+    *out = (uint8_t)val;
+    return true;
+}
+
+static uint8_t parseSmokeSound(const String& s) {
+    if (s.length() == 0) return 0;
+    if (isdigit((unsigned char)s[0])) {
+        uint8_t id = 0;
+        return parseStrictUint(s, 1, DOWNLINK_SMOKE_MAX_SOUND, &id) ? id : 0;
+    }
+    struct Entry { const char* name; uint8_t id; };
+    static const Entry kSmokeTones[] = {
+        {"smoke_alarm",      1},
+        {"smoke_other_room", 2},
+        {"check_detector",   3},
+        {"check_other_room", 4},
+        {"chirp_3x",         5},
+        {"test_ok",          8},
+        {"gas_alarm",        9},
+        {"chirp",           11},
+        {"soft_tone",       12},
+        {"chirp_2x",        13},
+    };
+    for (size_t i = 0; i < sizeof(kSmokeTones) / sizeof(kSmokeTones[0]); i++) {
+        if (s == kSmokeTones[i].name) return kSmokeTones[i].id;
+    }
+    return 0;
+}
+
+// POST /api/smoke?id=<smoke>&action=play|chirp|stop|language|fast_wake[&sound=...][&repeats=1..60][&interval=1..60][&language=...][&state=ON|OFF]
+static void handleApiSmoke() {
+    if (!authorize(ACCESS_WRITE)) return;
+    String devId = s_server.arg("id");
+    String action = s_server.arg("action");
+    bool idOk = devId.length() == 8 && !haIsMotionCameraSensor(devId.c_str()) && !haIsSirenSensor(devId.c_str());
+    for (unsigned i = 0; idOk && i < devId.length(); i++) idOk = isalnum((unsigned char)devId[i]);
+    const bool validAction = (action == "play" || action == "chirp" || action == "stop" ||
+                              action == "language" || action == "fast_wake");
+    if (!idOk || !validAction) {
+        s_server.send(400, "application/json",
+                      "{\"ok\":false,\"error\":\"Need id=<smoke ID> and action=play|chirp|stop|language|fast_wake\"}");
+        return;
+    }
+    const SensorRecord* rec = sensorRegistryFind(devId.c_str());
+    const bool isConfigAction = (action == "fast_wake" || action == "language");
+    const bool eligible = rec ? rec->lastTelem.isSmoke
+                              : (isConfigAction || downlinkGetSmokeFastWake(devId.c_str()));
+    if (!eligible) {
+        s_server.send(400, "application/json",
+                      "{\"ok\":false,\"error\":\"Device is not a registered smoke detector\"}");
+        return;
+    }
+
+    if (action == "play") {
+        uint8_t soundId = parseSmokeSound(s_server.arg("sound"));
+        if (soundId == 0) {
+            s_server.send(400, "application/json",
+                          "{\"ok\":false,\"error\":\"Invalid sound (1..14 or tone name)\"}");
+            return;
+        }
+        uint8_t repeats = 1;
+        if (s_server.hasArg("repeats") && s_server.arg("repeats").length() > 0) {
+            if (!parseStrictUint(s_server.arg("repeats"), 1, DOWNLINK_SMOKE_MAX_REPEATS, &repeats)) {
+                s_server.send(400, "application/json", "{\"ok\":false,\"error\":\"Repeats must be 1..60\"}");
+                return;
+            }
+        }
+        uint8_t intervalSec = 2;
+        if (s_server.hasArg("interval") && s_server.arg("interval").length() > 0) {
+            if (!parseStrictUint(s_server.arg("interval"), 1, DOWNLINK_SMOKE_MAX_INTERVAL, &intervalSec)) {
+                s_server.send(400, "application/json", "{\"ok\":false,\"error\":\"Interval must be 1..60\"}");
+                return;
+            }
+        }
+        uint8_t lang = DOWNLINK_SMOKE_LANG_CONFIGURED;
+        if (s_server.hasArg("language") && s_server.arg("language").length() > 0) {
+            if (!haSmokeParseLanguage(s_server.arg("language").c_str(), &lang)) {
+                s_server.send(400, "application/json", "{\"ok\":false,\"error\":\"Invalid language\"}");
+                return;
+            }
+        }
+        if (!downlinkRequestSmokePlay(devId.c_str(), soundId, repeats, intervalSec, lang)) {
+            s_server.send(503, "application/json", "{\"ok\":false,\"error\":\"Request table full\"}");
+            return;
+        }
+        if (downlinkGetSmokeFastWake(devId.c_str()) && dutyCycleAllowGwWake((uint32_t)millis())) {
+            radioRequestWake(devId.c_str());
+        }
+        uint8_t effLang = (lang == DOWNLINK_SMOKE_LANG_CONFIGURED) ? downlinkGetSmokeLanguage(devId.c_str()) : lang;
+        Serial.printf("[WebPortal] Smoke play sound %u (%ux, %u s, lang %u) requested for %s\n",
+                      (unsigned)soundId, (unsigned)repeats, (unsigned)intervalSec, (unsigned)effLang, devId.c_str());
+        char resp[128];
+        snprintf(resp, sizeof(resp),
+                 "{\"ok\":true,\"action\":\"play\",\"sound\":%u,\"repeats\":%u,\"interval\":%u,\"language\":\"%s\"}",
+                 (unsigned)soundId, (unsigned)repeats, (unsigned)intervalSec, haSmokeLanguageName(effLang));
+        s_server.send(200, "application/json", resp);
+        return;
+    }
+
+    if (action == "chirp") {
+        if (!downlinkRequestSmokePlay(devId.c_str(), 11, 1, 1)) {
+            s_server.send(503, "application/json", "{\"ok\":false,\"error\":\"Request table full\"}");
+            return;
+        }
+        if (downlinkGetSmokeFastWake(devId.c_str()) && dutyCycleAllowGwWake((uint32_t)millis())) {
+            radioRequestWake(devId.c_str());
+        }
+        Serial.printf("[WebPortal] Smoke chirp requested for %s\n", devId.c_str());
+        s_server.send(200, "application/json",
+                      "{\"ok\":true,\"action\":\"chirp\",\"sound\":11,\"repeats\":1,\"interval\":1}");
+        return;
+    }
+
+    if (action == "stop") {
+        smokeCrossRoomMute(devId.c_str());
+        if (!downlinkRequestSmokeStop(devId.c_str())) {
+            s_server.send(503, "application/json", "{\"ok\":false,\"error\":\"Request table full\"}");
+            return;
+        }
+        if (downlinkGetSmokeFastWake(devId.c_str()) && dutyCycleAllowGwWake((uint32_t)millis())) {
+            radioRequestWake(devId.c_str());
+        }
+        Serial.printf("[WebPortal] Smoke STOP requested for %s\n", devId.c_str());
+        s_server.send(200, "application/json", "{\"ok\":true,\"action\":\"stop\"}");
+        return;
+    }
+
+    if (action == "language") {
+        uint8_t lang = DOWNLINK_SMOKE_DEFAULT_LANG;
+        if (!s_server.hasArg("language") || !haSmokeParseLanguage(s_server.arg("language").c_str(), &lang)) {
+            s_server.send(400, "application/json", "{\"ok\":false,\"error\":\"Invalid language\"}");
+            return;
+        }
+        downlinkSetSmokeLanguage(devId.c_str(), lang);
+        Serial.printf("[WebPortal] Smoke %s language=%s (%u)\n",
+                      devId.c_str(), haSmokeLanguageName(lang), (unsigned)lang);
+        char resp[96];
+        snprintf(resp, sizeof(resp), "{\"ok\":true,\"action\":\"language\",\"language\":\"%s\",\"language_id\":%u}",
+                 haSmokeLanguageName(lang), (unsigned)lang);
+        s_server.send(200, "application/json", resp);
+        return;
+    }
+
+    // action == "fast_wake"
+    String state = s_server.arg("state");
+    if (state != "ON" && state != "OFF") {
+        s_server.send(400, "application/json", "{\"ok\":false,\"error\":\"Need state=ON|OFF\"}");
+        return;
+    }
+    const bool fwOn = (state == "ON");
+    downlinkSetSmokeFastWake(devId.c_str(), fwOn);
+    if (!fwOn && rec && rec->lastTelem.fastWakeState == 2 && dutyCycleAllowGwWake((uint32_t)millis())) {
+        radioRequestWake(devId.c_str());
+    }
+    Serial.printf("[WebPortal] Smoke %s fast_wake=%s\n", devId.c_str(), fwOn ? "ON" : "OFF");
+    char resp[64];
+    snprintf(resp, sizeof(resp), "{\"ok\":true,\"action\":\"fast_wake\",\"fast_wake\":%s}",
+             fwOn ? "true" : "false");
+    s_server.send(200, "application/json", resp);
+}
+
 /* POST /api/ota: firmware update. The image is the raw request body (Content-Type
  * application/octet-stream, Content-Length required), optional header X-OTA-MD5: <32 hex>.
  * The GuardedWebServer hands the body over in ~1.4 kB pieces (handleApiOtaBody) and calls
@@ -868,6 +1043,7 @@ void webPortalInit() {
     s_server.on("/api/camera_test", HTTP_POST, handleApiCameraTest);
     s_server.on("/api/picture", HTTP_POST, handleApiPicture);
     s_server.on("/api/siren", HTTP_POST, handleApiSiren);
+    s_server.on("/api/smoke", HTTP_POST, handleApiSmoke);
     s_server.onRawUpload("/api/ota", HTTP_POST, handleApiOta, handleApiOtaBody);   // the only route exempt from the 3 s request deadline
 
     // Captive portal probes

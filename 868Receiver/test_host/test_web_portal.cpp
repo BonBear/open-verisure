@@ -16,7 +16,9 @@
 #define sensorRegistryInit wp_sensorRegistryInit
 #define sensorRegistryGetCount wp_sensorRegistryGetCount
 #define sensorRegistryGetByIndex wp_sensorRegistryGetByIndex
+#define sensorRegistryFind wp_sensorRegistryFind
 #define radioRequestWake wp_radioRequestWake
+#define smokeCrossRoomMute wp_smokeCrossRoomMute
 
 #include <algorithm>
 using std::max;                  // web_portal.cpp uses the Arduino core's max()
@@ -36,6 +38,9 @@ static int g_recCount = 0;
 void sensorRegistryInit() {}
 int sensorRegistryGetCount() { return g_recCount; }
 const SensorRecord* sensorRegistryGetByIndex(int i) { return (i >= 0 && i < g_recCount) ? &g_rec : nullptr; }
+const SensorRecord* sensorRegistryFind(const char* id) {
+    return (id && g_recCount > 0 && strcmp(g_rec.lastTelem.deviceId, id) == 0) ? &g_rec : nullptr;
+}
 
 static int g_wakes = 0;
 static std::string g_wakeId;
@@ -43,6 +48,13 @@ bool radioRequestWake(const char* id) {
     g_wakes++;
     g_wakeId = id;
     return true;
+}
+
+static int g_smokeMutes = 0;
+static std::string g_smokeMuteId;
+void smokeCrossRoomMute(const char* id) {
+    g_smokeMutes++;
+    g_smokeMuteId = id ? id : "";
 }
 
 struct OtaStub {
@@ -119,6 +131,7 @@ const char* const PW = "test-portal-pass";          // a test value: the portal 
 const char* const TEST_KEY = "000102030405060708090A0B0C0D0E0F";   // the public CI test master key
 const char* const CAM = "2NCE0001";
 const char* const SIR = "2S5F0001";
+const char* const SMK = "3EA8W6D6";
 
 std::string b64(const std::string& s) {
     std::vector<unsigned char> o(s.size() * 2 + 8);
@@ -212,6 +225,8 @@ void world(bool apMode, bool password) {
     memset(&g_rec, 0, sizeof(g_rec));
     g_wakes = 0;
     g_wakeId.clear();
+    g_smokeMutes = 0;
+    g_smokeMuteId.clear();
     downlinkInit();
     dutyCycleInit();
     g_radioStatus.online = false;
@@ -437,7 +452,8 @@ TEST(web_csrf_check_comes_before_the_password_check) {
 TEST(web_a_get_request_never_runs_a_write_route) {
     world(false, true);
     ConfigManager::setMqtt("broker", 1883, "u", "p", "verisure");
-    for (const char* path : {"/api/reboot", "/api/reset", "/api/save", "/api/siren?id=2S5F0001&state=ON", "/api/ota"}) {
+    for (const char* path : {"/api/reboot", "/api/reset", "/api/save", "/api/siren?id=2S5F0001&state=ON",
+                             "/api/smoke?id=3EA8W6D6&action=chirp", "/api/ota"}) {
         const Reply r = get(path, writeH());
         CHECK_EQ(r.code, 200);                                             // the page: unknown GET routes show it
         CHECK(r.bodyHas("<!DOCTYPE"));
@@ -451,7 +467,8 @@ TEST(web_every_write_route_refuses_a_missing_or_wrong_password) {
     world(false, true);
     ConfigManager::setMqtt("broker", 1883, "u", "p", "verisure");
     const char* const routes[] = {"/api/save", "/api/reboot", "/api/reset", "/api/camera_test?id=2NCE0001",
-                                  "/api/picture?id=2NCE0001&cmd=D1", "/api/siren?id=2S5F0001&state=ON", "/api/ota"};
+                                  "/api/picture?id=2NCE0001&cmd=D1", "/api/siren?id=2S5F0001&state=ON",
+                                  "/api/smoke?id=3EA8W6D6&action=fast_wake&state=ON", "/api/ota"};
     for (const char* path : routes) {
         const std::string body = std::string(path) == "/api/save" ? "{\"mqtt_host\":\"evil\"}" : "";
         CHECK_EQ(postF(path, body, hostH() + XG).code, 401);                         // no password
@@ -463,6 +480,7 @@ TEST(web_every_write_route_refuses_a_missing_or_wrong_password) {
     CHECK_EQ(g_ota.begins, 0);
     CHECK_EQ(downlinkCommandForPoll(SIR, 0, nullptr, nullptr), 0);
     CHECK_EQ(downlinkCommandForPoll(CAM, 0, nullptr, nullptr), 0);
+    CHECK(!downlinkGetSmokeFastWake(SMK));
     // the read routes too
     for (const char* path : {"/api/status", "/api/radio", "/api/scan", "/api/camera.jpg", "/api/camera_large.jpg"}) {
         CHECK_EQ(getF(path, hostH()).code, 401);
@@ -638,6 +656,8 @@ TEST(web_api_status_lists_the_sensors) {
     r = get("/api/status");
     REQUIRE(r.code == 200);
     CHECK(r.bodyHas("\"smoke\":true,"));
+    CHECK(r.bodyHas("\"smoke_fast_wake\":false,"));
+    CHECK(r.bodyHas("\"smoke_language\":\"Swedish\","));
     CHECK(r.bodyHas("\"humidity_pct\":48,"));
 
     g_rec.lastTelem.hasHumidity = false;
@@ -840,6 +860,161 @@ TEST(web_api_siren_fast_wake_starts_a_wake_burst_only_when_enabled) {
     CHECK_EQ(post("/api/siren?id=2S5F0001&state=ON").code, 200);
     CHECK_EQ(g_wakes, 1);
     CHECK_STR(g_wakeId.c_str(), SIR);
+}
+
+TEST(web_api_smoke_validates_every_parameter) {
+    world(false, true);
+    // Bad ID or bad/missing action
+    const char* const bad[] = {
+        "", "id=3EA8W6D6", "action=chirp", "id=3EA8W6D6&action=unknown", "id=3EA8W6D6&action=CHIRP",
+        "id=2NCE0001&action=chirp",                                      // camera is not a smoke detector
+        "id=2S5F0001&action=chirp",                                      // siren is not a smoke detector
+        "id=3EA8W6D&action=chirp", "id=3EA8W6D66&action=chirp", "id=3EA8W6!6&action=chirp",
+    };
+    for (const char* q : bad) {
+        const Reply r = post(std::string("/api/smoke?") + q);
+        CHECK_EQ(r.code, 400);
+        CHECK(r.bodyHas("Need id=<smoke ID> and action="));
+    }
+
+    // Registered non-smoke (door) sensor is rejected even for config actions
+    strcpy(g_rec.lastTelem.deviceId, "2JHL2KMX");
+    g_rec.lastTelem.isSmoke = false;
+    g_recCount = 1;
+    CHECK_EQ(post("/api/smoke?id=2JHL2KMX&action=chirp").code, 400);
+    CHECK_EQ(post("/api/smoke?id=2JHL2KMX&action=fast_wake&state=ON").code, 400);
+    CHECK_EQ(post("/api/smoke?id=2JHL2KMX&action=language&language=English").code, 400);
+
+    // Unregistered device is rejected for play/chirp/stop when fast_wake is OFF
+    g_recCount = 0;
+    CHECK_EQ(post("/api/smoke?id=3EA8W6D6&action=chirp").code, 400);
+    CHECK_EQ(post("/api/smoke?id=3EA8W6D6&action=play&sound=11").code, 400);
+    CHECK_EQ(post("/api/smoke?id=3EA8W6D6&action=stop").code, 400);
+
+    // Register 3EA8W6D6 as a smoke detector for parameter validation
+    strcpy(g_rec.lastTelem.deviceId, SMK);
+    g_rec.lastTelem.isSmoke = true;
+    g_recCount = 1;
+
+    for (const char* s : {"", "0", "15", "-1", "11a", "9999999999999999999", "Chirp", "unknown"}) {
+        const Reply r = post(std::string("/api/smoke?id=3EA8W6D6&action=play&sound=") + s);
+        CHECK_EQ(r.code, 400);
+        CHECK(r.bodyHas("Invalid sound"));
+    }
+    for (const char* rep : {"0", "61", "-1", "2x", "9999999999999999999"}) {
+        const Reply r = post(std::string("/api/smoke?id=3EA8W6D6&action=play&sound=11&repeats=") + rep);
+        CHECK_EQ(r.code, 400);
+        CHECK(r.bodyHas("Repeats must be 1..60"));
+    }
+    for (const char* itv : {"0", "61", "-1", "2s", "9999999999999999999"}) {
+        const Reply r = post(std::string("/api/smoke?id=3EA8W6D6&action=play&sound=11&interval=") + itv);
+        CHECK_EQ(r.code, 400);
+        CHECK(r.bodyHas("Interval must be 1..60"));
+    }
+    for (const char* lg : {"16", "-1", "Klingon", "1a"}) {
+        CHECK_EQ(post(std::string("/api/smoke?id=3EA8W6D6&action=play&sound=11&language=") + lg).code, 400);
+        CHECK_EQ(post(std::string("/api/smoke?id=3EA8W6D6&action=language&language=") + lg).code, 400);
+    }
+    CHECK_EQ(post("/api/smoke?id=3EA8W6D6&action=language").code, 400);
+    for (const char* st : {"", "on", "off", "1", "0", "true"}) {
+        const Reply r = post(std::string("/api/smoke?id=3EA8W6D6&action=fast_wake&state=") + st);
+        CHECK_EQ(r.code, 400);
+        CHECK(r.bodyHas("Need state=ON|OFF"));
+    }
+    CHECK_EQ(downlinkCommandForPoll(SMK, 0, nullptr, nullptr), 0);
+    CHECK_EQ(g_wakes, 0);
+    CHECK_EQ(g_smokeMutes, 0);
+}
+
+TEST(web_api_smoke_queues_play_chirp_stop_and_wakes_only_with_fast_wake) {
+    world(false, true);
+    strcpy(g_rec.lastTelem.deviceId, SMK);
+    g_rec.lastTelem.isSmoke = true;
+    g_recCount = 1;
+
+    // Play by numeric sound with defaults (fast_wake OFF -> no wake)
+    Reply r = post("/api/smoke?id=3EA8W6D6&action=play&sound=2");
+    CHECK_EQ(r.code, 200);
+    CHECK_STR(r.body.c_str(), "{\"ok\":true,\"action\":\"play\",\"sound\":2,\"repeats\":1,\"interval\":2,\"language\":\"Swedish\"}");
+    CHECK_EQ(g_wakes, 0);
+    uint8_t snd = 0, rep = 0, itv = 0, lg = 0;
+    CHECK_EQ(downlinkCommandForPoll(SMK, 0, nullptr, nullptr, &snd, &rep, &itv, &lg), DOWNLINK_CMD_SMOKE_PLAY);
+    CHECK_EQ(snd, 2);
+    CHECK_EQ(rep, 1);
+    CHECK_EQ(itv, 2);
+    CHECK_EQ(lg, DOWNLINK_SMOKE_DEFAULT_LANG);
+
+    // Play by tone name with explicit repeats, interval, language override, and fast_wake ON
+    downlinkSetSmokeFastWake(SMK, true);
+    r = post("/api/smoke?id=3EA8W6D6&action=play&sound=gas_alarm&repeats=5&interval=3&language=Danish");
+    CHECK_EQ(r.code, 200);
+    CHECK_STR(r.body.c_str(), "{\"ok\":true,\"action\":\"play\",\"sound\":9,\"repeats\":5,\"interval\":3,\"language\":\"Danish\"}");
+    CHECK_EQ(g_wakes, 1);
+    CHECK_STR(g_wakeId.c_str(), SMK);
+    CHECK_EQ(downlinkCommandForPoll(SMK, 0, nullptr, nullptr, &snd, &rep, &itv, &lg), DOWNLINK_CMD_SMOKE_PLAY);
+    CHECK_EQ(snd, 9);
+    CHECK_EQ(rep, 5);
+    CHECK_EQ(itv, 3);
+    CHECK_EQ(lg, 2);
+
+    // Chirp shortcut
+    r = post("/api/smoke?id=3EA8W6D6&action=chirp");
+    CHECK_EQ(r.code, 200);
+    CHECK_STR(r.body.c_str(), "{\"ok\":true,\"action\":\"chirp\",\"sound\":11,\"repeats\":1,\"interval\":1}");
+    CHECK_EQ(g_wakes, 2);
+    CHECK_EQ(downlinkCommandForPoll(SMK, 0, nullptr, nullptr, &snd, &rep, &itv, &lg), DOWNLINK_CMD_SMOKE_PLAY);
+    CHECK_EQ(snd, 11);
+    CHECK_EQ(rep, 1);
+    CHECK_EQ(itv, 1);
+
+    // Stop queues DOWNLINK_CMD_SMOKE_STOP, mutes cross-room, and wakes
+    r = post("/api/smoke?id=3EA8W6D6&action=stop");
+    CHECK_EQ(r.code, 200);
+    CHECK_STR(r.body.c_str(), "{\"ok\":true,\"action\":\"stop\"}");
+    CHECK_EQ(g_smokeMutes, 1);
+    CHECK_STR(g_smokeMuteId.c_str(), SMK);
+    CHECK_EQ(g_wakes, 3);
+    CHECK_EQ(downlinkCommandForPoll(SMK, 0, nullptr, nullptr), DOWNLINK_CMD_SMOKE_STOP);
+}
+
+TEST(web_api_smoke_language_and_fast_wake_persist_and_wake_on_disable) {
+    world(false, true);
+    strcpy(g_rec.lastTelem.deviceId, SMK);
+    g_rec.lastTelem.isSmoke = true;
+    g_rec.lastTelem.fastWakeState = 2;                                   // device currently reports fast_wake ON
+    g_recCount = 1;
+
+    // Language update persists and appears in /api/status
+    Reply r = post("/api/smoke?id=3EA8W6D6&action=language&language=Norwegian");
+    CHECK_EQ(r.code, 200);
+    CHECK_STR(r.body.c_str(), "{\"ok\":true,\"action\":\"language\",\"language\":\"Norwegian\",\"language_id\":3}");
+    CHECK_EQ(downlinkGetSmokeLanguage(SMK), 3);
+
+    // Fast wake ON persists without triggering a wake burst
+    r = post("/api/smoke?id=3EA8W6D6&action=fast_wake&state=ON");
+    CHECK_EQ(r.code, 200);
+    CHECK_STR(r.body.c_str(), "{\"ok\":true,\"action\":\"fast_wake\",\"fast_wake\":true}");
+    CHECK(downlinkGetSmokeFastWake(SMK));
+    CHECK_EQ(g_wakes, 0);
+
+    Reply st = get("/api/status");
+    CHECK_EQ(st.code, 200);
+    CHECK(st.bodyHas("\"smoke_fast_wake\":true,"));
+    CHECK(st.bodyHas("\"smoke_language\":\"Norwegian\","));
+
+    // Fast wake OFF while device reports fastWakeState == 2 triggers immediate WOR wake
+    r = post("/api/smoke?id=3EA8W6D6&action=fast_wake&state=OFF");
+    CHECK_EQ(r.code, 200);
+    CHECK_STR(r.body.c_str(), "{\"ok\":true,\"action\":\"fast_wake\",\"fast_wake\":false}");
+    CHECK(!downlinkGetSmokeFastWake(SMK));
+    CHECK_EQ(g_wakes, 1);
+    CHECK_STR(g_wakeId.c_str(), SMK);
+
+    // Fast wake OFF when device already reports OFF does not wake
+    g_rec.lastTelem.fastWakeState = 1;
+    r = post("/api/smoke?id=3EA8W6D6&action=fast_wake&state=OFF");
+    CHECK_EQ(r.code, 200);
+    CHECK_EQ(g_wakes, 1);
 }
 
 TEST(web_api_picture_validates_camera_and_command) {
