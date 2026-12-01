@@ -355,12 +355,16 @@ TEST(fuzz_crypto_picture_tag_window) {
             imageReceiverPublishPending();
             if (observable && wellFormed) CHECK_EQ(hostMqtt.images > before, taken && !dup0);
         } else if (op < 92) {                                   // a bit-flipped chunk
+            if (lastCtr > 0xFFFFFFBDUL) continue;               // keep room for the +66 resync
             uint8_t p[48];
             chunkPlain(p, lastCtr, 0x82, (uint16_t)r.below(2000), (uint8_t)(0x80 | r.range(1, 40)), data, 40);
             std::vector<uint8_t> pkt = bigPacket(CAM, p);
             flipBits(r, pkt, 0);
             rx56(pkt);                          // CBC without a MAC: may pass, must not crash
-            // whether it was taken is not modelled: resynchronise with an observable newer picture
+            // whether it was taken is not modelled: any accepted chunk had tag <= lastCtr + 64,
+            // so advance past that ceiling and resynchronise with an observable newer picture
+            lastCtr += 65;
+            REQUIRE(rx24(packet(CAM, lastCtr, 0x20, 90, 3000, 0xBA, 0), &t));
             uint8_t q[48];
             chunkPlain(q, lastCtr + 1, 0x82, 0, 0xC0 | 8, data, 40);
             q[6] = 0xFF;
@@ -368,11 +372,10 @@ TEST(fuzz_crypto_picture_tag_window) {
             int before = hostMqtt.images;
             CHECK(rx56(bigPacket(CAM, q)));
             imageReceiverPublishPending();
-            if (hostMqtt.images > before) {
-                picTag = lastCtr + 1;
-                hasPicTag = true;
-                haveChunk0 = true;
-            }
+            REQUIRE(hostMqtt.images > before);
+            picTag = lastCtr + 1;
+            hasPicTag = true;
+            haveChunk0 = true;
         } else if (op < 97) {
             hostAdvanceMillis(r.below(30000));
             imageReceiverLoop();
@@ -381,7 +384,9 @@ TEST(fuzz_crypto_picture_tag_window) {
             hostAdvanceMillis(2001);
             cryptoReplayFlush();
             cryptoHostTestRestart();
+            imageReceiverHostTestRestart();
             hasPicTag = false;
+            haveChunk0 = false;
         } else {                                                // camera reflashed: replay reset, boot
             cryptoReplayReset(CAM);
             uint8_t p[48];
@@ -389,7 +394,9 @@ TEST(fuzz_crypto_picture_tag_window) {
             CHECK(!rx56(bigPacket(CAM, p)));                    // ignored until the boot packet
             lastCtr = 0x100 * r.range(1, 8);
             REQUIRE(rx24(packet(CAM, lastCtr, 0x20, 90, 3000, 0xBA, 0), &t));
+            imageReceiverHostTestRestart();
             hasPicTag = false;
+            haveChunk0 = false;
         }
         if (fuzzStop("fuzz_crypto_picture_tag_window", it)) return;
     }

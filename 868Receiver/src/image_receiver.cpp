@@ -642,6 +642,7 @@ void imageReceiverProcessChunk(const char* deviceId, uint16_t chunkIdx, uint8_t 
     if (!c) return;
     if (c->rsActive && c->hasPicTag && c->picTag == picTag) return;
     const bool samePic = (picTag != 0 && c->hasPicTag && c->picTag == picTag);
+    const bool newTag = (picTag != 0 && c->hasPicTag && c->picTag != picTag);
     if (samePic && (c->have[chunkIdx >> 3] & (1 << (chunkIdx & 7)))) return;
     c->lastUse = now;
     rsCancel(c);                          // a new picture of this camera: the stored one may change (deltas)
@@ -653,7 +654,7 @@ void imageReceiverProcessChunk(const char* deviceId, uint16_t chunkIdx, uint8_t 
     bool wrapped = c->lastIdx >= 0 && (int32_t)chunkIdx < c->lastIdx;   // next picture, first chunk lost
     if (stale) {
         jpegReset(c);
-    } else if (!samePic && (isFirst || wrapped) && c->lastIdx >= 0) {
+    } else if (!samePic && (isFirst || wrapped || newTag) && c->lastIdx >= 0) {
         s_noResend = true;              // the camera's buffer already holds the next picture
         jpegFinish(c, c->imgEnd, false);    // previous picture lost its last chunk
         s_noResend = false;

@@ -92,6 +92,16 @@ python Efr32RadioConfiguratorUcAdapter.py <repo>/SMOKE_DETECTOR/firmware/radio/o
 
 ## Build & flash
 
+For a one-step build and SWD flash (generates `src/config.h` from `868Receiver/src/secrets.h`,
+builds with `make`, and flashes via `tools/flash.py`):
+
+```bash
+python SMOKE_DETECTOR/build_and_flash.py --id "3EA8 W6D6"              # build & flash
+python SMOKE_DETECTOR/build_and_flash.py --id 3EA8W6D6 --compile-only  # build only
+```
+
+Or invoke GNU `make` directly from `SMOKE_DETECTOR/firmware/`:
+
 ```bash
 make GECKO_SDK=C:/Tools/gecko_sdk_4.4.6          # build/smoke.{elf,hex,bin}
 make GECKO_SDK=C:/Tools/gecko_sdk_4.4.6 flash    # tools/flash.py via pyOCD (Linux: PYTHON=python3)
