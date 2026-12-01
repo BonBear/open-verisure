@@ -25,7 +25,7 @@ struct SensorRecord {
     unsigned long lastSeenMs;    /**< Uptime millis when last packet arrived */
     uint32_t packetCount;        /**< Cumulative packet counter for this device */
     bool hasTemp;                /**< True when tempC holds a valid decoded temperature */
-    float tempC;                 /**< Most recent temperature in deg C (from 0xB6 packet) */
+    float tempC;                 /**< Most recent temperature in deg C (from 0xB6 / 0x5E packet) */
 };
 
 /**

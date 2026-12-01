@@ -71,6 +71,16 @@ uint16_t policy_ce82_rh_x10(uint16_t code);
 /* Rounds tenths of % RH [0, 1000] to whole % [0, 100], or 0xFFu when rh_x10 > 1000u. */
 uint8_t policy_ce82_rh_pct(uint16_t rh_x10);
 
+/* EFR32 internal die temperature conversion from 12-bit ADC0 TEMP reading and DEVINFO calibration.
+ * Returns tenths of deg C, or TEMP_X10_INVALID when code/cal inputs are invalid. */
+#define TEMP_X10_INVALID  INT16_MIN
+
+int16_t policy_efr32_temp_x10(uint16_t code, uint8_t cal_temp, uint16_t cal_adc);
+
+/* Encodes tenths of deg C into PKT_TYPE_SMOKE_CLIMATE wire byte: (T + 40) * 2 clamped to 0..254,
+ * or 0xFFu when temp_x10 == TEMP_X10_INVALID. */
+uint8_t policy_smoke_temp_raw(int16_t temp_x10);
+
 /* True once the RTCC tick counter has reached deadline (wrap-safe up to half the counter range). */
 bool policy_due(uint32_t now, uint32_t deadline);
 

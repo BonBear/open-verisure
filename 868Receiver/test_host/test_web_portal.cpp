@@ -644,6 +644,22 @@ TEST(web_api_status_lists_the_sensors) {
     r = get("/api/status");
     REQUIRE(r.code == 200);
     CHECK(!r.bodyHas("humidity_pct"));
+
+    // Smoke sensor with both hasTemp (including negative) and hasHumidity emits both keys
+    g_rec.hasTemp = true;
+    g_rec.tempC = -5.5f;
+    g_rec.lastTelem.hasHumidity = true;
+    g_rec.lastTelem.humidityPct = 48;
+    r = get("/api/status");
+    REQUIRE(r.code == 200);
+    CHECK(r.bodyHas("\"temperature_c\":-5.5,"));
+    CHECK(r.bodyHas("\"humidity_pct\":48,"));
+
+    g_rec.hasTemp = false;
+    r = get("/api/status");
+    REQUIRE(r.code == 200);
+    CHECK(!r.bodyHas("temperature_c"));
+    CHECK(r.bodyHas("\"humidity_pct\":48,"));
 }
 
 /* ---- /api/save -------------------------------------------------------------------------------- */

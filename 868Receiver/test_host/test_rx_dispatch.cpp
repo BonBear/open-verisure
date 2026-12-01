@@ -780,3 +780,48 @@ TEST(rx_dispatch_smoke_tamper_and_humidity_flow) {
     CHECK_EQ(g_published.back().humidityPct, 48);
     CHECK_EQ(g_tx.size(), 1u);
 }
+
+TEST(rx_dispatch_smoke_climate_temp_flow) {
+    boot();
+    const char* const SMK = "5MKE0012";
+    const char* const SMK_EARLY = "5MKE0013";
+
+    // Early 0x5E before first 0x5C classifies as smoke, sets tempC, sends no DL
+    handleRadioFrame(frame(packet(SMK_EARLY, 0x100, SMOKE_TYPE_CLIMATE, 125)));
+    REQUIRE(g_published.size() == 1);
+    CHECK(g_published.back().isSmoke);
+    CHECK(g_published.back().hasTemp);
+    CHECK(g_published.back().tempC > 22.49f && g_published.back().tempC < 22.51f);
+    CHECK(g_tx.empty());
+
+    // 0x5C -> 0x5F -> 0x5E (125 -> 22.5 C, 0 -> -40.0 C, 0xFF keeps -40.0 C)
+    handleRadioFrame(frame(packet(SMK, 0x100, SMOKE_TYPE_POLL, SMOKE_STATUS_HEARTBEAT | SMOKE_STATUS_FAST_WAKE)));
+    REQUIRE(g_published.size() == 2);
+    CHECK_EQ(g_tx.size(), 1u);
+
+    g_tx.clear();
+    handleRadioFrame(frame(packet(SMK, 0x101, SMOKE_TYPE_HUMIDITY, 48)));
+    REQUIRE(g_published.size() == 3);
+    CHECK(g_tx.empty());
+
+    handleRadioFrame(frame(packet(SMK, 0x102, SMOKE_TYPE_CLIMATE, 125)));
+    REQUIRE(g_published.size() == 4);
+    CHECK(g_published.back().isSmoke);
+    CHECK(g_published.back().hasTemp);
+    CHECK(g_published.back().tempC > 22.49f && g_published.back().tempC < 22.51f);
+    CHECK(g_published.back().hasHumidity);
+    CHECK_EQ(g_published.back().humidityPct, 48);
+    CHECK(g_tx.empty());
+
+    handleRadioFrame(frame(packet(SMK, 0x103, SMOKE_TYPE_CLIMATE, 0)));
+    REQUIRE(g_published.size() == 5);
+    CHECK(g_published.back().hasTemp);
+    CHECK(g_published.back().tempC > -40.01f && g_published.back().tempC < -39.99f);
+    CHECK(g_tx.empty());
+
+    handleRadioFrame(frame(packet(SMK, 0x104, SMOKE_TYPE_CLIMATE, 0xFF)));
+    REQUIRE(g_published.size() == 6);
+    CHECK(g_published.back().hasTemp);
+    CHECK(g_published.back().tempC > -40.01f && g_published.back().tempC < -39.99f);
+    CHECK(g_tx.empty());
+}

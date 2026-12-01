@@ -24,7 +24,7 @@ RAILLIB := $(RAIL)/autogen/librail_release/librail_efr32xg14_gcc_release.a
 BUILD   := build
 TARGET  := $(BUILD)/smoke
 
-SRCS := src/main.c src/bench.c src/chamber_scan.c src/cp92.c src/cp92_probe.c src/packet.c src/ctr_log.c src/radio.c src/battery.c src/power.c src/policy.c src/ic301.c src/button.c src/tamper.c \
+SRCS := src/main.c src/bench.c src/chamber_scan.c src/cp92.c src/cp92_probe.c src/temp.c src/packet.c src/ctr_log.c src/radio.c src/battery.c src/power.c src/policy.c src/ic301.c src/button.c src/tamper.c \
         src/autogen/rail_config.c \
         $(DEV_DIR)/Source/startup_efr32fg14p.c \
         $(DEV_DIR)/Source/system_efr32fg14p.c \

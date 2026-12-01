@@ -303,6 +303,9 @@ static void printStatus() {
                       rec->lastTelem.isButton ? "TAMPER!" : "Secured",
                       rec->lastTelem.batteryMv, rec->lastTelem.batteryPct,
                       rec->lastTelem.rssi, (unsigned)rec->packetCount);
+        if (rec->hasTemp) {
+            Serial.printf(" | Temp: %.1f C", rec->tempC);
+        }
         if (t.isSmoke && t.hasHumidity) {
             Serial.printf(" | RH: %u%%", (unsigned)t.humidityPct);
         }

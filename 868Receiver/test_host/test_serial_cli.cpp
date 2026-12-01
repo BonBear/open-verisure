@@ -310,4 +310,17 @@ TEST(serial_cli_status_prints_smoke_humidity) {
     out = runCmd("status");
     CHECK(out.find("5MKE0001") != std::string::npos);
     CHECK(out.find("| RH:") == std::string::npos);
+    CHECK(out.find("| Temp:") == std::string::npos);
+
+    // hasTemp == true alongside hasHumidity == true (positive and negative temperatures)
+    g_cli.sensorRec.hasTemp = true;
+    g_cli.sensorRec.tempC = 22.5f;
+    g_cli.sensorRec.lastTelem.hasHumidity = true;
+    g_cli.sensorRec.lastTelem.humidityPct = 48;
+    out = runCmd("status");
+    CHECK(out.find("| Temp: 22.5 C | RH: 48%") != std::string::npos);
+
+    g_cli.sensorRec.tempC = -5.5f;
+    out = runCmd("status");
+    CHECK(out.find("| Temp: -5.5 C | RH: 48%") != std::string::npos);
 }

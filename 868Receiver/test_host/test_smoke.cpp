@@ -213,3 +213,49 @@ TEST(smoke_humidity_bounds_and_tamper_state_across_packets) {
     CHECK(p2.hasHumidity);
     CHECK_EQ(p2.humidityPct, 48);
 }
+
+TEST(smoke_climate_temp_decoding_and_preservation) {
+    // Bench and boundary raw values: 125 -> 22.5 C, 0 -> -40.0 C, 80 -> 0.0 C, 254 -> 87.0 C
+    VerisureTelemetry c125 = mk(SMOKE_TYPE_CLIMATE, 125);
+    smokeApply(c125, nullptr);
+    CHECK(c125.isSmoke);
+    CHECK(c125.hasTemp);
+    CHECK(c125.tempC > 22.49f && c125.tempC < 22.51f);
+
+    VerisureTelemetry c0 = mk(SMOKE_TYPE_CLIMATE, 0);
+    smokeApply(c0, nullptr);
+    CHECK(c0.hasTemp);
+    CHECK(c0.tempC > -40.01f && c0.tempC < -39.99f);
+
+    VerisureTelemetry c80 = mk(SMOKE_TYPE_CLIMATE, 80);
+    smokeApply(c80, nullptr);
+    CHECK(c80.hasTemp);
+    CHECK(c80.tempC > -0.01f && c80.tempC < 0.01f);
+
+    VerisureTelemetry c254 = mk(SMOKE_TYPE_CLIMATE, 254);
+    smokeApply(c254, nullptr);
+    CHECK(c254.hasTemp);
+    CHECK(c254.tempC > 86.99f && c254.tempC < 87.01f);
+
+    // 0x5C -> 0x5F -> 0x5E preserves humidityPct, smokeStatus, fastWakeState, and packet isButton
+    VerisureTelemetry p = mk(SMOKE_TYPE_POLL, SMOKE_STATUS_HEARTBEAT | SMOKE_STATUS_FAST_WAKE | SMOKE_STATUS_TEST);
+    p.isButton = true;
+    smokeApply(p, nullptr);
+    SensorRecord r = record(p);
+
+    VerisureTelemetry h = mk(SMOKE_TYPE_HUMIDITY, 48);
+    smokeApply(h, &r);
+    r = record(h);
+
+    VerisureTelemetry c = mk(SMOKE_TYPE_CLIMATE, 125);
+    c.isButton = true;
+    smokeApply(c, &r);
+    CHECK(c.isSmoke);
+    CHECK(c.hasTemp);
+    CHECK(c.tempC > 22.49f && c.tempC < 22.51f);
+    CHECK(c.hasHumidity);
+    CHECK_EQ(c.humidityPct, 48);
+    CHECK_EQ(c.smokeStatus, SMOKE_STATUS_HEARTBEAT | SMOKE_STATUS_FAST_WAKE);
+    CHECK_EQ(c.fastWakeState, 2);
+    CHECK(c.isButton);
+}
