@@ -45,6 +45,7 @@ GatewayDiagSample gatewayDiagSample() {
     s.resetReason = resetReasonName(esp_reset_reason());
     s.freeHeap = ESP.getFreeHeap();
     s.minFreeHeap = ESP.getMinFreeHeap();
+    s.maxAllocHeap = ESP.getMaxAllocHeap();
     return s;
 }
 #endif
@@ -55,6 +56,7 @@ void gatewayDiagAppendJson(String& out, const GatewayDiagSample& s) {
     out += "\"reset_reason\":\"" + String(s.resetReason ? s.resetReason : "unknown") + "\",";
     out += "\"free_heap\":" + String((unsigned long)s.freeHeap) + ",";
     out += "\"min_free_heap\":" + String((unsigned long)s.minFreeHeap) + ",";
+    out += "\"max_alloc_heap\":" + String((unsigned long)s.maxAllocHeap) + ",";
     out += "\"rx_crc_ok\":" + String((unsigned long)d.rxCrcOk) + ",";
     out += "\"auth_ok\":" + String((unsigned long)d.authOk) + ",";
     out += "\"auth_fail\":" + String((unsigned long)d.authFail) + ",";

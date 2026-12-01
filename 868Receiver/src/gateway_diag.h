@@ -32,6 +32,7 @@ struct GatewayDiagSample {
     const char* resetReason; /**< Reason of the last reset, e.g. "poweron", "panic", "brownout" */
     uint32_t freeHeap;       /**< Free heap in bytes */
     uint32_t minFreeHeap;    /**< Lowest free heap since boot in bytes */
+    uint32_t maxAllocHeap;   /**< Largest contiguous free heap block in bytes */
 };
 
 /** Remember the ID of a rejected device (only an 8-character alphanumeric ID; never packet data). */

@@ -133,11 +133,12 @@ GatewayDiagSample sample() {
     s.resetReason = "brownout";
     s.freeHeap = 123456;
     s.minFreeHeap = 98765;
+    s.maxAllocHeap = 87654;
     return s;
 }
 
 const char* const DIAG_KEYS[] = {
-    "uptime", "reset_reason", "free_heap", "min_free_heap", "rx_crc_ok", "auth_ok", "auth_fail",
+    "uptime", "reset_reason", "free_heap", "min_free_heap", "max_alloc_heap", "rx_crc_ok", "auth_ok", "auth_fail",
     "replay_drop", "pic_stale", "session_full", "last_rejected_id",
 };
 }  // namespace
@@ -218,6 +219,7 @@ TEST(ha_gateway_state_has_every_template_value) {
     CHECK_STR(j.get("reset_reason"), "brownout");
     CHECK_STR(j.get("free_heap"), "123456");
     CHECK_STR(j.get("min_free_heap"), "98765");
+    CHECK_STR(j.get("max_alloc_heap"), "87654");
     CHECK_STR(j.get("rx_crc_ok"), "4294967295");
     CHECK_STR(j.get("auth_ok"), "7");
     CHECK_STR(j.get("auth_fail"), "2");

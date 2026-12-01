@@ -272,8 +272,8 @@ static void printStatus() {
     const GatewayDiagSample ds = gatewayDiagSample();
     const GatewayDiag& d = g_gatewayDiag;
     Serial.printf("  Last reset   : %s\n", ds.resetReason);
-    Serial.printf("  Free heap    : %lu B (minimum %lu B)\n", (unsigned long)ds.freeHeap,
-                  (unsigned long)ds.minFreeHeap);
+    Serial.printf("  Free heap    : %lu B (minimum %lu B, max alloc %lu B)\n", (unsigned long)ds.freeHeap,
+                  (unsigned long)ds.minFreeHeap, (unsigned long)ds.maxAllocHeap);
     Serial.printf("  RX (boot)    : CRC OK %lu | auth OK %lu | auth rejected %lu | replay dropped %lu\n",
                   (unsigned long)d.rxCrcOk, (unsigned long)d.authOk, (unsigned long)d.authFail,
                   (unsigned long)d.replayDrop);
