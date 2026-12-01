@@ -349,6 +349,43 @@ static void test_parse_downlink_invalid_and_clamping(void)
   CHECK_EQ(dl.interval_s, 60u);
 }
 
+static void test_parse_downlink_unknown_cmd_and_null(void)
+{
+  const uint32_t ctr = 0x55AA1234u;
+  uint8_t p[16];
+  pkt_downlink_t dl;
+
+  /* Unknown command degrades safely to SMOKE_CMD_NONE while keeping fast_wake flags */
+  fill_dl_base(p, ctr);
+  p[7] = 0x7Fu;
+  p[10] = DL_SFLAG_FAST_WAKE_VALID | DL_SFLAG_FAST_WAKE_ON;
+  CHECK(pkt_parse_downlink(p, ctr, &dl));
+  CHECK_EQ(dl.cmd, SMOKE_CMD_NONE);
+  CHECK(dl.fw_valid);
+  CHECK(dl.fw_on);
+
+  /* NULL pointers rejected without dereference */
+  CHECK(!pkt_parse_downlink(NULL, ctr, &dl));
+  CHECK(!pkt_parse_downlink(p, ctr, NULL));
+  CHECK(!pkt_wor_match(NULL, 0x42u, 0x1234u, NULL));
+}
+
+static void test_wor_derive_sweep(void)
+{
+  static const char *const ids[] = {
+    "3EA8W6D6", "3EB7KFZQ", "3EA8VKXK", "00000000", "FFFFFFFF", "AAAAAAAA", "2S5F554X"
+  };
+  for (unsigned i = 0u; i < sizeof(ids) / sizeof(ids[0]); i++) {
+    uint8_t addr1 = 0u, addr2 = 0u;
+    uint16_t tag1 = 0u, tag2 = 0u;
+    pkt_wor_derive_id(ids[i], &addr1, &tag1);
+    pkt_wor_derive_id(ids[i], &addr2, &tag2);
+    CHECK(addr1 != 0u && addr1 != 0xFFu);
+    CHECK_EQ(addr1, addr2);
+    CHECK_EQ(tag1, tag2);
+  }
+}
+
 static void build_wor_pkt(uint8_t pkt[8], uint8_t addr, uint16_t tag, uint8_t rx_in_ms)
 {
   pkt[0] = addr;
@@ -514,6 +551,12 @@ static void test_policy_wor_jitter_and_backoff(void)
   CHECK_EQ(policy_wor_on_result(&w, true, 405u + WOR_CALM_S + 10u), WOR_COOLDOWN_CMD_S);
   CHECK_EQ(policy_wor_on_result(&w, true, 405u + (2u * WOR_CALM_S) + 10u), WOR_COOLDOWN_CMD_S);
   CHECK_EQ(w.empty_streak, 0u);
+
+  /* Wrap-safe calm reset across 0xFFFFFFFF -> 0 */
+  policy_wor_reset(&w);
+  CHECK_EQ(policy_wor_on_result(&w, false, 0xFFFFFFF0u), 5u);
+  CHECK_EQ(policy_wor_on_result(&w, false, 0xFFFFFFF5u), 10u);
+  CHECK_EQ(policy_wor_on_result(&w, false, (uint32_t)(0xFFFFFFF5u + WOR_CALM_S)), 5u);
 }
 
 static void test_policy_uplink_flags(void)
@@ -882,7 +925,9 @@ int main(void)
   RUN(test_frame);
   RUN(test_parse_downlink_valid);
   RUN(test_parse_downlink_invalid_and_clamping);
+  RUN(test_parse_downlink_unknown_cmd_and_null);
   RUN(test_wor_derive_and_match);
+  RUN(test_wor_derive_sweep);
   RUN(test_battery_pct);
   RUN(test_policy_dcdc_enter_bypass);
   RUN(test_policy_dcdc_init_refused);

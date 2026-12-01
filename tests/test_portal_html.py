@@ -20,7 +20,7 @@ def _gen():
 
 
 def _literal(header):
-    m = re.search(r'static const char INDEX_HTML\[\] PROGMEM = R"rawliteral\((.*)\)rawliteral";\n\Z', header, re.S)
+    m = re.search(r'static const char INDEX_HTML\[\] PROGMEM = R"rawliteral\((.*)\)rawliteral";\n\Z', header, re.DOTALL)
     assert m, "INDEX_HTML declaration not found"
     return m.group(1)
 
@@ -54,3 +54,13 @@ def test_build_writes_header_once(tmp_path):
     mtime = os.stat(out).st_mtime_ns
     gen.build(str(web))
     assert os.stat(out).st_mtime_ns == mtime   # unchanged content: file untouched
+
+
+def test_four_tab_layout_and_device_endpoints():
+    with open(os.path.join(WEB, "index.html"), encoding="ascii") as f:
+        html = f.read()
+    for tab in ("overview", "devices", "radio", "settings"):
+        assert f'id="tab-btn-{tab}"' in html, f"missing tab button for {tab}"
+        assert f'id="tab-{tab}"' in html, f"missing tab panel for {tab}"
+    for endpoint in ("/api/status", "/api/picture", "/api/siren", "/api/smoke", "/api/save"):
+        assert endpoint in html, f"missing {endpoint} call in index.html"

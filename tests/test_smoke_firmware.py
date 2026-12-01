@@ -18,7 +18,7 @@ SRC = os.path.join(ROOT, "SMOKE_DETECTOR", "firmware", "src")
 GCC = shutil.which("gcc")
 
 
-MIN_TESTS = 20
+MIN_TESTS = 36
 
 
 def test_smoke_firmware_host(tmp_path):

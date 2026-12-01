@@ -2,8 +2,9 @@
 
 Photo-based hardware survey and reverse-engineering plan for the Verisure voicebox **GW-AUD-VB**
 (before DMM/bench measurements). Bench measurements go in
-[docs/re_worksheet.md](docs/re_worksheet.md); the cross-device overview is in
-[documentation/device_survey.md](../documentation/device_survey.md).
+[docs/re_worksheet.md](docs/re_worksheet.md); the preliminary MSP430F5435A + Si4460 hardware & RF
+specification is in [docs/architecture_spec.md](docs/architecture_spec.md); the cross-device
+overview is in [documentation/device_survey.md](../documentation/device_survey.md).
 
 Everything below comes from the photos and visual PCB inspection. "Confirmed" means the marking,
 silkscreen, or physical part can be read directly; everything else is marked as an assumption to

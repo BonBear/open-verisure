@@ -5,14 +5,15 @@
 #include "em_core.h"
 #include "em_device.h"
 #include "em_emu.h"
+#include "pa_conversions_efr32.h"
 #include "rail.h"
 #include "rail_config.h"
 
-/* Raw sub-GHz PA level (0..248). Not calibrated in dBm yet; well below the maximum and
- * enough for the bench. TODO: switch to RAIL_SetTxPowerDbm with the PA curves (EU 868.7-869.2 MHz
- * allows 25 mW ERP). */
-#ifndef RADIO_TX_POWER_RAW
-#define RADIO_TX_POWER_RAW   60u
+/* Calibrated sub-GHz TX power in deci-dBm (140 = +14.0 dBm, matching the EU 868.7-869.2 MHz
+ * 25 mW ERP cap and stock GW-SD3 RSSI; conducted power at the PA pin, after matching + SAW filter
+ * loss). Override with -DRADIO_TX_POWER_DBM=<deci-dBm> (1.8 V DC-DC curve range: -260..150). */
+#ifndef RADIO_TX_POWER_DBM
+#define RADIO_TX_POWER_DBM   140
 #endif
 #define RADIO_CHANNEL        0u
 #define RADIO_TX_TIMEOUT_MS  100u
@@ -20,8 +21,9 @@
 static RAIL_Handle_t s_rail;
 
 /* Bring-up diagnostics, read over SWD. */
-volatile uint32_t g_rail_first_ch;   /* first channel returned by RAIL_ConfigChannels */
-volatile uint32_t g_rail_tx_power;   /* raw PA level RAIL reports back */
+volatile uint32_t g_rail_first_ch;      /* first channel returned by RAIL_ConfigChannels */
+volatile uint32_t g_rail_tx_power;      /* raw PA level RAIL reports back */
+volatile int32_t  g_rail_tx_power_dbm;  /* quantized TX power in deci-dBm */
 /* RAIL needs a power of two >= 64, aligned to RAIL_FIFO_ALIGNMENT */
 static uint8_t s_tx_fifo[64] __attribute__((aligned(RAIL_FIFO_ALIGNMENT)));
 static volatile bool s_tx_done;
@@ -98,16 +100,20 @@ bool radio_init(void)
   }
   g_rail_first_ch = RAIL_ConfigChannels(s_rail, channelConfigs[0], NULL);
 
+  if (RAIL_InitTxPowerCurvesAlt(&RAIL_TxPowerCurvesDcdc) != RAIL_STATUS_NO_ERROR) {
+    return false;
+  }
   RAIL_TxPowerConfig_t pa = {
-    .mode = RAIL_TX_POWER_MODE_SUBGIG,
+    .mode = RAIL_TX_POWER_MODE_SUBGIG_HP,
     .voltage = 1800,      /* mV, PA supply = DC-DC output */
     .rampTime = 10,       /* us */
   };
   if (RAIL_ConfigTxPower(s_rail, &pa) != RAIL_STATUS_NO_ERROR ||
-      RAIL_SetTxPower(s_rail, RADIO_TX_POWER_RAW) != RAIL_STATUS_NO_ERROR) {
+      RAIL_SetTxPowerDbm(s_rail, RADIO_TX_POWER_DBM) != RAIL_STATUS_NO_ERROR) {
     return false;
   }
   g_rail_tx_power = RAIL_GetTxPower(s_rail);
+  g_rail_tx_power_dbm = RAIL_GetTxPowerDbm(s_rail);
   static const RAIL_StateTransitions_t rx_trans = {
     .success = RAIL_RF_STATE_IDLE,
     .error = RAIL_RF_STATE_IDLE,
