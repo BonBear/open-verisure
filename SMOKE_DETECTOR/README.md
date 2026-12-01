@@ -113,14 +113,17 @@ supply:
    to `IC301` (`FF` wake, `FE` sync, `81 0B 0C` chirp / `81 0C 0C` tone), with `PA4` low while the
    sound plays (section 7b).
 3. **Phase 2 (OpenVerisure firmware & HA integration) — IN PROGRESS:** Unit 1 unlocked and the
-   first RF firmware in [firmware/](firmware/README.md) sends authenticated OpenVerisure
-   packets (door-sensor format, persistent counter, smoke status type `0x5D`) that the gateway
-   publishes on MQTT (bench-verified 2026-11-26). The gateway now has a smoke detector class
-   (smoke, chamber fault/dirty, test, tamper, battery, signal, temperature and humidity entities;
-   an older gateway shows the detector as a door sensor). The firmware now sends a heartbeat
-   (1 h in production) and test-button events (press/release, three repeats each), bench-verified
-   2026-11-29. A board-side supervisor pulls `RESETn` low below ~2.65 V (1 ms pulses) and holds it low below ~2.3 V. Next: complete the
-   EFR32FG14 firmware (smoke chamber result, temp/humidity, tamper, speaker alarm).
+   RF firmware in [firmware/](firmware/README.md) sends authenticated OpenVerisure
+   packets (door-sensor format, persistent counter, smoke types `0x5C`–`0x5F`) that the gateway
+   publishes on MQTT (bench-verified on `3EA8W6D6`). Working and bench-verified: 1 h heartbeat,
+   test-button events (press/release, three repeats each), two-way WOR wake (`869.525 MHz`) +
+   encrypted downlink `IC301` sound playback + cross-room alarm, `IC44` Hall-effect tamper
+   (`PD11`/`PD12`, 5 s poll, 30 ms debounce, anti-flood backoff), `CE82` relative humidity (`0x5F`),
+   and EFR32FG14 factory-calibrated die temperature (`0x5E`). Steady-state EM2 on `3EA8W6D6`
+   (`3.0 V`, no probes, `fast_wake` OFF) measures **`5.72 µA` mean / `1.74 µA` floor** including the
+   5 s `IC44` tamper poll. A board-side supervisor pulls `RESETn` low below ~2.65 V (1 ms pulses)
+   and holds it low below ~2.3 V. Remaining: wire the automatic optical smoke chamber result path
+   (`PB11` / `IC301 -> EFR32`, paused pending test spray).
 
 ## Photos
 
@@ -134,7 +137,7 @@ Photos (EXIF stripped) live in [docs/images/](docs/images/):
 * [docs/images/smoke_closeup_ic6_flash.jpg](docs/images/smoke_closeup_ic6_flash.jpg): `IC6` Winbond `W25Q16JL` SPI flash.
 * [docs/images/smoke_closeup_debug_header.jpg](docs/images/smoke_closeup_debug_header.jpg): the 8 debug pads (`CLK`, `SW`, `RES`, `RXD`, `TXD`, `TPR`, `DIO`, `FIRE`).
 * [docs/images/smoke_base_battery_bay.jpg](docs/images/smoke_base_battery_bay.jpg): the base with the `CR-2/3AZ` battery bay and the 2 + 8 factory jig holes.
-* [docs/images/smoke_micro_cp92_sensor.jpg](docs/images/smoke_micro_cp92_sensor.jpg): microscope shot of `CP92` digital temperature/humidity sensor showing the open silicon sensing window.
+* [docs/images/smoke_micro_cp92_sensor.jpg](docs/images/smoke_micro_cp92_sensor.jpg): microscope shot of `CE82` (prev. read `CP92`, SHT3x-ARP analog ratiometric RH sensor) showing the open silicon sensing window.
 * [docs/images/smoke_micro_ic81.jpg](docs/images/smoke_micro_ic81.jpg): microscope shot of `IC81` (`C4660 224KU`, optical smoke AFE).
 * [docs/images/smoke_micro_ic301.jpg](docs/images/smoke_micro_ic301.jpg): microscope shot of `IC301` (`304A 029J 363`, audio/voice + BTL speaker driver).
 * [docs/images/smoke_speaker_m36bn20a.jpg](docs/images/smoke_speaker_m36bn20a.jpg): 36 mm 8 Ω 0.5 W dynamic speaker `M36BN20-A` (plugs into `CN301`).

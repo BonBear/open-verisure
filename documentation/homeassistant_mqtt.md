@@ -65,9 +65,9 @@ homeassistant/
 
 The gateway picks the entity set from the device ID and packet type: IDs starting with `2NCE` are
 motion cameras, IDs starting with `2S5F` are sirens (`GW-SI`), packets with smoke type bytes
-`0x5D`–`0x5F` are smoke detectors (`GW-SD3`, 11 HA entities: smoke, chamber fault/dirty, test,
-tamper, low battery, battery %, voltage, signal, temperature, humidity), and all others are
-door/window sensors.
+`0x5C`–`0x5F` are smoke detectors (`GW-SD3`: smoke, chamber fault/dirty, test, hushed, playing,
+tamper, low battery, battery %, voltage, signal, temperature, humidity, plus `fast_wake` and sound
+downlink controls), and all others are door/window sensors.
 
 ### Door/window sensor (7 entities)
 
