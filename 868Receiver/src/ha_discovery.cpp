@@ -6,6 +6,16 @@
 #include "ha_discovery.h"
 #include "smoke_packet.h"
 
+#include <ctype.h>
+#include <string.h>
+
+static const char* const kSmokeLanguages[16] = {
+    "English", "Swedish", "Danish", "Norwegian",
+    "Finnish", "Dutch", "French", "German",
+    "Polish", "Russian", "Greek", "Spanish",
+    "Italian", "Arabic", "Portuguese", "Chinese",
+};
+
 /** Seconds without a packet before Home Assistant shows a camera's entities as unavailable
  *  (the camera polls every ~30 s, every ~2 minutes when disarmed and idle). */
 #define HA_CAMERA_EXPIRE_S 600
@@ -790,6 +800,79 @@ String haDiscoveryBuildSmokeChirpPayload(const char* deviceId, const char* baseT
     return p;
 }
 
+const char* haSmokeLanguageName(uint8_t lang) {
+    return (lang <= DOWNLINK_SMOKE_MAX_LANG) ? kSmokeLanguages[lang]
+                                             : kSmokeLanguages[DOWNLINK_SMOKE_DEFAULT_LANG];
+}
+
+static bool asciiSpace(char c) {
+    return c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == '\v' || c == '\f';
+}
+
+bool haSmokeParseLanguage(const char* str, uint8_t* outLang) {
+    if (!str || !outLang) return false;
+    while (*str && asciiSpace(*str)) str++;
+    size_t len = strlen(str);
+    while (len > 0 && asciiSpace(str[len - 1])) len--;
+    if (len == 0) return false;
+
+    if (isdigit((unsigned char)str[0])) {
+        unsigned int val = 0;
+        for (size_t i = 0; i < len; i++) {
+            if (!isdigit((unsigned char)str[i])) return false;
+            val = val * 10u + (unsigned int)(str[i] - '0');
+            if (val > DOWNLINK_SMOKE_MAX_LANG) return false;
+        }
+        *outLang = (uint8_t)val;
+        return true;
+    }
+
+    for (uint8_t i = 0; i <= DOWNLINK_SMOKE_MAX_LANG; i++) {
+        const char* name = kSmokeLanguages[i];
+        if (strlen(name) != len) continue;
+        bool match = true;
+        for (size_t j = 0; j < len; j++) {
+            if (tolower((unsigned char)str[j]) != tolower((unsigned char)name[j])) {
+                match = false;
+                break;
+            }
+        }
+        if (match) {
+            *outLang = i;
+            return true;
+        }
+    }
+    return false;
+}
+
+String haDiscoveryBuildSmokeLanguageTopic(const char* deviceId) {
+    return "homeassistant/select/verisure_" + String(deviceId) + "_language/config";
+}
+
+String haDiscoveryBuildSmokeLanguagePayload(const char* deviceId, const char* baseTopic) {
+    String b(baseTopic);
+    String id(deviceId);
+    String stateTopic = haStateBuildTopic(deviceId, baseTopic);
+    String p = "{";
+    p += "\"name\":\"Voice Language\",";
+    p += "\"unique_id\":\"verisure_" + id + "_language\",";
+    p += "\"icon\":\"mdi:translate\",";
+    p += "\"entity_category\":\"config\",";
+    p += "\"command_topic\":\"" + b + "/" + id + "/smoke/language/set\",";
+    p += "\"state_topic\":\"" + stateTopic + "\",";
+    p += "\"value_template\":\"{{ value_json.language if value_json.language is defined else None }}\",";
+    p += "\"options\":[";
+    for (uint8_t i = 0; i <= DOWNLINK_SMOKE_MAX_LANG; i++) {
+        if (i > 0) p += ",";
+        p += "\"";
+        p += kSmokeLanguages[i];
+        p += "\"";
+    }
+    p += "],";
+    appendSmokeAvailabilityAndDevice(p, id, b);
+    return p;
+}
+
 String haDiscoveryBuildCameraTopic(const char* deviceId) {
     return "homeassistant/camera/verisure_" + String(deviceId) + "_camera/config";
 }
@@ -889,7 +972,7 @@ String haStateBuildTopic(const char* deviceId, const char* baseTopic) {
     return String(baseTopic) + "/" + String(deviceId) + "/state";
 }
 
-String haStateBuildPayload(const VerisureTelemetry& telem) {
+String haStateBuildPayload(const VerisureTelemetry& telem, uint8_t smokeLang) {
     String p = "{";
     // The camera and siren ID prefixes win over the in-band smoke marker (as in main.cpp)
     const bool smoke = telem.isSmoke && !haIsMotionCameraSensor(telem.deviceId) && !haIsSirenSensor(telem.deviceId);
@@ -903,6 +986,7 @@ String haStateBuildPayload(const VerisureTelemetry& telem) {
         if (telem.fastWakeState != 0) {
             p += "\"fast_wake\":\"" + String(telem.fastWakeState == 2 ? "ON" : "OFF") + "\",";
         }
+        p += "\"language\":\"" + String(haSmokeLanguageName(smokeLang)) + "\",";
     } else {
         p += "\"contact\":\"" + String(telem.isOpen ? "OPEN" : "CLOSED") + "\",";
         p += "\"motion\":\"" + String(telem.isOpen ? "ON" : "OFF") + "\",";

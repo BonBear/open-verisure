@@ -477,6 +477,23 @@ static void onMqttMessage(char* topic, byte* payload, unsigned int len) {
         handleSmokeStop(dev.c_str());
         return;
     }
+    const String smokeLangSuffix = "/smoke/language/set";
+    if (rest.endsWith(smokeLangSuffix)) {
+        String dev = rest.substring(0, rest.length() - smokeLangSuffix.length());
+        const SensorRecord* rec = nullptr;
+        if (!isSmokeCmdEligible(dev, true, &rec)) return;
+        uint8_t lang = DOWNLINK_SMOKE_DEFAULT_LANG;
+        if (!haSmokeParseLanguage(v.c_str(), &lang)) return;
+        downlinkSetSmokeLanguage(dev.c_str(), lang);
+        Serial.printf("[Downlink] Smoke %s language=%s (%u) (MQTT)\n",
+                      dev.c_str(), haSmokeLanguageName(lang), (unsigned)lang);
+        if (s_mqttClient.connected() && rec != nullptr) {
+            String stateTopic = haStateBuildTopic(dev.c_str(), cfg.mqttTopic);
+            String statePayload = haStateBuildPayload(rec->lastTelem, lang);
+            s_mqttClient.publish(stateTopic.c_str(), statePayload.c_str(), false);
+        }
+        return;
+    }
     const String smokePlaySuffix = "/smoke/play/set";
     if (rest.endsWith(smokePlaySuffix)) {
         String dev = rest.substring(0, rest.length() - smokePlaySuffix.length());
@@ -486,6 +503,7 @@ static void onMqttMessage(char* topic, byte* payload, unsigned int len) {
         uint8_t soundId = 0;
         uint8_t repeats = 1;
         uint8_t intervalSec = 2;
+        uint8_t lang = DOWNLINK_SMOKE_LANG_CONFIGURED;
         if (v[0] == '{') {
             String stateStr = jsonGetString(v, "state");
             if (stateStr.length() > 0) {
@@ -504,6 +522,34 @@ static void onMqttMessage(char* topic, byte* payload, unsigned int len) {
                 if (soundId == 0) return;
             } else {
                 return;
+            }
+            if (v.indexOf("\"language\"") >= 0) {
+                int lp = jsonValueStart(v, "language");
+                if (lp < 0 || lp >= (int)v.length()) return;
+                const char* p = v.c_str() + lp;
+                if (*p == '"') {
+                    String langStr = jsonGetString(v, "language");
+                    if (!haSmokeParseLanguage(langStr.c_str(), &lang)) return;
+                } else if (strncmp(p, "null", 4) == 0) {
+                    p += 4;
+                    while (*p && isspace((unsigned char)*p)) p++;
+                    if (*p != ',' && *p != '}' && *p != '\0') return;
+                    lang = DOWNLINK_SMOKE_LANG_CONFIGURED;
+                } else if (isdigit((unsigned char)*p)) {
+                    unsigned int rawLang = 0;
+                    while (isdigit((unsigned char)*p)) {
+                        if (rawLang <= DOWNLINK_SMOKE_MAX_LANG) {
+                            rawLang = rawLang * 10U + (unsigned int)(*p - '0');
+                        }
+                        p++;
+                    }
+                    while (*p && isspace((unsigned char)*p)) p++;
+                    if (*p != ',' && *p != '}' && *p != '\0') return;
+                    if (rawLang > DOWNLINK_SMOKE_MAX_LANG) return;
+                    lang = (uint8_t)rawLang;
+                } else {
+                    return;
+                }
             }
             long rep = jsonGetInt(v, "repeats", 1);
             long itv = jsonGetInt(v, "interval", 2);
@@ -526,13 +572,13 @@ static void onMqttMessage(char* topic, byte* payload, unsigned int len) {
                 soundId = (uint8_t)n;
             }
         }
-        bool ok = downlinkRequestSmokePlay(dev.c_str(), soundId, repeats, intervalSec);
+        bool ok = downlinkRequestSmokePlay(dev.c_str(), soundId, repeats, intervalSec, lang);
         if (ok && downlinkGetSmokeFastWake(dev.c_str()) &&
             dutyCycleAllowGwWake((uint32_t)millis())) {
             radioRequestWake(dev.c_str());
         }
-        Serial.printf("[Downlink] Smoke play sound %u (%ux, %u s) for %s %s\n",
-                      (unsigned)soundId, (unsigned)repeats, (unsigned)intervalSec,
+        Serial.printf("[Downlink] Smoke play sound %u (%ux, %u s, lang %u) for %s %s\n",
+                      (unsigned)soundId, (unsigned)repeats, (unsigned)intervalSec, (unsigned)lang,
                       dev.c_str(), ok ? "queued" : "NOT queued");
     }
 }
@@ -571,8 +617,12 @@ static void publishSensorDiscovery(const char* deviceId, const char* baseTopic, 
         String chirpPayload = haDiscoveryBuildSmokeChirpPayload(deviceId, baseTopic);
         s_mqttClient.publish(chirpTopic.c_str(), chirpPayload.c_str(), true);
 
+        String langTopic = haDiscoveryBuildSmokeLanguageTopic(deviceId);
+        String langPayload = haDiscoveryBuildSmokeLanguagePayload(deviceId, baseTopic);
+        s_mqttClient.publish(langTopic.c_str(), langPayload.c_str(), true);
+
         markDeviceDiscovered(deviceId, true);
-        Serial.printf("[MQTT] Published Home Assistant Discovery for Smoke Detector \"%s\" (%d entities + 1 switch + 2 buttons retained)\n", deviceId, count);
+        Serial.printf("[MQTT] Published Home Assistant Discovery for Smoke Detector \"%s\" (%d entities + 1 switch + 2 buttons + 1 select retained)\n", deviceId, count);
     } else if (isMotionCam) {
         int count = haDiscoveryGetMotionSensorEntityCount();
         for (int i = 0; i < count; i++) {
@@ -634,6 +684,7 @@ static void publishSensorDiscovery(const char* deviceId, const char* baseTopic, 
             s_mqttClient.publish(haDiscoveryBuildSmokeFastWakeTopic(deviceId).c_str(), "", true);
             s_mqttClient.publish(haDiscoveryBuildSmokeStopTopic(deviceId).c_str(), "", true);
             s_mqttClient.publish(haDiscoveryBuildSmokeChirpTopic(deviceId).c_str(), "", true);
+            s_mqttClient.publish(haDiscoveryBuildSmokeLanguageTopic(deviceId).c_str(), "", true);
         }
         int count = haDiscoveryGetSensorEntityCount();
         for (int i = 0; i < count; i++) {
@@ -767,6 +818,7 @@ static void checkMqttConnection() {
         String smokePlaySet = String(cfg.mqttTopic) + "/+/smoke/play/set";
         String smokeStop = String(cfg.mqttTopic) + "/+/smoke/stop";
         String smokeFwSet = String(cfg.mqttTopic) + "/+/smoke/fast_wake/set";
+        String smokeLangSet = String(cfg.mqttTopic) + "/+/smoke/language/set";
         s_mqttClient.subscribe(alarmSet.c_str());
         s_mqttClient.subscribe(pictureSet.c_str());
         s_mqttClient.subscribe(sirenSet.c_str());
@@ -774,6 +826,7 @@ static void checkMqttConnection() {
         s_mqttClient.subscribe(smokePlaySet.c_str());
         s_mqttClient.subscribe(smokeStop.c_str());
         s_mqttClient.subscribe(smokeFwSet.c_str());
+        s_mqttClient.subscribe(smokeLangSet.c_str());
 
         int count = sensorRegistryGetCount();
         for (int i = 0; i < count; i++) {
@@ -825,7 +878,9 @@ void mqttPublishTelemetry(const VerisureTelemetry& telem) {
 
     // 2. Publish state payload: <baseTopic>/<deviceId>/state
     String topic = haStateBuildTopic(telem.deviceId, cfg.mqttTopic);
-    String payload = haStateBuildPayload(telem);
+    const uint8_t smokeLang = telem.isSmoke ? downlinkGetSmokeLanguage(telem.deviceId)
+                                            : DOWNLINK_SMOKE_DEFAULT_LANG;
+    String payload = haStateBuildPayload(telem, smokeLang);
 
     bool ok = s_mqttClient.publish(topic.c_str(), payload.c_str(), false);
     if (ok) {

@@ -319,19 +319,20 @@ static void answerSmokePoll(const VerisureTelemetry& t, uint32_t frameStartUs) {
     uint8_t smokeSound = 0;
     uint8_t smokeRepeats = 0;
     uint8_t smokeInterval = 0;
+    uint8_t smokeLang = DOWNLINK_SMOKE_LANG_CONFIGURED;
     uint8_t cmd = downlinkCommandForPoll(t.deviceId, state, &first, &map,
-                                         &smokeSound, &smokeRepeats, &smokeInterval);
+                                         &smokeSound, &smokeRepeats, &smokeInterval, &smokeLang);
     uint8_t smokeFlags = DL_SFLAG_FAST_WAKE_VALID |
                          (downlinkGetSmokeFastWake(t.deviceId) ? DL_SFLAG_FAST_WAKE_ON : 0);
     downlinkBuildPlain(t.counter, armed, cmd, first, map, plain,
-                       smokeSound, smokeRepeats, smokeFlags, smokeInterval);
+                       smokeSound, smokeRepeats, smokeFlags, smokeInterval, smokeLang);
     if (!pollAnswerSeal(t.deviceId, key, plain, pkt)) return;
     if (!queuePollAnswer("[Downlink]", t.deviceId, "smoke poll answer", pkt, frameStartUs, false)) return;
     radioCancelWake(t.deviceId);
     g_radioLoopDiag.pollAnswers++;
-    Serial.printf("[Downlink] -> %s (smoke): armed %d, cmd 0x%02X (sound %u, rep %u, int %u s, poll %lu, status 0x%02X)\n",
+    Serial.printf("[Downlink] -> %s (smoke): armed %d, cmd 0x%02X (sound %u, rep %u, int %u s, lang %u, poll %lu, status 0x%02X)\n",
                   t.deviceId, armed ? 1 : 0, cmd, (unsigned)smokeSound, (unsigned)smokeRepeats,
-                  (unsigned)smokeInterval, (unsigned long)t.counter, t.rawP1);
+                  (unsigned)smokeInterval, (unsigned)smokeLang, (unsigned long)t.counter, t.rawP1);
 }
 
 #define CROSS_ROOM_REFRESH_MS 20000UL

@@ -20,6 +20,7 @@ struct PendingCommand {
     uint8_t smokeSound;
     uint8_t smokeRepeats;
     uint8_t smokeInterval;
+    uint8_t smokeLang;
     uint32_t resendMap;     // resend request (0 = none): bit i = chunk resendFirst + i
     uint16_t resendFirst;
     bool sent;      // included in at least one poll answer
@@ -28,7 +29,10 @@ struct PendingCommand {
 
 struct FastWakeEntry {
     bool used;
+    bool fwLoaded;
     bool enabled;
+    bool langLoaded;
+    uint8_t smokeLang;
     char deviceId[9];
 };
 
@@ -82,8 +86,8 @@ static bool validDeviceId(const char* deviceId) {
     return deviceId[8] == '\0';
 }
 
-static void makeFastWakeKey(const char* deviceId, char outKey[12]) {
-    memcpy(outKey, "fw_", 3);
+static void makeDeviceKey(const char* prefix, const char* deviceId, char outKey[12]) {
+    memcpy(outKey, prefix, 3);
     memcpy(outKey + 3, deviceId, 8);
     outKey[11] = '\0';
 }
@@ -110,7 +114,10 @@ static FastWakeEntry* findOrAllocFwEntry(FastWakeEntry* tbl, const char* deviceI
     }
     FastWakeEntry* slot = freeSlot ? freeSlot : &tbl[0];
     slot->used = true;
+    slot->fwLoaded = false;
     slot->enabled = false;
+    slot->langLoaded = false;
+    slot->smokeLang = DOWNLINK_SMOKE_DEFAULT_LANG;
     memcpy(slot->deviceId, deviceId, 8);
     slot->deviceId[8] = '\0';
     return slot;
@@ -122,10 +129,10 @@ void downlinkSetFastWake(const char* deviceId, bool enabled) {
     bool cached = false;
     FastWakeEntry* e = tbl ? findOrAllocFwEntry(tbl, deviceId, &cached) : nullptr;
     char key[12];
-    makeFastWakeKey(deviceId, key);
+    makeDeviceKey("fw_", deviceId, key);
 
     bool prev = false;
-    if (cached && e) {
+    if (cached && e && e->fwLoaded) {
         prev = e->enabled;
     } else {
         Preferences prefs;
@@ -133,7 +140,10 @@ void downlinkSetFastWake(const char* deviceId, bool enabled) {
         prev = prefs.getBool(key, false);
         prefs.end();
     }
-    if (e) e->enabled = enabled;
+    if (e) {
+        e->fwLoaded = true;
+        e->enabled = enabled;
+    }
     if (prev != enabled) {
         Preferences prefs;
         prefs.begin("downlink", false);
@@ -147,20 +157,23 @@ bool downlinkGetFastWake(const char* deviceId) {
     FastWakeEntry* tbl = getFwTable();
     if (tbl) {
         for (int i = 0; i < DOWNLINK_MAX_FAST_WAKE; i++) {
-            if (tbl[i].used && strncmp(tbl[i].deviceId, deviceId, 8) == 0) {
+            if (tbl[i].used && tbl[i].fwLoaded && strncmp(tbl[i].deviceId, deviceId, 8) == 0) {
                 return tbl[i].enabled;
             }
         }
     }
     char key[12];
-    makeFastWakeKey(deviceId, key);
+    makeDeviceKey("fw_", deviceId, key);
     Preferences prefs;
     prefs.begin("downlink", true);
     bool en = prefs.getBool(key, false);
     prefs.end();
     if (tbl) {
         FastWakeEntry* e = findOrAllocFwEntry(tbl, deviceId, nullptr);
-        if (e) e->enabled = en;
+        if (e) {
+            e->fwLoaded = true;
+            e->enabled = en;
+        }
     }
     return en;
 }
@@ -179,6 +192,67 @@ void downlinkSetSmokeFastWake(const char* deviceId, bool enabled) {
 
 bool downlinkGetSmokeFastWake(const char* deviceId) {
     return downlinkGetFastWake(deviceId);
+}
+
+void downlinkSetSmokeLanguage(const char* deviceId, uint8_t lang) {
+    if (!validDeviceId(deviceId) || lang > DOWNLINK_SMOKE_MAX_LANG) return;
+    FastWakeEntry* tbl = getFwTable();
+    bool cached = false;
+    FastWakeEntry* e = tbl ? findOrAllocFwEntry(tbl, deviceId, &cached) : nullptr;
+    char key[12];
+    makeDeviceKey("lg_", deviceId, key);
+
+    uint8_t prev = DOWNLINK_SMOKE_DEFAULT_LANG;
+    if (cached && e && e->langLoaded) {
+        prev = e->smokeLang;
+    } else {
+        Preferences prefs;
+        prefs.begin("downlink", true);
+        int8_t raw = prefs.getChar(key, (int8_t)DOWNLINK_SMOKE_DEFAULT_LANG);
+        prefs.end();
+        prev = (raw >= 0 && raw <= DOWNLINK_SMOKE_MAX_LANG)
+                   ? (uint8_t)raw
+                   : (uint8_t)DOWNLINK_SMOKE_DEFAULT_LANG;
+    }
+    if (e) {
+        e->langLoaded = true;
+        e->smokeLang = lang;
+    }
+    if (prev != lang) {
+        Preferences prefs;
+        prefs.begin("downlink", false);
+        prefs.putChar(key, (int8_t)lang);
+        prefs.end();
+    }
+}
+
+uint8_t downlinkGetSmokeLanguage(const char* deviceId) {
+    if (!validDeviceId(deviceId)) return DOWNLINK_SMOKE_DEFAULT_LANG;
+    FastWakeEntry* tbl = getFwTable();
+    if (tbl) {
+        for (int i = 0; i < DOWNLINK_MAX_FAST_WAKE; i++) {
+            if (tbl[i].used && tbl[i].langLoaded && strncmp(tbl[i].deviceId, deviceId, 8) == 0) {
+                return tbl[i].smokeLang;
+            }
+        }
+    }
+    char key[12];
+    makeDeviceKey("lg_", deviceId, key);
+    Preferences prefs;
+    prefs.begin("downlink", true);
+    int8_t raw = prefs.getChar(key, (int8_t)DOWNLINK_SMOKE_DEFAULT_LANG);
+    prefs.end();
+    uint8_t lang = (raw >= 0 && raw <= DOWNLINK_SMOKE_MAX_LANG)
+                       ? (uint8_t)raw
+                       : (uint8_t)DOWNLINK_SMOKE_DEFAULT_LANG;
+    if (tbl) {
+        FastWakeEntry* e = findOrAllocFwEntry(tbl, deviceId, nullptr);
+        if (e) {
+            e->langLoaded = true;
+            e->smokeLang = lang;
+        }
+    }
+    return lang;
 }
 
 bool downlinkArmed() {
@@ -257,13 +331,15 @@ bool downlinkRequestSiren(const char* deviceId, bool on, uint8_t durationSec, ui
     return true;
 }
 
-bool downlinkRequestSmokePlay(const char* deviceId, uint8_t soundId, uint8_t repeats, uint8_t intervalSec) {
+bool downlinkRequestSmokePlay(const char* deviceId, uint8_t soundId, uint8_t repeats, uint8_t intervalSec, uint8_t lang) {
     if (!deviceId || deviceId[0] == '\0') return false;
     if (soundId < 1 || soundId > DOWNLINK_SMOKE_MAX_SOUND) return false;
+    if (lang > DOWNLINK_SMOKE_MAX_LANG && lang != DOWNLINK_SMOKE_LANG_CONFIGURED) return false;
     if (repeats < 1) repeats = 1;
     else if (repeats > DOWNLINK_SMOKE_MAX_REPEATS) repeats = DOWNLINK_SMOKE_MAX_REPEATS;
     if (intervalSec < 1) intervalSec = 1;
     else if (intervalSec > DOWNLINK_SMOKE_MAX_INTERVAL) intervalSec = DOWNLINK_SMOKE_MAX_INTERVAL;
+    uint8_t resolvedLang = (lang == DOWNLINK_SMOKE_LANG_CONFIGURED) ? downlinkGetSmokeLanguage(deviceId) : lang;
     expirePending();
     PendingCommand* p = allocOrFindPending(deviceId, nullptr);
     if (!p) return false;
@@ -273,6 +349,7 @@ bool downlinkRequestSmokePlay(const char* deviceId, uint8_t soundId, uint8_t rep
     p->smokeSound = soundId;
     p->smokeRepeats = repeats;
     p->smokeInterval = intervalSec;
+    p->smokeLang = resolvedLang;
     p->sent = false;
     p->queuedAt = millis();
     return true;
@@ -289,6 +366,7 @@ bool downlinkRequestSmokeStop(const char* deviceId) {
     p->smokeSound = 0;
     p->smokeRepeats = 0;
     p->smokeInterval = 0;
+    p->smokeLang = 0;
     p->sent = false;
     p->queuedAt = millis();
     return true;
@@ -327,12 +405,13 @@ bool downlinkResendPending(const char* deviceId) {
 
 uint8_t downlinkCommandForPoll(const char* deviceId, uint8_t cameraState, uint16_t* first, uint32_t* map,
                                uint8_t* outSmokeSound, uint8_t* outSmokeRepeats,
-                               uint8_t* outSmokeInterval) {
+                               uint8_t* outSmokeInterval, uint8_t* outSmokeLang) {
     if (first) *first = 0;
     if (map) *map = 0;
     if (outSmokeSound) *outSmokeSound = 0;
     if (outSmokeRepeats) *outSmokeRepeats = 0;
     if (outSmokeInterval) *outSmokeInterval = 0;
+    if (outSmokeLang) *outSmokeLang = DOWNLINK_SMOKE_LANG_CONFIGURED;
     if (!deviceId) return 0;
     expirePending();
     PendingCommand* p = findPending(deviceId);
@@ -366,6 +445,7 @@ uint8_t downlinkCommandForPoll(const char* deviceId, uint8_t cameraState, uint16
             if (outSmokeSound) *outSmokeSound = p->smokeSound;
             if (outSmokeRepeats) *outSmokeRepeats = p->smokeRepeats;
             if (outSmokeInterval) *outSmokeInterval = p->smokeInterval;
+            if (outSmokeLang) *outSmokeLang = p->smokeLang;
         }
         return p->cmd;
     }
@@ -374,7 +454,7 @@ uint8_t downlinkCommandForPoll(const char* deviceId, uint8_t cameraState, uint16
 
 void downlinkBuildPlain(uint32_t pollCounter, bool armed, uint8_t cmd, uint16_t first, uint32_t map,
                         uint8_t out[16], uint8_t flags, uint8_t channel, uint8_t sirenFlags,
-                        uint8_t smokeInterval) {
+                        uint8_t smokeInterval, uint8_t smokeLang) {
     memset(out, 0, 16);
     out[0] = 'D';
     out[1] = 'L';
@@ -397,6 +477,7 @@ void downlinkBuildPlain(uint32_t pollCounter, bool armed, uint8_t cmd, uint16_t 
         out[9] = channel;
         out[10] = sirenFlags;
         out[11] = smokeInterval;
+        out[12] = (smokeLang <= DOWNLINK_SMOKE_MAX_LANG) ? (uint8_t)(DL_SMOKE_LANG_VALID | smokeLang) : 0u;
     } else {
         out[8] = flags;
         out[9] = (flags & DL_FLAG_PCH) ? channel : 0;

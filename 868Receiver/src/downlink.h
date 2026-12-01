@@ -70,6 +70,11 @@ bool downlinkRequestPicture(const char* deviceId, uint8_t cmd);
 #define DOWNLINK_SMOKE_MAX_SOUND    14
 #define DOWNLINK_SMOKE_MAX_REPEATS  60
 #define DOWNLINK_SMOKE_MAX_INTERVAL 60
+#define DOWNLINK_SMOKE_MAX_LANG        15
+#define DOWNLINK_SMOKE_DEFAULT_LANG    1
+#define DOWNLINK_SMOKE_LANG_CONFIGURED 0xFF
+#define DL_SMOKE_LANG_VALID            0x80
+#define DL_SMOKE_LANG_MASK             0x0F
 
 /** Queue a siren ON/OFF command (0xA1/0xA0) for a siren device; sent with its next poll answer.
  *  tone is 0..5 (unknown values > 5 fall back to 0 "alarm"). When on is true, durationSec is
@@ -81,7 +86,7 @@ bool downlinkRequestSiren(const char* deviceId, bool on, uint8_t durationSec = 6
 /** Queue a smoke PLAY command (0xA3) for a smoke detector; soundId must be 1..14, repeats and
  *  intervalSec are clamped to 1..60. Returns false for an invalid ID, invalid soundId, or full table. */
 bool downlinkRequestSmokePlay(const char* deviceId, uint8_t soundId, uint8_t repeats = 1,
-                              uint8_t intervalSec = 2);
+                              uint8_t intervalSec = 2, uint8_t lang = DOWNLINK_SMOKE_LANG_CONFIGURED);
 
 /** Queue a smoke STOP command (0xA2) for a smoke detector. Returns false for an invalid ID or full table. */
 bool downlinkRequestSmokeStop(const char* deviceId);
@@ -120,7 +125,7 @@ bool downlinkResendPending(const char* deviceId);
  *  acknowledgement of the open picture); the ACK check of a sent command still runs first. */
 uint8_t downlinkCommandForPoll(const char* deviceId, uint8_t cameraState, uint16_t* first, uint32_t* map,
                                uint8_t* outSmokeSound = nullptr, uint8_t* outSmokeRepeats = nullptr,
-                               uint8_t* outSmokeInterval = nullptr);
+                               uint8_t* outSmokeInterval = nullptr, uint8_t* outSmokeLang = nullptr);
 
 /** Persist per-device fast_wake (CC1101 WOR) preference in NVS ("downlink" / "fw_<id>"). */
 void downlinkSetFastWake(const char* deviceId, bool enabled);
@@ -140,7 +145,14 @@ void downlinkSetSmokeFastWake(const char* deviceId, bool enabled);
 /** Return persisted per-smoke fast_wake preference (false by default). */
 bool downlinkGetSmokeFastWake(const char* deviceId);
 
+/** Persist per-smoke voice language (0..15) in NVS ("downlink" / "lg_<id>"). */
+void downlinkSetSmokeLanguage(const char* deviceId, uint8_t lang);
+
+/** Return persisted per-smoke voice language (DOWNLINK_SMOKE_DEFAULT_LANG by default). */
+uint8_t downlinkGetSmokeLanguage(const char* deviceId);
+
 /** Build the 16-byte plaintext of a poll answer (see the format above). */
 void downlinkBuildPlain(uint32_t pollCounter, bool armed, uint8_t cmd, uint16_t first, uint32_t map,
                         uint8_t out[16], uint8_t flags = 0, uint8_t channel = 0,
-                        uint8_t sirenFlags = 0, uint8_t smokeInterval = 0);
+                        uint8_t sirenFlags = 0, uint8_t smokeInterval = 0,
+                        uint8_t smokeLang = DOWNLINK_SMOKE_LANG_CONFIGURED);

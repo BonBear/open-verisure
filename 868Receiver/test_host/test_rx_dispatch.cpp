@@ -825,3 +825,46 @@ TEST(rx_dispatch_smoke_climate_temp_flow) {
     CHECK(g_published.back().tempC > -40.01f && g_published.back().tempC < -39.99f);
     CHECK(g_tx.empty());
 }
+
+TEST(rx_dispatch_smoke_language_per_detector_and_cross_room) {
+    boot();
+    const char* const S1 = "5MKE0020";   // alarm source
+    const char* const S2 = "5MKE0021";   // lang 0 (English)
+    const char* const S3 = "5MKE0022";   // lang 7 (German)
+    const char* const S4 = "5MKE0023";   // unconfigured -> default 1 (Swedish)
+
+    downlinkSetSmokeLanguage(S2, 0);
+    downlinkSetSmokeLanguage(S3, 7);
+
+    // Register detectors
+    handleRadioFrame(frame(packet(S1, 0x10, SMOKE_TYPE_STATUS, SMOKE_STATUS_HEARTBEAT)));
+    handleRadioFrame(frame(packet(S2, 0x10, SMOKE_TYPE_STATUS, SMOKE_STATUS_HEARTBEAT)));
+    handleRadioFrame(frame(packet(S3, 0x10, SMOKE_TYPE_STATUS, SMOKE_STATUS_HEARTBEAT)));
+    handleRadioFrame(frame(packet(S4, 0x10, SMOKE_TYPE_STATUS, SMOKE_STATUS_HEARTBEAT)));
+
+    // Direct play request with explicit override encodes plain[12] = 0x80 | 14
+    REQUIRE(downlinkRequestSmokePlay(S2, 11, 1, 2, 14));
+    g_tx.clear();
+    handleRadioFrame(frame(packet(S2, 0x11, SMOKE_TYPE_POLL, 0)));
+    REQUIRE(g_tx.size() == 1);
+    std::vector<uint8_t> ansOverride = openAnswer(g_tx[0], S2);
+    CHECK_EQ(ansOverride[7], DOWNLINK_CMD_SMOKE_PLAY);
+    CHECK_EQ(ansOverride[12], DL_SMOKE_LANG_VALID | 14);
+    handleRadioFrame(frame(packet(S2, 0x12, SMOKE_TYPE_POLL, SMOKE_STATUS_ACK)));
+
+    // S1 enters smoke alarm -> cross-room targets S2 (0), S3 (7), S4 (1)
+    handleRadioFrame(frame(packet(S1, 0x11, SMOKE_TYPE_STATUS, 0x00, 0x01 /* alarm */)));
+    REQUIRE(downlinkHasPendingSmokePlay(S2));
+    REQUIRE(downlinkHasPendingSmokePlay(S3));
+    REQUIRE(downlinkHasPendingSmokePlay(S4));
+
+    g_tx.clear();
+    handleRadioFrame(frame(packet(S2, 0x13, SMOKE_TYPE_POLL, 0)));
+    handleRadioFrame(frame(packet(S3, 0x11, SMOKE_TYPE_POLL, 0)));
+    handleRadioFrame(frame(packet(S4, 0x11, SMOKE_TYPE_POLL, 0)));
+    REQUIRE(g_tx.size() == 3);
+
+    CHECK_EQ(openAnswer(g_tx[0], S2)[12], DL_SMOKE_LANG_VALID | 0);
+    CHECK_EQ(openAnswer(g_tx[1], S3)[12], DL_SMOKE_LANG_VALID | 7);
+    CHECK_EQ(openAnswer(g_tx[2], S4)[12], DL_SMOKE_LANG_VALID | 1);
+}

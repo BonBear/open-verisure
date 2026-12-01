@@ -12,6 +12,7 @@
 #include "em_gpio.h"
 #include "em_usart.h"
 
+#include "packet.h"
 #include "power.h"
 #include "radio.h"
 
@@ -23,7 +24,7 @@
 #define IC301_WAKE_GAP_US  6000u
 #define IC301_SYNC_GAP_US  800u
 #define IC301_BYTE_TMO_US  2000u    /* one byte takes ~113 us; generous bound */
-#define IC301_PLAY_CMD     0x81u
+#define IC301_PLAY_BASE    0x80u
 #define IC301_START_TMO_MS 20u      /* PA4 goes low within this time after a command */
 
 static bool wait_flag(uint32_t flag)
@@ -106,10 +107,19 @@ bool ic301_send(const uint8_t *cmd, uint8_t len)
   return ok;
 }
 
+bool ic301_play_lang(uint8_t lang, uint8_t sound, uint8_t b)
+{
+  const uint8_t cmd[3] = {
+    (uint8_t)(IC301_PLAY_BASE | (lang & 0x0Fu)),
+    (uint8_t)(sound & 0x0Fu),
+    b,
+  };
+  return ic301_send(cmd, sizeof(cmd));
+}
+
 bool ic301_play(uint8_t a, uint8_t b)
 {
-  const uint8_t cmd[3] = { IC301_PLAY_CMD, a, b };
-  return ic301_send(cmd, sizeof(cmd));
+  return ic301_play_lang(SMOKE_DEFAULT_LANG, a, b);
 }
 
 bool ic301_busy(void)

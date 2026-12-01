@@ -115,6 +115,7 @@ volatile uint32_t g_wor_wakes;
 volatile uint32_t g_wor_empty;
 volatile uint32_t g_fast_wake = (SMOKE_FAST_WAKE_DEFAULT != 0u) ? 1u : 0u;
 volatile uint32_t g_play_active;
+volatile uint32_t g_play_lang = SMOKE_DEFAULT_LANG;
 
 /* Watchdog: WDOG0 on the 1 kHz ULFRCO (always on, also in EM2), longest period 256k cycles
  * (~256 s; ULFRCO is not trimmed, so it can be shorter). The main loop feeds it on every pass and
@@ -297,6 +298,7 @@ typedef enum {
 static play_phase_t s_play_phase = PLAY_IDLE;
 static bool s_play_active;
 static uint8_t s_play_sound_id;
+static uint8_t s_play_lang = SMOKE_DEFAULT_LANG;
 static uint8_t s_play_rem;
 static uint32_t s_play_interval_ms;
 static uint32_t s_play_deadline;
@@ -485,7 +487,7 @@ static void playback_trigger_once(void)
   if (s_play_rem > 0u) {
     s_play_rem--;
   }
-  (void)ic301_play(s_play_sound_id, 0x01u);
+  (void)ic301_play_lang(s_play_lang, s_play_sound_id, 0x01u);
   const uint32_t t0 = radio_time_us();
   while (!ic301_busy() && (radio_time_us() - t0) < 25000u) {
   }
@@ -515,6 +517,8 @@ static void playback_apply_latched(void)
     const pkt_downlink_t dl = s_latched_dl;
     s_latched_dl.cmd = SMOKE_CMD_NONE;
     s_play_sound_id = dl.sound_id;
+    s_play_lang = dl.lang;
+    g_play_lang = s_play_lang;
     s_play_rem = dl.repeat_count;
     s_play_interval_ms = (uint32_t)dl.interval_s * 1000u;
     s_play_active = true;
