@@ -120,8 +120,8 @@ supply:
    encrypted downlink `IC301` sound playback + cross-room alarm, `IC44` Hall-effect tamper
    (`PD11`/`PD12`, 5 s poll, 30 ms debounce, anti-flood backoff), `CE82` relative humidity (`0x5F`),
    and EFR32FG14 factory-calibrated die temperature (`0x5E`). Steady-state EM2 on `3EA8W6D6`
-   (`3.0 V`, no probes, `fast_wake` OFF) measures **`5.72 µA` mean / `1.74 µA` floor** including the
-   5 s `IC44` tamper poll. A board-side supervisor pulls `RESETn` low below ~2.65 V (1 ms pulses)
+   (`3.0 V`, no probes) measures **`5.72 µA` mean** (`fast_wake` OFF) or **`13.29 µA` mean**
+   (`fast_wake` ON, ~0.95 s WOR), both with `1.7 µA` floor and 5 s `IC44` tamper poll. A board-side supervisor pulls `RESETn` low below ~2.65 V (1 ms pulses)
    and holds it low below ~2.3 V. Remaining: wire the automatic optical smoke chamber result path
    (`PB11` / `IC301 -> EFR32`, paused pending test spray).
 
