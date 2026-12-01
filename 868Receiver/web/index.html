@@ -191,6 +191,74 @@ button.danger:hover { background: #b91c1c; }
     <div style="color:var(--text-muted); font-size:12px; margin-top:6px;">The siren picks the command up on its next poll (5 s while sounding, 30 s armed, 2 min disarmed).</div>
   </div>
 
+  <!-- Smoke Detectors (shown once one or more GW-SD3 smoke detectors have been heard) -->
+  <div id="smoke-card" class="card" style="display:none;">
+    <h2>&#128293; Smoke Detector Control</h2>
+    <div class="form-grid" style="margin-bottom:12px;">
+      <div class="form-group">
+        <label for="smoke-select">Smoke Detector</label>
+        <select id="smoke-select" onchange="updateSmokeInfo(true)"></select>
+      </div>
+      <div class="form-group">
+        <label for="smoke-sound">Sound</label>
+        <select id="smoke-sound">
+          <option value="11">Chirp (11)</option>
+          <option value="13">Chirp 2x (13)</option>
+          <option value="5">Chirp 3x (5)</option>
+          <option value="12">Soft tone (12)</option>
+          <option value="8">Test OK (8)</option>
+          <option value="3">Check detector (3)</option>
+          <option value="4">Check other room (4)</option>
+          <option value="2">Smoke other room (2)</option>
+          <option value="1">Smoke alarm (1)</option>
+          <option value="9">Gas alarm (9)</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label for="smoke-rep">Repeats (1&ndash;60)</label>
+        <input type="number" id="smoke-rep" min="1" max="60" value="1">
+      </div>
+      <div class="form-group">
+        <label for="smoke-int">Interval (s, 1&ndash;60)</label>
+        <input type="number" id="smoke-int" min="1" max="60" value="2">
+      </div>
+      <div class="form-group">
+        <label for="smoke-lang">Voice Language</label>
+        <select id="smoke-lang" onchange="setSmokeLanguage()">
+          <option value="English">English</option>
+          <option value="Swedish">Swedish</option>
+          <option value="Danish">Danish</option>
+          <option value="Norwegian">Norwegian</option>
+          <option value="Finnish">Finnish</option>
+          <option value="Dutch">Dutch</option>
+          <option value="French">French</option>
+          <option value="German">German</option>
+          <option value="Polish">Polish</option>
+          <option value="Russian">Russian</option>
+          <option value="Greek">Greek</option>
+          <option value="Spanish">Spanish</option>
+          <option value="Italian">Italian</option>
+          <option value="Arabic">Arabic</option>
+          <option value="Portuguese">Portuguese</option>
+          <option value="Chinese">Chinese</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label for="smoke-fw">Fast Wake (WOR)</label>
+        <select id="smoke-fw" onchange="setSmokeFastWake()">
+          <option value="OFF">OFF (5.7 uA, 1 h poll)</option>
+          <option value="ON">ON (13.3 uA, &lt;2 s WOR)</option>
+        </select>
+      </div>
+    </div>
+    <div id="smoke-info" style="color:var(--text-muted); font-size:13px; margin-bottom:8px;"></div>
+    <div id="smoke-msg" style="font-size:13px; margin-bottom:8px;"></div>
+    <button type="button" onclick="controlSmoke('play')">Play Sound</button>
+    <button type="button" class="secondary" onclick="controlSmoke('chirp')">Chirp</button>
+    <button type="button" class="danger" onclick="controlSmoke('stop')">Stop</button>
+    <div style="color:var(--text-muted); font-size:12px; margin-top:6px;">With Fast Wake ON the detector wakes within ~2 s over 869.525 MHz WOR; with Fast Wake OFF it picks up the command on its next hourly poll (or test button press).</div>
+  </div>
+
   <!-- Gateway Configuration -->
   <form id="config-form" class="card" onsubmit="saveConfig(event)">
     <h2>&#9881;&#65039; Gateway Configuration</h2>
@@ -499,6 +567,7 @@ async function fetchStatus() {
     }
     updateCamera(data);
     updateSirens(data);
+    updateSmokes(data);
   } catch (err) {
     console.error(err);
   }
@@ -591,6 +660,131 @@ async function controlSiren(state) {
   } catch (err) {
     msg.style.color = 'var(--danger)';
     msg.textContent = 'Siren request failed.';
+  }
+}
+
+let smokeList = [];
+let smokeSyncedId = null;
+function updateSmokes(data) {
+  smokeList = data.sensors.filter(s => s.smoke);
+  const card = document.getElementById('smoke-card');
+  card.style.display = smokeList.length ? 'block' : 'none';
+  if (!smokeList.length) return;
+  const sel = document.getElementById('smoke-select');
+  const prev = sel.value;
+  const existing = Array.from(sel.options).map(o => o.value).join(',');
+  const next = smokeList.map(s => s.id).join(',');
+  if (existing !== next) {
+    sel.innerHTML = '';
+    smokeList.forEach(s => {
+      const opt = document.createElement('option');
+      opt.value = s.id;
+      opt.textContent = s.id;
+      sel.appendChild(opt);
+    });
+    if (prev && smokeList.some(s => s.id === prev)) sel.value = prev;
+  }
+  const syncControls = (smokeSyncedId !== sel.value);
+  smokeSyncedId = sel.value;
+  updateSmokeInfo(syncControls);
+}
+
+function updateSmokeInfo(syncControls) {
+  const sel = document.getElementById('smoke-select');
+  const s = smokeList.find(x => x.id === sel.value);
+  const info = document.getElementById('smoke-info');
+  if (!s) { info.textContent = ''; return; }
+  const st = s.smoke_status || 0;
+  const playing = (st & 0x40) ? 'Playing' : 'Idle';
+  const fwReported = (st & 0x80) ? 'ON' : 'OFF';
+  const fwCfg = s.smoke_fast_wake ? 'ON' : 'OFF';
+  const lang = s.smoke_language || 'Swedish';
+  const parts = [s.id + ': ' + (s.magnet ? 'SMOKE!' : 'Clear'), playing, 'Fast Wake: ' + fwCfg + (fwCfg !== fwReported ? (' (device: ' + fwReported + ')') : ''), 'Lang: ' + lang];
+  if (s.temperature_c !== undefined) parts.push(Number(s.temperature_c).toFixed(1) + ' \u00B0C');
+  if (s.humidity_pct !== undefined) parts.push(Number(s.humidity_pct) + '% RH');
+  parts.push('last poll ' + s.last_seen_sec + ' s ago');
+  info.textContent = parts.join(' | ');
+  if (syncControls) {
+    const langEl = document.getElementById('smoke-lang');
+    const fwEl = document.getElementById('smoke-fw');
+    if (document.activeElement !== langEl) langEl.value = lang;
+    if (document.activeElement !== fwEl) fwEl.value = fwCfg;
+  }
+}
+
+async function controlSmoke(action) {
+  const id = document.getElementById('smoke-select').value;
+  if (!id) return;
+  const msg = document.getElementById('smoke-msg');
+  let url = '/api/smoke?id=' + encodeURIComponent(id) + '&action=' + encodeURIComponent(action);
+  if (action === 'play') {
+    const sound = document.getElementById('smoke-sound').value;
+    const rep = document.getElementById('smoke-rep').value.trim() || '1';
+    const itv = document.getElementById('smoke-int').value.trim() || '2';
+    url += '&sound=' + encodeURIComponent(sound) + '&repeats=' + encodeURIComponent(rep) + '&interval=' + encodeURIComponent(itv);
+  }
+  try {
+    const res = await post(url);
+    let reply = {};
+    try { reply = await res.json(); } catch (e) {}
+    if (res.ok && reply.ok) {
+      msg.style.color = 'var(--success)';
+      if (action === 'play') msg.textContent = 'Queued sound ' + reply.sound + ' (' + reply.repeats + 'x, ' + reply.interval + ' s, ' + reply.language + ') for ' + id + '.';
+      else if (action === 'chirp') msg.textContent = 'Queued chirp for ' + id + '.';
+      else msg.textContent = 'Queued STOP for ' + id + '.';
+    } else {
+      msg.style.color = 'var(--danger)';
+      msg.textContent = reply.error || 'Smoke request failed.';
+    }
+  } catch (err) {
+    msg.style.color = 'var(--danger)';
+    msg.textContent = 'Smoke request failed.';
+  }
+}
+
+async function setSmokeLanguage() {
+  const id = document.getElementById('smoke-select').value;
+  if (!id) return;
+  const lang = document.getElementById('smoke-lang').value;
+  const msg = document.getElementById('smoke-msg');
+  try {
+    const res = await post('/api/smoke?id=' + encodeURIComponent(id) + '&action=language&language=' + encodeURIComponent(lang));
+    let reply = {};
+    try { reply = await res.json(); } catch (e) {}
+    if (res.ok && reply.ok) {
+      msg.style.color = 'var(--success)';
+      msg.textContent = 'Voice language set to ' + reply.language + ' for ' + id + '.';
+      fetchStatus();
+    } else {
+      msg.style.color = 'var(--danger)';
+      msg.textContent = reply.error || 'Language update failed.';
+    }
+  } catch (err) {
+    msg.style.color = 'var(--danger)';
+    msg.textContent = 'Language update failed.';
+  }
+}
+
+async function setSmokeFastWake() {
+  const id = document.getElementById('smoke-select').value;
+  if (!id) return;
+  const st = document.getElementById('smoke-fw').value;
+  const msg = document.getElementById('smoke-msg');
+  try {
+    const res = await post('/api/smoke?id=' + encodeURIComponent(id) + '&action=fast_wake&state=' + encodeURIComponent(st));
+    let reply = {};
+    try { reply = await res.json(); } catch (e) {}
+    if (res.ok && reply.ok) {
+      msg.style.color = 'var(--success)';
+      msg.textContent = 'Fast Wake set to ' + (reply.fast_wake ? 'ON' : 'OFF') + ' for ' + id + '.';
+      fetchStatus();
+    } else {
+      msg.style.color = 'var(--danger)';
+      msg.textContent = reply.error || 'Fast Wake update failed.';
+    }
+  } catch (err) {
+    msg.style.color = 'var(--danger)';
+    msg.textContent = 'Fast Wake update failed.';
   }
 }
 
