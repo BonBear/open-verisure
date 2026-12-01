@@ -13,10 +13,11 @@ All notable changes to this project. The format follows
   `battery_pct`, counter log on an emulated NOR flash with failure injection) run in the pytest
   job with ASan/UBSan. (#89)
 - New job "Smoke detector (EFR32FG14, arm-none-eabi-gcc)": builds `SMOKE_DETECTOR/firmware`
-  (normal and carrier-test build, warnings are errors) against a cached sparse Gecko SDK v4.4.6;
-  the RAIL library is cut out of the 1.3 GB release zip with HTTP range requests
-  (`.github/scripts/fetch_zip_member.py`) and checked by SHA-256. cppcheck also covers the smoke
-  detector sources.
+  (normal and carrier-test build, warnings are errors) against a cached sparse Gecko SDK v4.4.6
+  (including `pa-conversions/` for calibrated RAIL TX power); the RAIL library is cut out of the
+  1.3 GB release zip with HTTP range requests (`.github/scripts/fetch_zip_member.py`) and checked by
+  SHA-256. cppcheck also covers the smoke detector sources; Ubuntu `apt-get` retries transient
+  mirror errors (`Acquire::Retries=3`). (#111, #122)
 
 ### Firmware (all devices)
 
@@ -24,6 +25,9 @@ All notable changes to this project. The format follows
   macro, `UPLINK_PLAIN_FILL` in `common/uplink_plain.h`, checked against the gateway parser by a
   host test; `ctr_boot()` moved from both CC1110 `main.c` files into `cc1110_common/ctr_log.c`. No
   packet byte changes. The camera alarm loop is split into step functions (#102).
+- Audit hardening across all devices: siren WOR IRQ race and 1 s alarm handling, CC1110
+  `ctr_log`/sleep/held-state guards, Blackfin guards, and smoke `ctr_log` Berger-code check +
+  full-page scan (#112).
 
 ### Gateway
 
@@ -48,46 +52,69 @@ All notable changes to this project. The format follows
   first (48-bit AES check, no replay state touched on failure; a replayed packet stays rejected),
   then as a picture chunk
   (`RX_ROUTE_SMALL_OR_BIG` in `rx_frame.h`); 299 gateway host tests in all.
-- Web portal and CLI `status` show smoke detectors with smoke wording (portal SMOKE!/Clear, CLI SMOKE ALARM/Clear; Chamber:
-  OK/FAULT/DIRTY/TEST/HUSHED) instead of door contact/shock; `/api/status` sensors carry `smoke_status`.
-- Smoke detector class: packets with `plain[12]` = `0x5D` (status), `0x5E` (temperature) or `0x5F`
-  (humidity) are published as a smoke detector (smoke, chamber fault/dirty, test, tamper, battery,
-  signal, temperature, humidity) with its own HA device block; the last values are kept between packet
-  types; a device first seen as a door sensor is announced again. Host tests in `test_smoke.cpp`.
+- Audit hardening: chunk replay window, legacy sequence wrap, `authOk` counting, reboot timer wrap,
+  `setmqtt` port validation, and partial MQTT stream handling; added `test_serial_cli.cpp` and
+  expanded gateway host tests to **330** unit tests + **28** fuzz tests under ASan/LSan/UBSan.
+  (#110, #112)
+- Web portal redesigned into a **four-tab layout** (Devices, Radio & Duty, Settings, System) with
+  dedicated GW-SD3 smoke detector controls (`POST /api/smoke`: play/chirp/stop, selectable voice
+  language 0–15, `fast_wake` toggle) and `diag.max_alloc_heap` (largest contiguous free heap block)
+  reported in `status`, `/api/status`, MQTT gateway state, and the portal diagnostics card.
+  (#120, #121)
+- Smoke detector class: full two-way GW-SD3 support with 16 Home Assistant entities (smoke,
+  chamber fault/dirty, test, hushed, playing, tamper, battery, signal, temperature `0x5E`,
+  humidity `0x5F`, `fast_wake` switch, voice language select `0–15`, play/stop/chirp controls)
+  and cross-room alarm orchestration with hush mute. (#114, #115, #116, #119)
 
 ### Smoke detector
 
 - Bench probe `-DCHAMBER_SCAN` and corrected chamber mapping: `IC301` sequences `IC81`/`LED81`, `PC6` is a battery load test, the test button is `PA0` (active low).
-- Packets carry the smoke status type `0x5D` and the heartbeat bit (`PKT_TYPE_SMOKE_STATUS`,
-  `PKT_SMOKE_*`); types `0x5E`/`0x5F` are reserved for temperature and humidity. An older gateway
+- Packets carry the smoke poll/status types `0x5C`/`0x5D` (`PKT_TYPE_SMOKE_POLL`/`STATUS`,
+  `PKT_SMOKE_*`), die temperature `0x5E`, and relative humidity `0x5F`. An older gateway
   shows the detector as a door sensor.
 - HFXO `CTUNE` trimmed to `0x100` (`HFXO_CTUNE`): carrier error at the gateway went from −28.6 kHz
   to 0.0 kHz on the bench unit.
+- Calibrated RAIL TX power via `RAIL_InitTxPowerCurvesAlt(&RAIL_TxPowerCurvesDcdc)` +
+  `RAIL_TX_POWER_MODE_SUBGIG_HP` (1800 mV) + `RAIL_SetTxPowerDbm` (default `+14.0 dBm`, EU 25 mW
+  ERP cap; bench-verified `-44 dBm` RSSI at gateway, `37–51 mA` TX peaks, `161–210 µC`/packet).
+  (#122)
 - Test button (`PA0`) wakes the detector from EM2: a press or release sends an event of three
-  packets (new counter each) with the test bit set or cleared, plus a short chirp on press.
-  Heartbeat every 3600 s in production (`HEARTBEAT_PERIOD_S`, 10 s in bench builds). (#87)
+  packets (new counter each) with the test bit set or cleared, plus a short chirp on press
+  (hushing playback and muting cross-room repeats when pressed while playing).
+  Heartbeat every 3600 s in production (`HEARTBEAT_PERIOD_S`, 10 s in bench builds). (#87, #114)
+- Two-way WOR wake (`869.525 MHz` ch 34, `935–966 ms` LFSR jitter, `543 µs` RSSI-gated sniff) +
+  encrypted `0xA3` `PLAY` / `0xA2` `STOP` downlink playback over `IC301` (`PB12` 115200 8O1) with
+  selectable voice language `0–15` (default `1` Swedish) and cross-room alarm. (#113, #114, #119)
+- `IC44` Hall-effect ceiling-bracket tamper sensor (`PD11` active-low load switch, `PD12` push-pull
+  OUT, 5 s poll, 30 ms debounce, exponential backoff `2 -> 300 s`, reported via `PKT_FLAG_TAMPER`).
+  (#115)
+- `CE82` (prev. `CP92`) confirmed as an analog ratiometric RH sensor (`PF2`/`PF3`), transmitted as
+  `0..100 %` RH in `0x5F`; EFR32FG14 factory-calibrated internal die temperature (`ADC0` +
+  `DEVINFO`, read first on EM2 wake) transmitted in `0x5E` (`0.5 °C` steps). (#89, #90, #115, #116)
 - Watchdog (`WDOG0` on the ULFRCO, ~256 s, armed at boot, fed at least every 60 s, also in EM2). (#88)
 - Low-battery flag below 2750 mV and 0 % at 2650 mV: a board-side supervisor pulls `RESETn` low
   below ~2.65 V (1 ms pulses) and holds it low below ~2.3 V. Production keeps the pin reset; the
   DC-DC bypass below 2500 mV is implemented but not reached with it. (#87, #88)
-- `CP92` turns out to be an analog, ratiometric output on `PF3`; the production build reads it
-  before every heartbeat into `g_cp92_code` (SWD only until RH vs. temperature is known). (#89, #90)
 - Bench builds: `PB11_TEST` counts external `PB11` edges, `BENCH_NO_EM2`, `BENCH_PIN_RESET_OFF`,
   `CP92_PROBE`; `make variants` builds all of them. `tools/flash.py` resets and halts before
-  programming so the watchdog cannot interrupt it. (#87-#90)
-- Bench numbers on `3EA8W6D6`: EM2 floor 1.6 µA without logic-analyser probes (7.6 µA with them);
-  the ~360 ms EM2 current pulses are the DC-DC low-power refresh. (#87, #88)
+  programming so the watchdog cannot interrupt it; expanded host tests (`test_smoke_firmware.c`) to
+  36 ASan/UBSan cases. (#87-#90, #122)
+- Bench numbers on `3EA8W6D6` (`3.0 V`, no probes): steady-state EM2 with 5 s `IC44` tamper poll +
+  `0x5E`/`0x5F` telemetry measures **`5.72 µA` mean** (`fast_wake` OFF) and **`13.29 µA` mean**
+  (`fast_wake` ON), both with `1.7 µA` floor. (#87, #88, #117, #118)
 
 ### Tools
 
 - `tools/si446x_spi_decode.py`: decodes a Saleae SPI capture of a Si4460/Si446x radio (voicebox)
   into the command log, property image, TX/RX payloads and derived RF settings.
+- Hardened Python CLI tools to fail closed on missing `--port` and handle bare `--out` paths (#112).
 
 ### Voicebox
 
 - Corrected MSP430F5435A PN pin references (XT1 pins 13/14, BSL `P1.1`/`P1.2`), added the verified
-  PN pin table, extended the bench worksheet, and added front/back photo overlays that project the
-  MSP430 pins onto the pogo cluster and the Si4460 onto the back test pads.
+  PN pin table, extended the bench worksheet, added front/back photo overlays, and added the
+  preliminary `VOICEBOX/docs/architecture_spec.md` (MSP430F5435A + Si4460 26/30 MHz tables, 1.8 V
+  W25Q16DW warning, DCX81 isolation, and Del A/B/C open-questions matrix). (#122)
 
 ## [1.0.0] - 2026-11-22
 
