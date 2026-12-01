@@ -25,7 +25,7 @@
 #define PKT_TYPE_SMOKE_POLL     0x5Cu  /* plain[13] = PKT_SMOKE_* bits; gateway replies with DL */
 #define PKT_TYPE_SMOKE_STATUS   0x5Du  /* plain[13] = PKT_SMOKE_* bits */
 #define PKT_TYPE_SMOKE_CLIMATE  0x5Eu  /* plain[13] = temperature, raw*0.5-40 C, 0xFF = none (reserved) */
-#define PKT_TYPE_SMOKE_HUMIDITY 0x5Fu  /* plain[13] = RH 0..100 %, 0xFF = none (reserved) */
+#define PKT_TYPE_SMOKE_HUMIDITY 0x5Fu  /* plain[13] = RH 0..100 %, 0xFF = invalid */
 
 /* plain[13] status bits of PKT_TYPE_SMOKE_POLL / PKT_TYPE_SMOKE_STATUS. */
 #define PKT_SMOKE_FAULT     0x01u  /* chamber fault */

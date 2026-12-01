@@ -34,7 +34,8 @@ button until the LED flashes red fast.
 | `IC6` | `winbond 25Q16JLNIG 2323` (SOIC-8) | Winbond **W25Q16JL**, 16 Mbit (2 MiB) SPI NOR flash (2.3–3.6 V, power-gated 0 V in idle) | **DMM mapped** to back pads `51` (`DO`), `52` (`CLK`), `53` (`DI`), `54` (`/CS`), `60` (`VCC`/`/WP`/`/HOLD`) |
 | `IC81` | `C4660 224KU` (16-pin) | **Optical chamber front end**: drives `LED81` (pin 16) and reads `PD81` (pins 9–11); pins 6/7/8/12/13/14 go to `IC301` (12/13 = `IC301` 27/28, 14 = `IC301` 19/20/29), pin 14 to EFR32 `PB13` | **DMM mapped**, stock sequence captured (see `docs/re_worksheet.md` section 7a) |
 | `IC301` | `304A 029J 363` (QFN-32) | **Smoke controller + BTL speaker driver**: sequences the chamber through `IC81` when the EFR32 pulses `PB11` (window after every second 4 s pulse, after every pulse while smoke is present) and drives `CN301` (pins 13–14 → pad `43`, pins 15–16 → pad `42`); pins 21/22/30/31 ↔ EFR32 `PB11`/`PA4`/`PB12`/`PB13`, pin 25 = `AVDD`; pin 12 → diode (anode) → EFR32 `RESETn` (most likely the source of the low-voltage reset pulses, see firmware README); pins 5/6/10/11 are the SPI master to `IC6` (sound clips) | **DMM confirmed**; `PB12` = EFR32 -> `IC301` command UART (115200 8O1, `0x81` = play sound), `PA4` = likely busy (`docs/re_worksheet.md` section 7b); smoke report path still open |
-| `CP92` | `CP92` (DFN-8 w/ window) | **Temperature/humidity sensor** (open rectangular sensing die window visible under microscope); its `PF3` output is analog and ratiometric (~0.28 x VDD at room conditions, bench 2026-11-29), not a digital bus | **Microscope + bench confirmed** |
+| `CE82` | `CE82` (prev. read `CP92`, DFN-8 w/ window) | **Analog ratiometric RH sensor** (SHT3x-ARP family, open rectangular sensing die window); power-gated via `PF2` (active low), analog output on `PF3` (`RH% = -12.5 + 125 * code / 4095`, bench breath-test confirmed 2026-12-01) | **Microscope + bench confirmed** |
+| `IC44` | 4-pin Hall sensor | **Ceiling-bracket tamper sensor**: `AVDD` -> `YK` load switch (`PD11`, pin 20, active low) -> `TPR` pad -> `IC44` VDD; `IC44` OUT -> `TP77` -> `PD12` (pin 21, push-pull: `1` = mounted/OK, `0` = tamper, settles `< 1.9 ms`) | **DMM + SWD confirmed** (2026-12-01) |
 | 6-pin near `IC81` | `PC41 351 APBP` | Likely boost converter or LDO feeding the 100 µF `107 6.38` rail | Assumption |
 | 6-pad metal lid | `341 ZF` | **EPCOS/TDK 868 MHz SAW bandpass filter** between EFR32 `SUBGRF` (pins 13–16) and U.FL / wire antenna | Visually traced |
 | Speaker & `CN301` | `M36BN20-A 8Ω 0.5W` | 36 mm 8 Ω dynamic speaker plugged into 3-pin JST `CN301` (outer 2 pins used) | **Confirmed** (`CN301` → `IC301`) |
@@ -71,7 +72,8 @@ A staggered 2×4 group of round pogo pads on the back matches 8 holes in the pla
 | `DIO` | **Pin 2 (`PF1`)** | **Confirmed `SWDIO`** |
 | `RES` | **Pin 12 (`RESETn`)** | **Confirmed `RESETn`** |
 | `SW` | **Pin 25 (`PA0`)** | GPIO input (not `SWO`): **test button**, active low (DMM confirmed) |
-| `TXD` / `RXD` / `TPR` / `FIRE` | TBD | UART / tamper / fire interconnect |
+| `TPR` | **Pin 20 (`PD11`, via `YK` switch)** | `IC44` Hall-effect tamper VDD (`PD11` active-low load switch; `IC44` OUT -> `TP77` -> `PD12` pin 21) |
+| `TXD` / `RXD` / `FIRE` | TBD | UART / fire interconnect |
 | `01` / `03` / `29` | — | **`BAT+`** (3.0 V) |
 | `02` / `04` / `27` | — | **`GND`** |
 

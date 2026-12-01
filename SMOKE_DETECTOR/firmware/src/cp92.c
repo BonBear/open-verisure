@@ -1,3 +1,4 @@
+/* CE82 (previously read CP92, SHT3x-ARP analog ratiometric RH sensor) behind PF2 load switch. */
 #include "cp92.h"
 
 #include <stdbool.h>

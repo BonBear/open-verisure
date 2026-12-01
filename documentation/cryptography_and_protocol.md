@@ -56,9 +56,10 @@ The smoke detector (GW-SD3) marks itself in-band with the type in byte 12, which
 
 | Byte 12 | Meaning | Byte 13 |
 | :--- | :--- | :--- |
-| `0x5D` | Smoke status (sent now) | Bit 0 chamber fault, bit 1 chamber dirty/maintenance, bit 2 test button pressed, bit 3 heartbeat (timer packet, 0 = event packet), bit 4 alarm hushed, bits 5..7 reserved 0 |
+| `0x5C` | Smoke poll (sent now; listens 120 ms for downlink) | Same status bitmask as `0x5D` |
+| `0x5D` | Smoke status (sent now; TX-only) | Bit 0 chamber fault, bit 1 chamber dirty/maintenance, bit 2 test button pressed, bit 3 heartbeat (timer packet, 0 = event packet), bit 4 alarm hushed, bit 5 ack, bit 6 playing, bit 7 fast-wake |
 | `0x5E` | Smoke climate (reserved, parsed by the gateway, not sent yet) | Temperature, `raw * 0.5 - 40` °C, `0xFF` = none |
-| `0x5F` | Smoke humidity (reserved, not sent yet) | Relative humidity 0..100 %, `0xFF` = none |
+| `0x5F` | Smoke humidity (sent now, after `0x5C` heartbeat) | Relative humidity 0..100 %, `0xFF` = none (`CE82` ratiometric RH sensor) |
 
 For the smoke detector flag bit 0 is the smoke alarm, bit 1 is reserved and must be 0 (no shock sensor), the other flag bits and the counter are as above. An older gateway authenticates these packets and shows them as a door sensor (alarm = contact OPEN); a new gateway shows a smoke detector that sends `diag0 = 0` as a door sensor.
 

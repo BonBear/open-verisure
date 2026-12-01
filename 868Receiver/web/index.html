@@ -133,7 +133,7 @@ button.danger:hover { background: #b91c1c; }
             <th>Shock / Chamber</th>
             <th>Tamper</th>
             <th>Battery</th>
-            <th>Temp</th>
+            <th>Temp / RH</th>
             <th>Signal</th>
             <th>Sequence</th>
             <th>Last Seen</th>
@@ -479,7 +479,10 @@ async function fetchStatus() {
               : (s.shock ? '<span class="badge badge-alarm">SHOCK!</span>' : '<span class="badge badge-ok">Clear</span>'));
         const btnBadge = s.button ? '<span class="badge badge-alarm">TAMPER</span>' : (s.power_on ? '<span class="badge badge-ap">Power-On</span>' : 'Normal');
         const battBadge = s.low_battery ? '<span style="color:var(--danger)">' + s.battery_mv + ' mV (' + s.battery_pct + '%)</span>' : s.battery_mv + ' mV (' + s.battery_pct + '%)';
-        const tempCell = (s.temperature_c !== undefined) ? (Number(s.temperature_c).toFixed(1) + ' &deg;C') : '&mdash;';
+        const tempParts = [];
+        if (s.temperature_c !== undefined) tempParts.push(Number(s.temperature_c).toFixed(1) + ' &deg;C');
+        if (s.humidity_pct !== undefined) tempParts.push(Number(s.humidity_pct) + '%');
+        const tempCell = tempParts.length ? tempParts.join(' / ') : '&mdash;';
         rows += `<tr>
           <td><strong>${s.id}</strong></td>
           <td>${magBadge}</td>

@@ -59,6 +59,8 @@ static struct {
     int diagResets = 0;
     int testSpiCalls = 0;
     uint8_t lastTestSpiMod = 255;
+    SensorRecord sensorRec = {};
+    int sensorCount = 0;
 } g_cli;
 
 static void resetCliStubs() {
@@ -111,8 +113,10 @@ String webPortalGetIp() { return String("192.168.1.50"); }
 void webPortalOnStaConnected() {}
 String mqttGetStatusString() { return String("Connected"); }
 void mqttPublishAlarmState() { g_cli.alarmPubs++; }
-int sensorRegistryGetCount() { return 0; }
-const SensorRecord* sensorRegistryGetByIndex(int) { return nullptr; }
+int sensorRegistryGetCount() { return g_cli.sensorCount; }
+const SensorRecord* sensorRegistryGetByIndex(int i) {
+    return (i >= 0 && i < g_cli.sensorCount) ? &g_cli.sensorRec : nullptr;
+}
 
 static std::string runCmd(const char* line) {
     hostSerialCaptureStart();
@@ -282,4 +286,28 @@ TEST(serial_cli_replay_reset_testspi_overflow_and_reboot) {
     unsigned before = hostRestarts();
     runCmd("reboot");
     CHECK_EQ(hostRestarts(), before + 1);
+}
+
+TEST(serial_cli_status_prints_smoke_humidity) {
+    resetCliStubs();
+    g_cli.sensorCount = 1;
+    g_cli.sensorRec = {};
+    g_cli.sensorRec.active = true;
+    g_cli.sensorRec.packetCount = 3;
+    strcpy(g_cli.sensorRec.lastTelem.deviceId, "5MKE0001");
+    g_cli.sensorRec.lastTelem.isSmoke = true;
+    g_cli.sensorRec.lastTelem.hasHumidity = true;
+    g_cli.sensorRec.lastTelem.humidityPct = 48;
+    g_cli.sensorRec.lastTelem.batteryMv = 3010;
+    g_cli.sensorRec.lastTelem.batteryPct = 100;
+    g_cli.sensorRec.lastTelem.rssi = -55;
+
+    std::string out = runCmd("status");
+    CHECK(out.find("5MKE0001") != std::string::npos);
+    CHECK(out.find("| RH: 48%") != std::string::npos);
+
+    g_cli.sensorRec.lastTelem.hasHumidity = false;
+    out = runCmd("status");
+    CHECK(out.find("5MKE0001") != std::string::npos);
+    CHECK(out.find("| RH:") == std::string::npos);
 }

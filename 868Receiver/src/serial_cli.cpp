@@ -290,7 +290,7 @@ static void printStatus() {
         const VerisureTelemetry& t = rec->lastTelem;
         const uint8_t st = t.smokeStatus;
         const bool chamberOk = !(st & (SMOKE_STATUS_FAULT | SMOKE_STATUS_DIRTY | SMOKE_STATUS_TEST | SMOKE_STATUS_HUSHED));
-        Serial.printf("    - ID: %s | %s: %s | %s: %s%s%s%s%s | Tamper: %s | Batt: %u mV (%u%%) | RSSI: %d dBm | Packets: %u\n",
+        Serial.printf("    - ID: %s | %s: %s | %s: %s%s%s%s%s | Tamper: %s | Batt: %u mV (%u%%) | RSSI: %d dBm | Packets: %u",
                       t.deviceId,
                       t.isSmoke ? "Smoke" : "Contact",
                       t.isSmoke ? (t.isOpen ? "SMOKE ALARM" : "Clear") : (t.isOpen ? "OPEN [ALARM]" : "CLOSED"),
@@ -303,6 +303,10 @@ static void printStatus() {
                       rec->lastTelem.isButton ? "TAMPER!" : "Secured",
                       rec->lastTelem.batteryMv, rec->lastTelem.batteryPct,
                       rec->lastTelem.rssi, (unsigned)rec->packetCount);
+        if (t.isSmoke && t.hasHumidity) {
+            Serial.printf(" | RH: %u%%", (unsigned)t.humidityPct);
+        }
+        Serial.println();
     }
     Serial.println("================================================\n");
 }
