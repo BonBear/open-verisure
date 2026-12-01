@@ -29,7 +29,9 @@ SRCS := src/main.c src/bench.c src/chamber_scan.c src/cp92.c src/cp92_probe.c sr
         $(DEV_DIR)/Source/startup_efr32fg14p.c \
         $(DEV_DIR)/Source/system_efr32fg14p.c \
         $(addprefix $(EMLIB)/src/,em_cmu.c em_emu.c em_system.c em_core.c em_msc.c \
-                                  em_crypto.c em_rmu.c em_gpio.c em_adc.c em_rtcc.c em_usart.c em_wdog.c)
+                                  em_crypto.c em_rmu.c em_gpio.c em_adc.c em_rtcc.c em_usart.c em_wdog.c) \
+        $(RAIL)/plugin/pa-conversions/pa_conversions_efr32.c \
+        $(RAIL)/plugin/pa-conversions/pa_curves_efr32.c
 OBJS := $(addprefix $(BUILD)/,$(notdir $(SRCS:.c=.o)))
 vpath %.c $(sort $(dir $(SRCS)))
 
@@ -39,6 +41,7 @@ CFLAGS   := $(CPUFLAGS) -std=c99 -Os -g3 -Wall -Wextra -Werror \
             -D$(DEVICE) -D__START=main $(EXTRA_CFLAGS) \
             -Isrc -Isrc/autogen -I$(DEV_DIR)/Include -I$(EMLIB)/inc \
             -I$(RAIL)/common -I$(RAIL)/chip/efr32/efr32xg1x \
+            -I$(RAIL)/plugin/pa-conversions -I$(RAIL)/plugin/pa-conversions/efr32xg1x/config \
             -I$(GECKO_SDK)/platform/CMSIS/Core/Include \
             -I$(GECKO_SDK)/platform/common/inc
 LDFLAGS  := $(CPUFLAGS) -T$(DEV_DIR)/Source/GCC/efr32fg14p.ld \

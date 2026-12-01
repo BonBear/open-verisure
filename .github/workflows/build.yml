@@ -169,8 +169,8 @@ jobs:
         id: sdk-cache
         with:
           path: ${{ runner.temp }}/gecko_sdk
-          # bump v1 when the sparse-checkout list below changes (the key does not cover it)
-          key: gecko-sdk-v1-${{ env.GECKO_SDK_COMMIT }}-${{ env.RAIL_LIB_SHA256 }}
+          # bump v2 when the sparse-checkout list below changes (the key does not cover it)
+          key: gecko-sdk-v2-${{ env.GECKO_SDK_COMMIT }}-${{ env.RAIL_LIB_SHA256 }}
       - name: Gecko SDK ${{ env.GECKO_SDK_TAG }} (sparse checkout + RAIL library)
         if: steps.sdk-cache.outputs.cache-hit != 'true'
         run: |
@@ -181,7 +181,8 @@ jobs:
           GIT_LFS_SKIP_SMUDGE=1 git -C "$sdk" sparse-checkout set --no-cone \
               /platform/Device/SiliconLabs/EFR32FG14P/ /platform/CMSIS/Core/Include/ \
               /platform/common/inc/ /platform/emlib/ /platform/radio/rail_lib/common/ \
-              /platform/radio/rail_lib/chip/efr32/efr32xg1x/
+              /platform/radio/rail_lib/chip/efr32/efr32xg1x/ \
+              /platform/radio/rail_lib/plugin/pa-conversions/
           mkdir -p "$sdk/$(dirname "$RAIL_LIB")"
           python3 .github/scripts/fetch_zip_member.py \
               "https://github.com/SiliconLabs/gecko_sdk/releases/download/${GECKO_SDK_TAG}/gecko-sdk.zip" \

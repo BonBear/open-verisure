@@ -70,7 +70,8 @@ python Efr32RadioConfiguratorUcAdapter.py <repo>/SMOKE_DETECTOR/firmware/radio/o
   cd gecko_sdk_4.4.6
   GIT_LFS_SKIP_SMUDGE=1 git sparse-checkout set --no-cone /platform/Device/SiliconLabs/EFR32FG14P/ \
       /platform/CMSIS/Core/Include/ /platform/common/inc/ /platform/emlib/ \
-      /platform/radio/rail_lib/common/ /platform/radio/rail_lib/chip/efr32/efr32xg1x/
+      /platform/radio/rail_lib/common/ /platform/radio/rail_lib/chip/efr32/efr32xg1x/ \
+      /platform/radio/rail_lib/plugin/pa-conversions/
   ```
 
   In Git Bash prefix the last command with `MSYS_NO_PATHCONV=1`, otherwise the leading `/` is
