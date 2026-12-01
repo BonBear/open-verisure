@@ -251,6 +251,31 @@ static void test_parse_downlink_valid(void)
   CHECK_EQ(dl.interval_s, 10u);
   CHECK(dl.fw_valid);
   CHECK(dl.fw_on);
+  CHECK(!dl.lang_valid);
+  CHECK_EQ(dl.lang, SMOKE_DEFAULT_LANG);
+
+  /* PLAY with explicit languages 0 (English) and 15 (Chinese) */
+  fill_dl_base(p, ctr);
+  p[7] = SMOKE_CMD_PLAY;
+  p[8] = 2u;
+  p[12] = DL_SMOKE_LANG_VALID | 0u;
+  CHECK(pkt_parse_downlink(p, ctr, &dl));
+  CHECK(dl.lang_valid);
+  CHECK_EQ(dl.lang, 0u);
+
+  p[12] = DL_SMOKE_LANG_VALID | 15u;
+  CHECK(pkt_parse_downlink(p, ctr, &dl));
+  CHECK(dl.lang_valid);
+  CHECK_EQ(dl.lang, 15u);
+
+  /* Invalid upper bits in plain[12] fall back to SMOKE_DEFAULT_LANG (1, NOT 0) */
+  static const uint8_t bad_lang[] = { 0x00u, 0x90u, 0xFFu, 0x10u };
+  for (unsigned i = 0; i < sizeof(bad_lang) / sizeof(bad_lang[0]); i++) {
+    p[12] = bad_lang[i];
+    CHECK(pkt_parse_downlink(p, ctr, &dl));
+    CHECK(!dl.lang_valid);
+    CHECK_EQ(dl.lang, SMOKE_DEFAULT_LANG);
+  }
 
   /* Valid STOP with plain[6] == 1 and fast_wake OFF */
   fill_dl_base(p, ctr);

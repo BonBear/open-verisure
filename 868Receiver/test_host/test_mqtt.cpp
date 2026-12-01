@@ -72,13 +72,14 @@ struct SmokeCmd {
     uint8_t sound;
     uint8_t repeats;
     uint8_t interval;
+    uint8_t lang;
 };
 
 SmokeCmd pendingSmoke(const char* id) {
     uint16_t f = 0;
     uint32_t m = 0;
     SmokeCmd sc = {};
-    sc.cmd = downlinkCommandForPoll(id, 0, &f, &m, &sc.sound, &sc.repeats, &sc.interval);
+    sc.cmd = downlinkCommandForPoll(id, 0, &f, &m, &sc.sound, &sc.repeats, &sc.interval, &sc.lang);
     return sc;
 }
 
@@ -684,16 +685,122 @@ TEST(mqtt_smoke_discovery_publishes_controls) {
     t.valid = true;
     mqttPublishTelemetry(t);
 
-    bool sawPlaying = false, sawFw = false, sawStop = false, sawChirp = false;
+    bool sawPlaying = false, sawFw = false, sawStop = false, sawChirp = false, sawLang = false;
     for (const auto& kv : s_mqttClient.published) {
         if (kv.first == "homeassistant/binary_sensor/verisure_5MKE0001_playing/config") sawPlaying = true;
         if (kv.first == "homeassistant/switch/verisure_5MKE0001_fast_wake/config") sawFw = true;
         if (kv.first == "homeassistant/button/verisure_5MKE0001_smoke_stop/config") sawStop = true;
         if (kv.first == "homeassistant/button/verisure_5MKE0001_smoke_chirp/config") sawChirp = true;
+        if (kv.first == "homeassistant/select/verisure_5MKE0001_language/config") sawLang = true;
     }
     CHECK(sawPlaying);
     CHECK(sawFw);
     CHECK(sawStop);
     CHECK(sawChirp);
+    CHECK(sawLang);
+    PubSubClient::hostReset();
+}
+
+TEST(mqtt_smoke_language_set_and_play_json_override) {
+    setup();
+    PubSubClient::hostConnected = true;
+    g_recPresent = true;
+    g_rec.active = true;
+    strcpy(g_rec.lastTelem.deviceId, SMK);
+    g_rec.lastTelem.isSmoke = true;
+    g_rec.lastTelem.valid = true;
+
+    // Valid name/numeric language/set updates NVS, triggers zero WOR wakes, republishes state
+    msg(topicOf("verisure", SMK, "smoke/language/set"), "German");
+    CHECK_EQ(downlinkGetSmokeLanguage(SMK), 7);
+    CHECK_EQ(g_wakes, 0);
+    REQUIRE(!s_mqttClient.published.empty());
+    CHECK_STR(s_mqttClient.published.back().first.c_str(), "verisure/5MKE0001/state");
+    CHECK(s_mqttClient.published.back().second.find("\"language\":\"German\"") != std::string::npos);
+
+    s_mqttClient.published.clear();
+    msg(topicOf("verisure", SMK, "smoke/language/set"), " 0 ");
+    CHECK_EQ(downlinkGetSmokeLanguage(SMK), 0);
+    CHECK_EQ(g_wakes, 0);
+    REQUIRE(!s_mqttClient.published.empty());
+    CHECK(s_mqttClient.published.back().second.find("\"language\":\"English\"") != std::string::npos);
+
+    s_mqttClient.published.clear();
+    msg(topicOf("verisure", SMK, "smoke/language/set"), "chinese");
+    CHECK_EQ(downlinkGetSmokeLanguage(SMK), 15);
+    REQUIRE(!s_mqttClient.published.empty());
+    CHECK(s_mqttClient.published.back().second.find("\"language\":\"Chinese\"") != std::string::npos);
+
+    // Invalid payloads do not change language or publish
+    const char* const badLang[] = {"", "-1", "16", "1.5", "1x", "Klingon"};
+    for (const char* p : badLang) {
+        s_mqttClient.published.clear();
+        msg(topicOf("verisure", SMK, "smoke/language/set"), p);
+        CHECK_EQ(downlinkGetSmokeLanguage(SMK), 15);
+        CHECK(s_mqttClient.published.empty());
+        CHECK_EQ(g_wakes, 0);
+    }
+
+    // Eligibility: rejects camera, siren, and known non-smoke door sensor
+    for (const char* id : {CAM, SIR}) {
+        msg(topicOf("verisure", id, "smoke/language/set"), "English");
+        CHECK_EQ(downlinkGetSmokeLanguage(id), DOWNLINK_SMOKE_DEFAULT_LANG);
+    }
+    g_rec.lastTelem.isSmoke = false;
+    strcpy(g_rec.lastTelem.deviceId, "2JHL0001");
+    msg(topicOf("verisure", "2JHL0001", "smoke/language/set"), "English");
+    CHECK_EQ(downlinkGetSmokeLanguage("2JHL0001"), DOWNLINK_SMOKE_DEFAULT_LANG);
+
+    // Restore smoke record for play/set tests; configure NVS lang=7 and fast_wake=ON
+    strcpy(g_rec.lastTelem.deviceId, SMK);
+    g_rec.lastTelem.isSmoke = true;
+    downlinkSetSmokeLanguage(SMK, 7);
+    downlinkSetSmokeFastWake(SMK, true);
+
+    // Omitted and null resolve to NVS (7)
+    downlinkInit();
+    g_wakes = 0;
+    msg(topicOf("verisure", SMK, "smoke/play/set"), "{\"sound\":2}");
+    SmokeCmd sc = pendingSmoke(SMK);
+    CHECK_EQ(sc.cmd, DOWNLINK_CMD_SMOKE_PLAY);
+    CHECK_EQ(sc.lang, 7);
+    CHECK_EQ(g_wakes, 1);
+
+    downlinkInit();
+    g_wakes = 0;
+    msg(topicOf("verisure", SMK, "smoke/play/set"), "{\"sound\":2,\"language\":null}");
+    sc = pendingSmoke(SMK);
+    CHECK_EQ(sc.cmd, DOWNLINK_CMD_SMOKE_PLAY);
+    CHECK_EQ(sc.lang, 7);
+
+    // Explicit integer, stringified integer, and name override without altering NVS
+    downlinkInit();
+    msg(topicOf("verisure", SMK, "smoke/play/set"), "{\"sound\":2,\"language\":0}");
+    CHECK_EQ(pendingSmoke(SMK).lang, 0);
+    downlinkInit();
+    msg(topicOf("verisure", SMK, "smoke/play/set"), "{\"sound\":2,\"language\":\"14\"}");
+    CHECK_EQ(pendingSmoke(SMK).lang, 14);
+    downlinkInit();
+    msg(topicOf("verisure", SMK, "smoke/play/set"), "{\"sound\":2,\"language\":\"French\"}");
+    CHECK_EQ(pendingSmoke(SMK).lang, 6);
+    CHECK_EQ(downlinkGetSmokeLanguage(SMK), 7);
+
+    // Invalid "language" in JSON rejects whole command (no queue, no wake)
+    const char* const badPlayLang[] = {
+        "{\"sound\":2,\"language\":-1}",
+        "{\"sound\":2,\"language\":16}",
+        "{\"sound\":2,\"language\":1.5}",
+        "{\"sound\":2,\"language\":\"1x\"}",
+        "{\"sound\":2,\"language\":true}",
+        "{\"sound\":2,\"language\":\"\"}",
+        "{\"sound\":2,\"language\":\"bad\"}",
+    };
+    for (const char* p : badPlayLang) {
+        downlinkInit();
+        g_wakes = 0;
+        msg(topicOf("verisure", SMK, "smoke/play/set"), p);
+        CHECK_EQ(pendingSmoke(SMK).cmd, 0);
+        CHECK_EQ(g_wakes, 0);
+    }
     PubSubClient::hostReset();
 }

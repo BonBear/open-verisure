@@ -23,6 +23,7 @@
 
 #include <Arduino.h>
 #include "crypto.h"
+#include "downlink.h"
 #include "gateway_diag.h"
 
 /**
@@ -154,6 +155,32 @@ String haDiscoveryBuildSmokeChirpTopic(const char* deviceId);
 String haDiscoveryBuildSmokeChirpPayload(const char* deviceId, const char* baseTopic);
 
 /**
+ * @brief Return canonical language name for smoke voice language 0..15 ("Swedish" if > 15).
+ */
+const char* haSmokeLanguageName(uint8_t lang);
+
+/**
+ * @brief Parse smoke voice language from canonical name (case-insensitive) or decimal 0..15.
+ *        Trims ASCII whitespace; rejects trailing junk, signs, decimals, and out-of-range ints.
+ */
+bool haSmokeParseLanguage(const char* str, uint8_t* outLang);
+
+/**
+ * @brief Construct MQTT config discovery topic for a Smoke Voice Language select entity.
+ * @param deviceId 8-character sensor identifier.
+ * @return Full topic string: `homeassistant/select/verisure_<deviceId>_language/config`.
+ */
+String haDiscoveryBuildSmokeLanguageTopic(const char* deviceId);
+
+/**
+ * @brief Construct JSON payload for Smoke Voice Language select auto-discovery.
+ * @param deviceId 8-character sensor identifier.
+ * @param baseTopic Base MQTT topic (e.g. "verisure").
+ * @return JSON configuration string for Home Assistant MQTT Select entity (< 850 B).
+ */
+String haDiscoveryBuildSmokeLanguagePayload(const char* deviceId, const char* baseTopic);
+
+/**
  * @brief Construct MQTT config discovery topic for a Siren entity.
  * @param deviceId 8-character sensor identifier.
  * @return Full topic string: `homeassistant/siren/verisure_<deviceId>_siren/config`.
@@ -230,7 +257,7 @@ String haStateBuildTopic(const char* deviceId, const char* baseTopic);
  * @param telem Validated telemetry data.
  * @return JSON payload containing contact, vibration, button, battery, etc.
  */
-String haStateBuildPayload(const VerisureTelemetry& telem);
+String haStateBuildPayload(const VerisureTelemetry& telem, uint8_t smokeLang = DOWNLINK_SMOKE_DEFAULT_LANG);
 
 /**
  * @brief Get total number of entity definitions exposed for the gateway itself.

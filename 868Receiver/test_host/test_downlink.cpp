@@ -581,3 +581,62 @@ TEST(downlink_smoke_fast_wake_nvs_persistence_and_16_devices) {
         CHECK_EQ(downlinkGetFastWake(id), (i % 3) == 0);
     }
 }
+
+TEST(downlink_smoke_language_nvs_persistence_and_encoding) {
+    downlinkInit();
+    uint16_t first = 0;
+    uint32_t map = 0;
+    uint8_t sound = 0, rep = 0, itv = 0, lang = 0;
+    uint8_t plain[16];
+
+    // Default is 1 (Swedish)
+    CHECK_EQ(downlinkGetSmokeLanguage("5MKE0001"), DOWNLINK_SMOKE_DEFAULT_LANG);
+
+    // Invalid >= 16 rejected without altering NVS
+    downlinkSetSmokeLanguage("5MKE0001", 16);
+    CHECK_EQ(downlinkGetSmokeLanguage("5MKE0001"), DOWNLINK_SMOKE_DEFAULT_LANG);
+    downlinkSetSmokeLanguage("5MKE0001", 255);
+    CHECK_EQ(downlinkGetSmokeLanguage("5MKE0001"), DOWNLINK_SMOKE_DEFAULT_LANG);
+
+    // Persist 0..15 across downlinkInit() for 16 devices alongside fw_<id> without collision
+    char id[24];
+    for (int i = 0; i < 16; i++) {
+        snprintf(id, sizeof(id), "5MKE00%02d", i);
+        downlinkSetSmokeFastWake(id, (i % 2) == 0);
+        downlinkSetSmokeLanguage(id, (uint8_t)i);
+    }
+    downlinkInit();
+    for (int i = 0; i < 16; i++) {
+        snprintf(id, sizeof(id), "5MKE00%02d", i);
+        CHECK_EQ(downlinkGetSmokeFastWake(id), (i % 2) == 0);
+        CHECK_EQ(downlinkGetSmokeLanguage(id), (uint8_t)i);
+    }
+
+    // Setting language first on a fresh cache must not clobber persisted fw_<id>
+    downlinkInit();
+    downlinkSetSmokeLanguage("5MKE0002", 7);
+    CHECK_EQ(downlinkGetSmokeFastWake("5MKE0002"), true);
+    CHECK_EQ(downlinkGetSmokeLanguage("5MKE0002"), 7);
+
+    // 0xFF resolves NVS; explicit override does not alter NVS; invalid lang rejected
+    CHECK(!downlinkRequestSmokePlay("5MKE0002", 2, 1, 2, 16));
+    REQUIRE(downlinkRequestSmokePlay("5MKE0002", 2, 1, 2, DOWNLINK_SMOKE_LANG_CONFIGURED));
+    CHECK_EQ(downlinkCommandForPoll("5MKE0002", 0, &first, &map, &sound, &rep, &itv, &lang),
+             DOWNLINK_CMD_SMOKE_PLAY);
+    CHECK_EQ(lang, 7);
+    CHECK_EQ(downlinkCommandForPoll("5MKE0002", DOWNLINK_STATE_ACK, &first, &map), 0);
+
+    REQUIRE(downlinkRequestSmokePlay("5MKE0002", 2, 1, 2, 14));
+    CHECK_EQ(downlinkCommandForPoll("5MKE0002", 0, &first, &map, &sound, &rep, &itv, &lang),
+             DOWNLINK_CMD_SMOKE_PLAY);
+    CHECK_EQ(lang, 14);
+    CHECK_EQ(downlinkGetSmokeLanguage("5MKE0002"), 7);
+
+    // downlinkBuildPlain writes 0x80 | lang when <= 15, else 0
+    downlinkBuildPlain(1, false, DOWNLINK_CMD_SMOKE_PLAY, 0, 0, plain, 2, 1, 0, 2, 0);
+    CHECK_EQ(plain[12], DL_SMOKE_LANG_VALID | 0);
+    downlinkBuildPlain(1, false, DOWNLINK_CMD_SMOKE_PLAY, 0, 0, plain, 2, 1, 0, 2, 15);
+    CHECK_EQ(plain[12], DL_SMOKE_LANG_VALID | 15);
+    downlinkBuildPlain(1, false, DOWNLINK_CMD_SMOKE_PLAY, 0, 0, plain, 2, 1, 0, 2, DOWNLINK_SMOKE_LANG_CONFIGURED);
+    CHECK_EQ(plain[12], 0);
+}

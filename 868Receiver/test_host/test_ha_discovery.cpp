@@ -599,4 +599,63 @@ TEST(ha_smoke_controls_discovery) {
     CHECK_STR(jChirp.get("unique_id"), "verisure_5MKE0001_smoke_chirp");
     CHECK_STR(jChirp.get("command_topic"), "home_automation/verisure_gateway/5MKE0001/smoke/play/set");
     CHECK_STR(jChirp.get("payload_press"), "11");
+
+    String langTopic = haDiscoveryBuildSmokeLanguageTopic(ID);
+    CHECK_STR(langTopic.c_str(), "homeassistant/select/verisure_5MKE0001_language/config");
+    String langPayload = haDiscoveryBuildSmokeLanguagePayload(ID, LONG_BASE);
+    Json jLang(langPayload.c_str());
+    REQUIRE(jLang.ok);
+    CHECK(langPayload.length() < 920u);
+    CHECK(langTopic.length() + langPayload.length() + 10 < MQTT_BUFFER);
+    CHECK_STR(jLang.get("name"), "Voice Language");
+    CHECK_STR(jLang.get("unique_id"), "verisure_5MKE0001_language");
+    CHECK_STR(jLang.get("icon"), "mdi:translate");
+    CHECK_STR(jLang.get("entity_category"), "config");
+    CHECK_STR(jLang.get("command_topic"), "home_automation/verisure_gateway/5MKE0001/smoke/language/set");
+    CHECK_STR(jLang.get("state_topic"), "home_automation/verisure_gateway/5MKE0001/state");
+    CHECK(!jLang.has("expire_after"));
+    for (uint8_t i = 0; i <= 15; i++) {
+        std::string quoted = std::string("\"") + haSmokeLanguageName(i) + "\"";
+        CHECK(langPayload.indexOf(quoted.c_str()) >= 0);
+    }
+
+    // haSmokeLanguageName & haSmokeParseLanguage
+    CHECK_STR(haSmokeLanguageName(0), "English");
+    CHECK_STR(haSmokeLanguageName(1), "Swedish");
+    CHECK_STR(haSmokeLanguageName(15), "Chinese");
+    CHECK_STR(haSmokeLanguageName(16), "Swedish");
+
+    uint8_t parsed = 99;
+    CHECK(haSmokeParseLanguage(" 0 ", &parsed) && parsed == 0);
+    CHECK(haSmokeParseLanguage("15", &parsed) && parsed == 15);
+    CHECK(haSmokeParseLanguage("  fReNcH\t", &parsed) && parsed == 6);
+    CHECK(!haSmokeParseLanguage("-1", &parsed));
+    CHECK(!haSmokeParseLanguage("+1", &parsed));
+    CHECK(!haSmokeParseLanguage("16", &parsed));
+    CHECK(!haSmokeParseLanguage("1.5", &parsed));
+    CHECK(!haSmokeParseLanguage("1x", &parsed));
+    CHECK(!haSmokeParseLanguage("", &parsed));
+
+    // haStateBuildPayload language field for smoke vs omission for door/camera/siren
+    VerisureTelemetry t = {};
+    strcpy(t.deviceId, ID);
+    t.isSmoke = true;
+    t.valid = true;
+    Json stDef(haStateBuildPayload(t).c_str());
+    REQUIRE(stDef.ok);
+    CHECK_STR(stDef.get("language"), "Swedish");
+    Json stGer(haStateBuildPayload(t, 7).c_str());
+    REQUIRE(stGer.ok);
+    CHECK_STR(stGer.get("language"), "German");
+    Json stInv(haStateBuildPayload(t, 99).c_str());
+    REQUIRE(stInv.ok);
+    CHECK_STR(stInv.get("language"), "Swedish");
+
+    for (const char* nonSmokeId : {"2JHL2MVN", "2NCEKS3T", "2S5F554X"}) {
+        strcpy(t.deviceId, nonSmokeId);
+        t.isSmoke = false;
+        Json stNon(haStateBuildPayload(t, 0).c_str());
+        REQUIRE(stNon.ok);
+        CHECK(!stNon.has("language"));
+    }
 }

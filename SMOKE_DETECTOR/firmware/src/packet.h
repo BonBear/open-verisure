@@ -44,6 +44,14 @@
 #define DL_SFLAG_FAST_WAKE_VALID  0x80u
 #define DL_SFLAG_FAST_WAKE_ON     0x01u
 
+#ifndef SMOKE_DEFAULT_LANG
+#define SMOKE_DEFAULT_LANG        1u     /* Swedish */
+#endif
+_Static_assert(SMOKE_DEFAULT_LANG <= 15u, "SMOKE_DEFAULT_LANG must be 0..15");
+#define SMOKE_MAX_LANG            15u
+#define DL_SMOKE_LANG_VALID       0x80u
+#define DL_SMOKE_LANG_MASK        0x0Fu
+
 /* Reset cause in flags bits 7:6, same codes as the CC1110 devices. */
 #define PKT_RST_POWER_ON  0u
 #define PKT_RST_PIN       1u
@@ -67,6 +75,8 @@ typedef struct {
   uint8_t interval_s;   /* 1..60 for PLAY (default 2 when 0) */
   bool    fw_valid;
   bool    fw_on;
+  bool    lang_valid;
+  uint8_t lang;         /* 0..15 for PLAY (SMOKE_DEFAULT_LANG when not specified) */
 } pkt_downlink_t;
 
 /* Fills the 16-byte plaintext block for device_id (8 characters). */

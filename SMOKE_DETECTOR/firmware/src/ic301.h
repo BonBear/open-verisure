@@ -34,7 +34,10 @@ void ic301_on_busy_irq(void);
  * wait timed out (the route is disabled again in every case). */
 bool ic301_send(const uint8_t *cmd, uint8_t len);
 
-/* Sends {0x81, a, b} (hypothesis: play sound a, b). */
+/* Sends {0x80 | (lang & 0x0F), sound & 0x0F, b} (play sound in voice language 0..15). */
+bool ic301_play_lang(uint8_t lang, uint8_t sound, uint8_t b);
+
+/* Sends {0x80 | SMOKE_DEFAULT_LANG, a & 0x0F, b}. */
 bool ic301_play(uint8_t a, uint8_t b);
 
 /* True while PA4 is low. */

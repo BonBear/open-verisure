@@ -97,6 +97,13 @@ bool pkt_parse_downlink(const uint8_t plain[16], uint32_t expected_ctr, pkt_down
     out->sound_id = sound_id;
     out->repeat_count = repeat_count;
     out->interval_s = interval_s;
+    if ((plain[12] & 0xF0u) == DL_SMOKE_LANG_VALID) {
+      out->lang_valid = true;
+      out->lang = (uint8_t)(plain[12] & DL_SMOKE_LANG_MASK);
+    } else {
+      out->lang_valid = false;
+      out->lang = SMOKE_DEFAULT_LANG;
+    }
   } else if (cmd == SMOKE_CMD_STOP || cmd == SMOKE_CMD_NONE) {
     out->cmd = cmd;
   } else {
