@@ -173,6 +173,23 @@ static void test_plain_humidity_and_tamper_flags(void)
   CHECK_EQ(p[13], 100u);
 }
 
+static void test_plain_climate(void)
+{
+  static const uint8_t vals[] = { 0u, 125u, 254u, 0xFFu };
+  for (unsigned i = 0; i < sizeof(vals) / sizeof(vals[0]); i++) {
+    const pkt_fields_t f = {
+      .counter = 10u + i,
+      .flags = policy_uplink_flags(0u, 3000u, false),
+      .diag0 = PKT_TYPE_SMOKE_CLIMATE,
+      .diag1 = vals[i],
+    };
+    uint8_t p[16];
+    pkt_build_plain("3EA8W6D6", &f, p);
+    CHECK_EQ(p[12], 0x5Eu);
+    CHECK_EQ(p[13], vals[i]);
+  }
+}
+
 static void test_plain_masks_reserved_bits(void)
 {
   /* flags above bit 4 and reset causes above 3 must not leak into CTR32 / the cause field */
@@ -559,6 +576,63 @@ static void test_policy_ce82_rh_conversion(void)
   CHECK_EQ(policy_ce82_rh_pct(0xFFFFu), 0xFFu);
 }
 
+static void test_policy_efr32_temp(void)
+{
+  /* Bench vector */
+  CHECK(policy_efr32_temp_x10(2245u, 26u, 2225u) == 227);
+
+  /* Identity */
+  CHECK(policy_efr32_temp_x10(2225u, 26u, 2225u) == 260);
+  CHECK(policy_efr32_temp_x10(1500u, 0u, 1500u) == 0);
+
+  /* Warmer (code < cal_adc) and colder including sub-zero (code > cal_adc) */
+  CHECK(policy_efr32_temp_x10(2205u, 26u, 2225u) == 293);
+  CHECK(policy_efr32_temp_x10(2425u, 26u, 2225u) == -73);
+
+  /* Rounding symmetry around diff = +/-3 */
+  CHECK(policy_efr32_temp_x10(2222u, 26u, 2225u) == 265);
+  CHECK(policy_efr32_temp_x10(2228u, 26u, 2225u) == 255);
+
+  /* Extremes within 12-bit range */
+  CHECK(policy_efr32_temp_x10(0u, 26u, 2225u) != TEMP_X10_INVALID);
+  CHECK(policy_efr32_temp_x10(0u, 26u, 2225u) > 260);
+  CHECK(policy_efr32_temp_x10(4095u, 26u, 2225u) != TEMP_X10_INVALID);
+  CHECK(policy_efr32_temp_x10(4095u, 26u, 2225u) < 0);
+
+  /* Invalid inputs */
+  CHECK(policy_efr32_temp_x10(4096u, 26u, 2225u) == TEMP_X10_INVALID);
+  CHECK(policy_efr32_temp_x10(0xFFFFu, 26u, 2225u) == TEMP_X10_INVALID);
+  CHECK(policy_efr32_temp_x10(2225u, 0xFFu, 2225u) == TEMP_X10_INVALID);
+  CHECK(policy_efr32_temp_x10(2225u, 26u, 0u) == TEMP_X10_INVALID);
+  CHECK(policy_efr32_temp_x10(2225u, 26u, 4095u) == TEMP_X10_INVALID);
+}
+
+static void test_policy_smoke_temp_raw(void)
+{
+  CHECK_EQ(policy_smoke_temp_raw(TEMP_X10_INVALID), 0xFFu);
+
+  /* Lower and upper clamps */
+  CHECK_EQ(policy_smoke_temp_raw(-500), 0u);
+  CHECK_EQ(policy_smoke_temp_raw(-401), 0u);
+  CHECK_EQ(policy_smoke_temp_raw(-400), 0u);
+  CHECK_EQ(policy_smoke_temp_raw(870), 254u);
+  CHECK_EQ(policy_smoke_temp_raw(871), 254u);
+  CHECK_EQ(policy_smoke_temp_raw(1000), 254u);
+
+  /* Rounding boundaries */
+  CHECK_EQ(policy_smoke_temp_raw(-398), 0u);
+  CHECK_EQ(policy_smoke_temp_raw(-397), 1u);
+  CHECK_EQ(policy_smoke_temp_raw(-53), 69u);
+  CHECK_EQ(policy_smoke_temp_raw(-52), 70u);
+  CHECK_EQ(policy_smoke_temp_raw(-3), 79u);
+  CHECK_EQ(policy_smoke_temp_raw(-2), 80u);
+  CHECK_EQ(policy_smoke_temp_raw(0), 80u);
+  CHECK_EQ(policy_smoke_temp_raw(227), 125u);
+  CHECK_EQ(policy_smoke_temp_raw(228), 126u);
+  CHECK_EQ(policy_smoke_temp_raw(867), 253u);
+  CHECK_EQ(policy_smoke_temp_raw(868), 254u);
+}
+
 /* ---------------------------------------------------------------- ctr_log.c */
 
 static uint32_t expected_ctr_word(uint32_t block)
@@ -778,6 +852,7 @@ int main(void)
   RUN(test_crc16_check_value);
   RUN(test_plain_layout);
   RUN(test_plain_humidity_and_tamper_flags);
+  RUN(test_plain_climate);
   RUN(test_plain_masks_reserved_bits);
   RUN(test_frame);
   RUN(test_parse_downlink_valid);
@@ -793,6 +868,8 @@ int main(void)
   RUN(test_policy_uplink_flags);
   RUN(test_policy_tamper_backoff_and_calm);
   RUN(test_policy_ce82_rh_conversion);
+  RUN(test_policy_efr32_temp);
+  RUN(test_policy_smoke_temp_raw);
   RUN(test_ctr_first_boot);
   RUN(test_ctr_reboot_continues);
   RUN(test_ctr_never_backwards);

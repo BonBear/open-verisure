@@ -74,7 +74,7 @@ struct VerisureTelemetry {
     bool hasHumidity;       /**< True when humidityPct holds a valid reading */
     uint32_t counter;       /**< 32-bit persistent counter (flag 0x20), else the 16-bit seq */
     bool hasCounter;        /**< The packet carried the persistent counter (flag 0x20) */
-    float tempC;            /**< Decoded temperature in deg C (from 0xB6 packet or cached) */
+    float tempC;            /**< Decoded temperature in deg C (from 0xB6 / 0x5E packet or cached) */
     bool hasTemp;           /**< True when tempC holds a valid temperature reading */
     bool valid;             /**< True if packet passed authentication, decryption and replay check */
     uint8_t fastWakeState;  /**< Siren fast-wake state: 0 = unknown, 1 = OFF, 2 = ON */

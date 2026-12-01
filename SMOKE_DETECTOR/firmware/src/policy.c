@@ -111,6 +111,31 @@ uint8_t policy_ce82_rh_pct(uint16_t rh_x10)
   return (uint8_t)((rh_x10 + 5u) / 10u);
 }
 
+int16_t policy_efr32_temp_x10(uint16_t code, uint8_t cal_temp, uint16_t cal_adc)
+{
+  if (code > 4095u || cal_temp == 0xFFu || cal_adc == 0u || cal_adc >= 4095u) {
+    return TEMP_X10_INVALID;
+  }
+  const int32_t diff = (int32_t)cal_adc - (int32_t)code;
+  const int32_t num = diff * 78125;
+  const int32_t dt_x10 = (num >= 0) ? ((num + 23488) / 46976) : -(((-num) + 23488) / 46976);
+  return (int16_t)((int32_t)cal_temp * 10 + dt_x10);
+}
+
+uint8_t policy_smoke_temp_raw(int16_t temp_x10)
+{
+  if (temp_x10 == TEMP_X10_INVALID) {
+    return 0xFFu;
+  }
+  if (temp_x10 <= -400) {
+    return 0u;
+  }
+  if (temp_x10 >= 870) {
+    return 254u;
+  }
+  return (uint8_t)(((uint32_t)(temp_x10 + 400) + 2u) / 5u);
+}
+
 bool policy_due(uint32_t now, uint32_t deadline)
 {
   return (int32_t)(now - deadline) >= 0;

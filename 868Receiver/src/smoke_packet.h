@@ -7,7 +7,7 @@
  *   0x5D status:   rawP1 = status bits (0x01 chamber fault, 0x02 chamber dirty, 0x04 test button,
  *                  0x08 heartbeat, 0x10 hushed, 0x20 ACK, 0x40 playing, 0x80 fast_wake);
  *                  the smoke alarm itself is flags bit 0 (isOpen)
- *   0x5E climate:  rawP1 = temperature, raw * 0.5 - 40 deg C, 0xFF = none (reserved)
+ *   0x5E climate:  rawP1 = temperature, raw * 0.5 - 40 deg C (0..254), 0xFF = invalid
  *   0x5F humidity: rawP1 = relative humidity 0..100 % RH, 0xFF = invalid
  * Call smokeApply() only for IDs that are not a camera or siren (those are told by ID prefix).
  */

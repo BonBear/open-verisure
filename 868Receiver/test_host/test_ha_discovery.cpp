@@ -404,6 +404,7 @@ TEST(ha_smoke_discovery_and_state_payload) {
     bool sawPlaying = false;
     bool sawButton = false;
     bool sawHumidity = false;
+    bool sawTemperature = false;
     for (int i = 0; i < count; i++) {
         const HaEntityDef* def = haDiscoveryGetSmokeEntityDef(i);
         REQUIRE(def);
@@ -446,12 +447,20 @@ TEST(ha_smoke_discovery_and_state_payload) {
             CHECK_STR(j.get("device_class"), "humidity");
             CHECK_STR(j.get("unit_of_measurement"), "%");
             CHECK_STR(j.get("state_class"), "measurement");
+        } else if (strcmp(def->key, "temperature") == 0) {
+            sawTemperature = true;
+            CHECK_STR(j.get("name"), "Temperature");
+            CHECK_STR(j.get("device_class"), "temperature");
+            CHECK_STR(j.get("unit_of_measurement"), "°C");
+            CHECK_STR(j.get("state_class"), "measurement");
+            CHECK(strstr(payload.c_str(), "value_json.temperature_c") != nullptr);
         }
     }
     CHECK(sawSmoke);
     CHECK(sawPlaying);
     CHECK(sawButton);
     CHECK(sawHumidity);
+    CHECK(sawTemperature);
 
     // humidity_pct bounds 0 and 100 in haStateBuildPayload()
     t.humidityPct = 0;
@@ -462,6 +471,21 @@ TEST(ha_smoke_discovery_and_state_payload) {
     Json stHum100(haStateBuildPayload(t).c_str());
     REQUIRE(stHum100.ok);
     CHECK_STR(stHum100.get("humidity_pct"), "100");
+
+    // temperature_c formatting for -40.0, 0.0, 22.5, 87.0
+    static const struct { float tempC; const char* expected; } tempCases[] = {
+        { -40.0f, "-40.0" },
+        {   0.0f,   "0.0" },
+        {  22.5f,  "22.5" },
+        {  87.0f,  "87.0" },
+    };
+    for (const auto& tc : tempCases) {
+        t.hasTemp = true;
+        t.tempC = tc.tempC;
+        Json stTemp(haStateBuildPayload(t).c_str());
+        REQUIRE(stTemp.ok);
+        CHECK_STR(stTemp.get("temperature_c"), tc.expected);
+    }
 
     // The ID prefix of a camera or siren wins over the smoke marker
     t.rawP0 = 0x5D;
