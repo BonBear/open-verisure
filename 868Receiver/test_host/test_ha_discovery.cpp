@@ -402,6 +402,8 @@ TEST(ha_smoke_discovery_and_state_payload) {
     CHECK(!haDiscoveryGetSmokeEntityDef(count));
     bool sawSmoke = false;
     bool sawPlaying = false;
+    bool sawButton = false;
+    bool sawHumidity = false;
     for (int i = 0; i < count; i++) {
         const HaEntityDef* def = haDiscoveryGetSmokeEntityDef(i);
         REQUIRE(def);
@@ -431,10 +433,35 @@ TEST(ha_smoke_discovery_and_state_payload) {
             CHECK_STR(j.get("device_class"), "sound");
             CHECK_STR(j.get("payload_on"), "ON");
             CHECK_STR(j.get("payload_off"), "OFF");
+        } else if (strcmp(def->key, "button") == 0) {
+            sawButton = true;
+            CHECK_STR(j.get("name"), "Tamper");
+            CHECK_STR(j.get("device_class"), "tamper");
+            CHECK_STR(j.get("payload_on"), "ON");
+            CHECK_STR(j.get("payload_off"), "OFF");
+            CHECK_STR(j.get("entity_category"), "diagnostic");
+        } else if (strcmp(def->key, "humidity") == 0) {
+            sawHumidity = true;
+            CHECK_STR(j.get("name"), "Humidity");
+            CHECK_STR(j.get("device_class"), "humidity");
+            CHECK_STR(j.get("unit_of_measurement"), "%");
+            CHECK_STR(j.get("state_class"), "measurement");
         }
     }
     CHECK(sawSmoke);
     CHECK(sawPlaying);
+    CHECK(sawButton);
+    CHECK(sawHumidity);
+
+    // humidity_pct bounds 0 and 100 in haStateBuildPayload()
+    t.humidityPct = 0;
+    Json stHum0(haStateBuildPayload(t).c_str());
+    REQUIRE(stHum0.ok);
+    CHECK_STR(stHum0.get("humidity_pct"), "0");
+    t.humidityPct = 100;
+    Json stHum100(haStateBuildPayload(t).c_str());
+    REQUIRE(stHum100.ok);
+    CHECK_STR(stHum100.get("humidity_pct"), "100");
 
     // The ID prefix of a camera or siren wins over the smoke marker
     t.rawP0 = 0x5D;

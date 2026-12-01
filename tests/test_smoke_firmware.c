@@ -144,6 +144,35 @@ static void test_plain_layout(void)
   CHECK_EQ(p[15], 0x12u);
 }
 
+static void test_plain_humidity_and_tamper_flags(void)
+{
+  const pkt_fields_t f = {
+    .counter = 0x00000102u,
+    .flags = policy_uplink_flags(0u, LOW_BATT_MV - 1u, true),
+    .rst_cause = PKT_RST_POWER_ON,
+    .batt_pct = 10u,
+    .batt_mv = LOW_BATT_MV - 1u,
+    .diag0 = PKT_TYPE_SMOKE_HUMIDITY,
+    .diag1 = 48u,
+  };
+  uint8_t p[16];
+  pkt_build_plain("3EA8W6D6", &f, p);
+  CHECK_EQ(p[2], PKT_FLAG_TAMPER | PKT_FLAG_LOW_BATT | PKT_FLAG_CTR32);
+  CHECK_EQ(p[2] & 0x02u, 0u);  /* PKT_FLAG_SHOCK must remain 0 */
+  CHECK_EQ(p[12], 0x5Fu);
+  CHECK_EQ(p[13], 48u);
+
+  const pkt_fields_t f0 = { .counter = 1u, .diag0 = PKT_TYPE_SMOKE_HUMIDITY, .diag1 = 0u };
+  pkt_build_plain("3EA8W6D6", &f0, p);
+  CHECK_EQ(p[12], 0x5Fu);
+  CHECK_EQ(p[13], 0u);
+
+  const pkt_fields_t f100 = { .counter = 2u, .diag0 = PKT_TYPE_SMOKE_HUMIDITY, .diag1 = 100u };
+  pkt_build_plain("3EA8W6D6", &f100, p);
+  CHECK_EQ(p[12], 0x5Fu);
+  CHECK_EQ(p[13], 100u);
+}
+
 static void test_plain_masks_reserved_bits(void)
 {
   /* flags above bit 4 and reset causes above 3 must not leak into CTR32 / the cause field */
@@ -445,6 +474,91 @@ static void test_policy_wor_jitter_and_backoff(void)
   CHECK_EQ(w.empty_streak, 0u);
 }
 
+static void test_policy_uplink_flags(void)
+{
+  CHECK_EQ(policy_uplink_flags(0u, 3000u, false), 0u);
+  CHECK_EQ(policy_uplink_flags(0u, 3000u, true), PKT_FLAG_TAMPER);
+  CHECK_EQ(policy_uplink_flags(PKT_FLAG_BOOT, LOW_BATT_MV - 1u, true),
+           PKT_FLAG_BOOT | PKT_FLAG_LOW_BATT | PKT_FLAG_TAMPER);
+  CHECK_EQ(policy_uplink_flags(0u, 0u, true), PKT_FLAG_TAMPER);
+}
+
+static void test_policy_tamper_backoff_and_calm(void)
+{
+  policy_tamper_state_t st;
+  policy_tamper_init(&st);
+
+  /* First send allowed immediately; sets gap to TAMPER_MIN_GAP_S (2 s). */
+  uint32_t t = 100u;
+  CHECK(policy_tamper_can_send(&st, t));
+  policy_tamper_on_send(&st, t);
+
+  /* Exponential backoff: 2 -> 4 -> 8 -> 16 -> 32 -> 64 -> 128 -> 256 -> 300 -> 300 */
+  static const uint32_t gaps[] = { 2u, 4u, 8u, 16u, 32u, 64u, 128u, 256u, 300u, 300u };
+  for (unsigned i = 0; i < sizeof(gaps) / sizeof(gaps[0]); i++) {
+    const uint32_t g = gaps[i];
+    CHECK(!policy_tamper_can_send(&st, t + g - 1u));
+    CHECK(policy_tamper_can_send(&st, t + g));  /* pending transition fires when cooldown elapses */
+    t += g;
+    policy_tamper_on_send(&st, t);
+  }
+
+  /* Calm reset at TAMPER_CALM_S (600 s): allowed and resets next gap to TAMPER_MIN_GAP_S (2 s). */
+  CHECK(!policy_tamper_can_send(&st, t + 299u));
+  CHECK(policy_tamper_can_send(&st, t + TAMPER_CALM_S));
+  t += TAMPER_CALM_S;
+  policy_tamper_on_send(&st, t);
+  CHECK(!policy_tamper_can_send(&st, t + 1u));
+  CHECK(policy_tamper_can_send(&st, t + 2u));
+
+  /* Wrap-safe uint32_t timestamps across 0xFFFFFFFF -> 0 */
+  policy_tamper_init(&st);
+  policy_tamper_on_send(&st, 0xFFFFFFFEu);
+  CHECK(!policy_tamper_can_send(&st, 0xFFFFFFFFu));
+  CHECK(policy_tamper_can_send(&st, 0u));
+}
+
+static void test_policy_ce82_rh_conversion(void)
+{
+  /* Bench vectors */
+  CHECK_EQ(policy_ce82_rh_x10(1268u), 262u);
+  CHECK_EQ(policy_ce82_rh_pct(262u), 26u);
+  CHECK_EQ(policy_ce82_rh_x10(2343u), 590u);
+  CHECK_EQ(policy_ce82_rh_pct(590u), 59u);
+  CHECK_EQ(policy_ce82_rh_x10(2126u), 524u);
+  CHECK_EQ(policy_ce82_rh_pct(524u), 52u);
+  CHECK_EQ(policy_ce82_rh_x10(1966u), 475u);
+  CHECK_EQ(policy_ce82_rh_pct(475u), 48u);
+
+  /* Lower clamp */
+  CHECK_EQ(policy_ce82_rh_x10(0u), 0u);
+  CHECK_EQ(policy_ce82_rh_pct(0u), 0u);
+  CHECK_EQ(policy_ce82_rh_x10(409u), 0u);
+  CHECK_EQ(policy_ce82_rh_x10(410u), 0u);
+  CHECK_EQ(policy_ce82_rh_x10(411u), 0u);
+  CHECK_EQ(policy_ce82_rh_pct(0u), 0u);
+  CHECK_EQ(policy_ce82_rh_x10(412u), 1u);
+  CHECK_EQ(policy_ce82_rh_pct(1u), 0u);
+
+  /* Upper clamp */
+  CHECK_EQ(policy_ce82_rh_x10(3685u), 1000u);
+  CHECK_EQ(policy_ce82_rh_pct(1000u), 100u);
+  CHECK_EQ(policy_ce82_rh_x10(3686u), 1000u);
+  CHECK_EQ(policy_ce82_rh_x10(4095u), 1000u);
+  CHECK_EQ(policy_ce82_rh_pct(1000u), 100u);
+
+  /* Rounding */
+  CHECK_EQ(policy_ce82_rh_pct(264u), 26u);
+  CHECK_EQ(policy_ce82_rh_pct(265u), 27u);
+  CHECK_EQ(policy_ce82_rh_pct(995u), 100u);
+
+  /* Invalid */
+  CHECK_EQ(policy_ce82_rh_x10(4096u), 0xFFFFu);
+  CHECK_EQ(policy_ce82_rh_x10(0xFFFFu), 0xFFFFu);
+  CHECK_EQ(policy_ce82_rh_pct(1001u), 0xFFu);
+  CHECK_EQ(policy_ce82_rh_pct(0xFFFFu), 0xFFu);
+}
+
 /* ---------------------------------------------------------------- ctr_log.c */
 
 static uint32_t expected_ctr_word(uint32_t block)
@@ -663,6 +777,7 @@ int main(void)
 {
   RUN(test_crc16_check_value);
   RUN(test_plain_layout);
+  RUN(test_plain_humidity_and_tamper_flags);
   RUN(test_plain_masks_reserved_bits);
   RUN(test_frame);
   RUN(test_parse_downlink_valid);
@@ -675,6 +790,9 @@ int main(void)
   RUN(test_policy_batt_flags);
   RUN(test_policy_deadlines);
   RUN(test_policy_wor_jitter_and_backoff);
+  RUN(test_policy_uplink_flags);
+  RUN(test_policy_tamper_backoff_and_calm);
+  RUN(test_policy_ce82_rh_conversion);
   RUN(test_ctr_first_boot);
   RUN(test_ctr_reboot_continues);
   RUN(test_ctr_never_backwards);

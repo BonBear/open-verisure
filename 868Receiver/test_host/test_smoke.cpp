@@ -165,3 +165,51 @@ TEST(smoke_poll_and_status_mask_ack_and_track_fast_wake_and_playing) {
     CHECK_EQ(h.fastWakeState, 1);
     CHECK_EQ(h.smokeStatus, SMOKE_STATUS_HEARTBEAT);
 }
+
+TEST(smoke_humidity_bounds_and_tamper_state_across_packets) {
+    // Bounds: 0 -> 0, 100 -> 100, 101..254 -> clamped to 100, 0xFF -> keeps prior / leaves unset
+    VerisureTelemetry h0 = mk(SMOKE_TYPE_HUMIDITY, 0);
+    smokeApply(h0, nullptr);
+    CHECK(h0.hasHumidity);
+    CHECK_EQ(h0.humidityPct, 0);
+
+    VerisureTelemetry h100 = mk(SMOKE_TYPE_HUMIDITY, 100);
+    smokeApply(h100, nullptr);
+    CHECK(h100.hasHumidity);
+    CHECK_EQ(h100.humidityPct, 100);
+
+    for (uint8_t raw = 101; raw < 255; raw++) {
+        VerisureTelemetry hClamp = mk(SMOKE_TYPE_HUMIDITY, raw);
+        smokeApply(hClamp, nullptr);
+        CHECK(hClamp.hasHumidity);
+        CHECK_EQ(hClamp.humidityPct, 100);
+    }
+
+    SensorRecord r = record(h100);
+    VerisureTelemetry hInv = mk(SMOKE_TYPE_HUMIDITY, 0xFF);
+    smokeApply(hInv, &r);
+    CHECK(hInv.hasHumidity);
+    CHECK_EQ(hInv.humidityPct, 100);
+
+    // 0x5C (isButton=true) -> 0x5F (isButton=false) -> 0x5C retains humidityPct and updates isButton
+    VerisureTelemetry p1 = mk(SMOKE_TYPE_POLL, SMOKE_STATUS_HEARTBEAT);
+    p1.isButton = true;
+    smokeApply(p1, nullptr);
+    CHECK(p1.isButton);
+    r = record(p1);
+
+    VerisureTelemetry h48 = mk(SMOKE_TYPE_HUMIDITY, 48);
+    h48.isButton = false;
+    smokeApply(h48, &r);
+    CHECK(!h48.isButton);
+    CHECK(h48.hasHumidity);
+    CHECK_EQ(h48.humidityPct, 48);
+    r = record(h48);
+
+    VerisureTelemetry p2 = mk(SMOKE_TYPE_POLL, SMOKE_STATUS_HEARTBEAT);
+    p2.isButton = true;
+    smokeApply(p2, &r);
+    CHECK(p2.isButton);
+    CHECK(p2.hasHumidity);
+    CHECK_EQ(p2.humidityPct, 48);
+}

@@ -629,6 +629,21 @@ TEST(web_api_status_lists_the_sensors) {
     CHECK(r.bodyHas("{\"id\":\"2S5F0001\",\"camera\":false,\"siren\":true,\"smoke\":false,\"seq\":77,"));
     CHECK(!r.bodyHas("temperature_c"));
     CHECK(r.bodyHas("\"last_seen_sec\":0,"));
+
+    // Smoke sensor with hasHumidity == true emits "humidity_pct":48; false omits it
+    strcpy(g_rec.lastTelem.deviceId, "5MKE0001");
+    g_rec.lastTelem.isSmoke = true;
+    g_rec.lastTelem.hasHumidity = true;
+    g_rec.lastTelem.humidityPct = 48;
+    r = get("/api/status");
+    REQUIRE(r.code == 200);
+    CHECK(r.bodyHas("\"smoke\":true,"));
+    CHECK(r.bodyHas("\"humidity_pct\":48,"));
+
+    g_rec.lastTelem.hasHumidity = false;
+    r = get("/api/status");
+    REQUIRE(r.code == 200);
+    CHECK(!r.bodyHas("humidity_pct"));
 }
 
 /* ---- /api/save -------------------------------------------------------------------------------- */

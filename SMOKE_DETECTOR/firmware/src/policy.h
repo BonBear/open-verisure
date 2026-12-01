@@ -46,6 +46,31 @@ dcdc_action_t policy_dcdc(dcdc_state_t *st, bool dcdc_ok, uint16_t mv);
 /* Adds PKT_FLAG_LOW_BATT for a reading below LOW_BATT_MV (mv = 0: no reading yet, no flag). */
 uint8_t policy_batt_flags(uint8_t flags, uint16_t mv);
 
+/* Combines policy_batt_flags(base_flags, batt_mv) with PKT_FLAG_TAMPER when tampered. */
+uint8_t policy_uplink_flags(uint8_t base_flags, uint16_t batt_mv, bool tampered);
+
+/* Tamper anti-flood exponential backoff (2 s -> 4 s -> ... -> 300 s, calm reset at 600 s). */
+#define TAMPER_MIN_GAP_S  2u
+#define TAMPER_MAX_GAP_S  300u
+#define TAMPER_CALM_S     600u
+
+typedef struct {
+  bool     has_sent;
+  uint32_t last_send_s;
+  uint32_t current_gap_s;
+} policy_tamper_state_t;
+
+void policy_tamper_init(policy_tamper_state_t *st);
+bool policy_tamper_can_send(policy_tamper_state_t *st, uint32_t now_s);
+void policy_tamper_on_send(policy_tamper_state_t *st, uint32_t now_s);
+
+/* CE82 (SHT3x-ARP analog ratiometric RH) conversion from 12-bit ADC code (0..4095).
+ * Returns tenths of % RH in [0, 1000], or 0xFFFFu when code > 4095u. */
+uint16_t policy_ce82_rh_x10(uint16_t code);
+
+/* Rounds tenths of % RH [0, 1000] to whole % [0, 100], or 0xFFu when rh_x10 > 1000u. */
+uint8_t policy_ce82_rh_pct(uint16_t rh_x10);
+
 /* True once the RTCC tick counter has reached deadline (wrap-safe up to half the counter range). */
 bool policy_due(uint32_t now, uint32_t deadline);
 

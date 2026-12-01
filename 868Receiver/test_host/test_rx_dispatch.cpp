@@ -729,3 +729,54 @@ TEST(rx_dispatch_cross_room_hush_mutes_and_cancels_play) {
     handleRadioFrame(frame(packet(S1, 0x13, SMOKE_TYPE_STATUS, 0x00, 0x01 /* alarm */)));
     CHECK(downlinkHasPendingSmokePlay(S2));
 }
+
+TEST(rx_dispatch_smoke_tamper_and_humidity_flow) {
+    boot();
+    const char* const SMK = "5MKE0010";
+    const char* const SMK_EARLY = "5MKE0011";
+
+    // Encrypted 0x5F before first 0x5C classifies as smoke, emits humidityPct, sends no DL
+    handleRadioFrame(frame(packet(SMK_EARLY, 0x100, SMOKE_TYPE_HUMIDITY, 59)));
+    REQUIRE(g_published.size() == 1);
+    CHECK(g_published.back().isSmoke);
+    CHECK(g_published.back().hasHumidity);
+    CHECK_EQ(g_published.back().humidityPct, 59);
+    CHECK(g_tx.empty());
+
+    // Encrypted 0x5D and 0x5C with flags = 0x24 (CTR32 | TAMPER) set isSmoke && isButton
+    handleRadioFrame(frame(packet(SMK, 0x100, SMOKE_TYPE_STATUS, 0x00, 0x04 /* tamper */)));
+    REQUIRE(g_published.size() == 2);
+    CHECK(g_published.back().isSmoke);
+    CHECK(g_published.back().isButton);
+    CHECK(g_tx.empty());
+
+    g_tx.clear();
+    handleRadioFrame(frame(packet(SMK, 0x101, SMOKE_TYPE_POLL,
+                                  SMOKE_STATUS_HEARTBEAT | SMOKE_STATUS_TEST | SMOKE_STATUS_ACK,
+                                  0x04 /* tamper */)));
+    REQUIRE(g_published.size() == 3);
+    CHECK(g_published.back().isSmoke);
+    CHECK(g_published.back().isButton);
+    CHECK_EQ(g_published.back().smokeStatus, SMOKE_STATUS_HEARTBEAT | SMOKE_STATUS_TEST);
+    CHECK_EQ(g_tx.size(), 1u);
+
+    // Encrypted 0x5F after 0x5C preserves smokeStatus (masks TEST/ACK), emits humidityPct, sends no DL
+    g_tx.clear();
+    handleRadioFrame(frame(packet(SMK, 0x102, SMOKE_TYPE_HUMIDITY, 48, 0x04 /* tamper */)));
+    REQUIRE(g_published.size() == 4);
+    CHECK(g_published.back().isSmoke);
+    CHECK(g_published.back().isButton);
+    CHECK_EQ(g_published.back().smokeStatus, SMOKE_STATUS_HEARTBEAT);
+    CHECK(g_published.back().hasHumidity);
+    CHECK_EQ(g_published.back().humidityPct, 48);
+    CHECK(g_tx.empty());
+
+    // Subsequent 0x5C preserves humidityPct and clears tamper when flags = 0x20
+    handleRadioFrame(frame(packet(SMK, 0x103, SMOKE_TYPE_POLL, SMOKE_STATUS_HEARTBEAT, 0x00)));
+    REQUIRE(g_published.size() == 5);
+    CHECK(g_published.back().isSmoke);
+    CHECK(!g_published.back().isButton);
+    CHECK(g_published.back().hasHumidity);
+    CHECK_EQ(g_published.back().humidityPct, 48);
+    CHECK_EQ(g_tx.size(), 1u);
+}

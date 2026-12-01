@@ -404,6 +404,7 @@ static void handleApiStatus() {
             snprintf(tbuf, sizeof(tbuf), "%.1f", rec->tempC);
             json += "\"temperature_c\":" + String(tbuf) + ",";
         }
+        if (rec->lastTelem.hasHumidity) json += "\"humidity_pct\":" + String(rec->lastTelem.humidityPct) + ",";
         json += "\"seq\":" + String(rec->lastTelem.counter) + ",";
         json += "\"magnet\":" + String(rec->lastTelem.isOpen ? "true" : "false") + ",";
         json += "\"shock\":" + String(rec->lastTelem.isShock ? "true" : "false") + ",";
