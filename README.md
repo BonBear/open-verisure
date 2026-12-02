@@ -25,6 +25,7 @@ it into **Home Assistant** through an **ESP32-S2 + CC1101 gateway**: local, no c
 | **Motion camera** | [`MD_CAM/`](MD_CAM/README.md) | Verisure `GW MD CAM2`: CC1110F32 + Blackfin BF512 + OV7955 + IR flash + PIR | ✅ Working: alarm pictures, deltas, IR flash in the dark, PM2 sleep; e2e verified |
 | **Siren** | [`SIREN/`](SIREN/README.md) | Verisure `GW-SI`: TI MSP430F149 + CC1101 (26 MHz) + OKI L22901-707 | ✅ Working: RF telemetry, downlink `0xA0`/`0xA1`, 6 HA tones (`alarm`, `ding_dong`, `chime`, `double_beep`, `beep`, `tone`), optional CC1101 WOR ~1 s "Fast Wake (Doorbell)" mode (`~21 µA` WOR / `7.6 µA` SPWD), full-volume `CN2` piezo horn + `P1.7` HV boost bench-verified |
 | **Smoke detector** | [`SMOKE_DETECTOR/`](SMOKE_DETECTOR/README.md) | Verisure `GW-SD3`: Silicon Labs EFR32FG14P231 (RAIL) + W25Q16JL + `IC301`/`IC81` optical chamber + `CE82` RH + `IC44` Hall tamper | 🚧 In progress: heartbeats (1 h), test-button events, `IC44` Hall-effect tamper, `CE82` relative humidity (`0x5F`), EFR32FG14 die temperature (`0x5E`), battery, watchdog, two-way WOR + encrypted downlink playback (selectable `IC301` voice language 0–15) + cross-room alarm, EM2 sleep (`5.7 µA` / `13.3 µA` with `fast_wake` ON, `1.7 µA` floor); automatic optical smoke trigger remaining |
+| **Siren Voice Keypad** | [`SirenVoiceKeypad/`](SirenVoiceKeypad/README.md) | Verisure `GW-SVK`: Silicon Labs EFR32BG13P532 + Si4463 (26 MHz) + MSP430FR2675 CapTIvate + 2× IS31FL3235A + NXP NFC + GD25Q128EWIG | 🔬 Research: Phase 1 & 2 read-only complete — 868.950 MHz 2-FSK (`D3 91`) confirmed, `Si4463` SPI decoded, `MSP430FR2675` keypad I2C (`0x0A`) cracked, `EFR32BG13` SWD verified (`DPIDR 0x2BA01477`, AAP `0x26E60011`) |
 | **Voicebox** | [`VOICEBOX/`](VOICEBOX/README.md) | Verisure `GW-AUD-VB`: MSP430 + Si4460 | 🔬 Research: photo-based hardware survey, bench measurements pending |
 
 ---
@@ -82,6 +83,8 @@ plain text, followed by AES-128 with a per-device key derived from one master ke
 │                         hardware docs, photos                            → SIREN/README.md
 ├── SMOKE_DETECTOR/       Smoke detector: EFR32FG14 firmware (make + RAIL),
 │                         hardware docs, photos                            → SMOKE_DETECTOR/README.md
+├── SirenVoiceKeypad/     Siren Voice Keypad research: hardware survey,
+│                         bench worksheet, photos                          → SirenVoiceKeypad/README.md
 ├── VOICEBOX/             Voicebox research: hardware survey, RE worksheet → VOICEBOX/README.md
 ├── tools/                Host & bench tools (CC1101 SPI decoder,
 │                         ESP32-C3 MSP430 ROM BSL flasher, photo prep)     → tools/esp32_msp430_bsl/README.md

@@ -1,0 +1,152 @@
+# GW-SVK Siren Voice Keypad: bench worksheet
+
+Fill in on the bench. Leave a cell empty when it has not been measured; write `n/a` when it does
+not apply. Background and part list: [README.md](../README.md).
+
+Unit: `2F48 ZCN4`  Date: ________  Tools: ______________________
+
+> **Safety rule:** Perform **Section 1 (Passive DMM)** with **all batteries removed and bench PSU
+> disconnected**. When powering the board in **Section 2**, use **4.5 V** (matching the label)
+> with a **500 mA** current limit (boot peak is ~330 mA, so 200 mA trips OCP).
+> **Do not mass-erase `EFR32BG13` or `MSP430FR2675`** until Section 3 (Saleae bus captures) is done!
+
+---
+
+## 1. Phase 0 — Passive DMM continuity (NO POWER!)
+
+### 1.1 Reference pinouts (verified from datasheets & microscope photos)
+
+* **`EFR32BG13P532HG` (QFN-48)** — Pin 1 dot = **top-left** in `images/svk_closeup_efr32bg13.jpg`
+  (counter-clockwise, 12 pins/side: 1–12 left edge going down, 13–24 bottom edge going right,
+  25–36 right edge going up, 37–48 top edge going left):
+  * Pin **1**: `PF0` / `DBG_SWCLK` (top-most pin on left edge) — **confirmed on `TC-Left` Pad 3**
+  * Pin **2**: `PF1` / `DBG_SWDIO` (2nd pin down on left edge) — **confirmed on `TC-Left` Pad 7**
+  * Pin **3**: `PF2` / `DBG_SWO` (3rd pin down on left edge)
+  * Pin **12**: `RESETn` (bottom-most pin on left edge) — **confirmed on `TC-Left` Pad 10**
+* **`MSP430FR2675` (VQFN-32 RHB)** — Pin 1 dot = **top-left** in `images/svk_closeup_msp430fr2675.jpg`
+  (counter-clockwise, 8 pins/side: 1–8 left edge going down):
+  * Pin **1**: `RST / NMI / SBWTDIO`
+  * Pin **2**: `TEST / SBWTCK`
+* **`Si4463` (`44632A`, QFN-20)** — Pin 1 dot = **bottom-left** in `images/svk_closeup_si4463.jpg`
+  (counter-clockwise, 5 pins/side):
+  * Pin **1**: `SDN` (bottom-left)
+  * Pins **6, 7, 8**: `VDD` (right edge)
+  * Pin **11**: `nIRQ` (right-most pin on top edge)
+  * Pin **12**: `SCLK`
+  * Pin **13**: `SDO` (MISO)
+  * Pin **14**: `SDI` (MOSI)
+  * Pin **15**: `nSEL` (CSn, left-most pin on top edge)
+  * Pins **16, 17**: `XOUT`, `XIN` (crystal `5RAB CMT 346`)
+
+### 1.2 Tag-Connect TC2050 footprints (`TC-Left` & `TC-Top`)
+
+Numbering convention (looking at the gold pads with the **2 alignment holes on the left** and
+**1 alignment hole on the right**, as in `images/svk_closeup_tag_connect.jpg`):
+* Top row (left → right): **1, 3, 5, 7, 9**
+* Bottom row (left → right): **2, 4, 6, 8, 10**
+
+*(Note: verify GND first with beep mode against the metal RF shield or battery negative spring.)*
+
+#### `TC-Left` (mid-left edge, `images/svk_closeup_tag_connect.jpg`)
+
+| Pad | Continuity to GND? | Goes to (IC + pin) | Assumed / Confirmed Function |
+| :--- | :--- | :--- | :--- |
+| 1 | N | pin 1 on S1 under EFR32 | `VBAT+` (`4.488 V` — **do NOT connect to 3.3 V probe!**) |
+| 2 | N | | |
+| 3 | N | EFR32 pin 1 | **Confirmed `PF0` / `SWCLK`** |
+| 4 | N | EFR32 pin 21 | GPIO / possible UART |
+| 5 | Y | `GND` | **Confirmed `GND`** |
+| 6 | N | | |
+| 7 | N | EFR32 pin 2 | **Confirmed `PF1` / `SWDIO`** |
+| 8 | N | EFR32 pin 45 | GPIO / possible UART |
+| 9 | N | EFR32 pin 9 | GPIO / possible UART |
+| 10 | N | EFR32 pin 12 | **Confirmed `RESETn`** |
+
+#### `TC-Top` (upper-left, above mounting holes)
+
+| Pad | Continuity to GND? | Goes to (IC + pin) | Assumed / Confirmed Function |
+| :--- | :--- | :--- | :--- |
+| 1 | N | | |
+| 2 | N | EFR32 pin 39, 40 | |
+| 3 | N | | |
+| 4 | N | | |
+| 5 | N | | |
+| 6 | Y | | |
+| 7 | N | | |
+| 8 | N | | |
+| 9 | N | | |
+| 10 | N | | |
+
+TC-Top looks like it is drawn out from a not populated pads for an IC
+
+#### 5-pin test pad row (next to `MX25` flash & RF shield, `images/svk_closeup_mx25_flash.jpg`, left → right)
+
+| Pad | Continuity to GND? | Goes to (IC + pin / net) | Notes |
+| :--- | :--- | :--- | :--- |
+| 1 (left) | | | |
+| 2 | N | | |
+| 3 | N | | |
+| 4 | N | | |
+| 5 (right) | N | | |
+
+### 1.3 Battery terminals
+
+| Terminal | Polarity / Continuity | Notes |
+| :--- | :--- | :--- |
+| Battery springs / pads | Identify `VBAT+` and `GND` (check against RF shield) | `6× AAA` in **3S2P** (`2` parallel banks of `3× 1.5 V` = `4.5 V` DC, see `images/svk_battery_holder.jpg`) |
+
+---
+
+## 2. Phase 1 — Active power & rail check (4.5 V, 500 mA limit)
+
+Connect bench PSU (`4.5 V`, `500 mA` OCP — boot peak ~330 mA) to `VBAT+` and `GND`. Record voltages
+with DMM (black probe on metal RF shield = `GND`). Numbers **1–7** match
+`scratch/svk_rail_measure_guide.png`:
+
+| # | Rail / Test Point | Expected | Measured (V / mA) | Notes |
+| :--- | :--- | :--- | :--- | :--- |
+| — | `VBAT+` input | `4.5 V` | `4.497 V` | Bench supply input |
+| **1** | `TC-Top` Pad 2 (`EFR32` pins 39/40) | `1.8–3.3 V` (likely `3.0` or `3.3 V`) | `3.3 V` | Easy probe point for `EFR32` rail |
+| **2** | `TC-Left` Pad 1 (`S1` pin 1) + Pads 4, 8, 9 | Pad 1 = `VBAT+`; Pads 4/8/9 = idle V | pad 1: `4.488 V`, pad 3: `3.3 V`, pad 8: `0.2–0.8 V` (fluctuating), pad 9: `3.3 V`, pad 10: `4.24 V` | **Do NOT connect Pad 1 or Pad 10 to 3.3 V probe** |
+| **3** | `MSP430FR2675` VCC (brown cap above chip) | `1.8–3.6 V` | 3.3V | One end `0 V` (GND), other = `VCC` |
+| **4** | `EFR32BG13` VDD (brown cap next to chip) | `1.8–3.3 V` (should match #1) | 3.3V | One end `0 V` (GND), other = `VDD` |
+| **5** | `MX25...` flash VCC (pin 8 / cap by RF shield) | `1.8 V` or `3.0–3.3 V` | 1.826V | **Check voltage before clipping!** |
+| **6** | `GD25Q128EWIG` flash VCC (pin 8 / cap) | `2.7–3.6 V` | 3.3V | Confirm before any SPI clip |
+| **7** | `Si4463` VDD (caps left of chip / pins 6–8) | `1.8–3.6 V` | 3.3V | One end `0 V` (GND), other = `VDD` |
+| — | Boot peak current (4.5 V) | ~330 mA (observed) | 379mA (max) (boot peak)  | Needed > 200 mA limit (500 mA OK) |
+| — | Idle current (4.5 V, no keys pressed) | µA–low mA |6.14mA | Wait ~10–30 s after boot |
+| — | Current while touching keypad / LEDs lit | mA | 437mA | Note if LEDs light up or speaker beeps |
+
+---
+
+## 3. Phase 1 — Live bus sniffing (Saleae, stock firmware intact!)
+
+1. **`Si4463` SPI at power-up:**
+   - **CONFIRMED (2026-12-02, Saleae Logic 4 @ 12 MS/s, Otii `4.5 V / 0.8 A`):**
+     * Shared SPI bus with `GD25Q128EWIG` (`9F -> C8 40 18`, `"GATO"` read at `t=+22 ms`, `3 MHz` SCLK). Convenient test pads sit directly beside `GD25Q128EWIG`: Pin 2 = `MISO`/`SDO`, Pin 5 = `MOSI`/`SDI`, Pin 6 = `SCLK` (Pin 1 pad is Flash `CS#`, not `Si4463 nSEL`).
+     * `Si4463` wakes at `t=+2.6 s` (`1,475` clean `nSEL` transactions), clocked at **`9.6 MHz`** (`38.4 MHz / 4`).
+     * `PART_INFO (0x01)` confirms **`Si4463` rev C2A** (`0x22`, `ROMID 0x06`), followed by Silabs ROM patch upload (8-byte chunks + `0x44` CTS polling), `SET_PROPERTY` init (`FREQ_CONTROL INTE = 0x41` → **26 MHz crystal**), and 20-byte TX FIFO frames.
+2. **`MSP430FR2675` ↔ `EFR32BG13` keypad bus:**
+   - **CONFIRMED (2026-12-02, Saleae Logic 4 @ 12 MS/s, Otii `4.5 V / 0.8 A`):**
+     * **I2C** on `MSP430FR2675` **Pin 9 (`P1.2 / UCB0SDA`)** and **Pin 10 (`P1.3 / UCB0SCL`)**, 7-bit slave address **`0x0A`** (`859` transactions).
+     * Framing: `[CMD] [SUB/LEN] [PAYLOAD...] [CRC16]`. Boot init (`t=+2.57–2.66 s`): polls `01 01 16 B8`, reads/writes config (`03`/`04`), enables touch (`05 02 01 00 1B 93`).
+     * Key polling: `EFR32BG13` writes `02 02 FF FF D1 C8` and reads 6 bytes containing a **16-bit touch bitmask**: `02 01 00 00 25 59` (idle `0x0000`), `02 01 40 00 69 35` (`0x0040`), `02 01 00 02 4B 62` (`0x0200`), `02 01 20 00 03 6F` (`0x0020`). Stock `MSP430FR2675` CapTIvate firmware can be reused untouched!
+3. **Gateway 868.950 MHz `sniff`:**
+   - **CONFIRMED (2026-12-01 & re-verified 2026-12-02, `COM9` `lolin_s2_mini_eval`, Otii `4.5 V / 0.8 A`, 15 s boot capture):**
+     * **4 strong frames received** on `CC1101#1` (`868.950 MHz` 2-FSK 38.4 kBaud `D3 91`), `RSSI -38 to -56 dBm`, `LQI 56–62`, `fe = -41.3 kHz`!
+     * Timestamps after power-on: `t=+4.0s`, `+5.6s` (`+1.65s`), `+7.6s` (`+1.99s`), `+11.6s` (`+4.01s`) (hub search / boot announcement with exponential backoff).
+     * Identical 20-byte prefix (except byte 2: `29`/`35`/`21`/`2D`): `EC F1 xx 99 A9 EA 99 DB 15 85 2D B0 5E A1 99 51 4C 5A 76 DC ...`
+     * Otii boot/active current at `4.5 V`: inrush peak `309.6–391.4 mA`, `t=1–2s` `~3.3–5.8 mA`, `t=3–14s` `~82–120 mA` mean (LEDs + `Si4463` TX peaks up to `220 mA`).
+
+---
+
+## 4. Phase 2 — SWD probe (read-only first!)
+
+Once `EFR32BG13` SWD pads (`VDD`, `GND`, `SWCLK`, `SWDIO`, `RESETn`) are confirmed in Section 1.2:
+
+| Check | Result |
+| :--- | :--- |
+| Probe (`Pi Debug Probe` / OpenOCD / pyOCD) | Raspberry Pi Debug Probe (`D` port: Orange `SWCLK` → `TC-Left` Pad 3, Yellow `SWDIO` → Pad 7, Black `GND` → `BAT-`/Pad 5; **do NOT connect Pad 1 `4.49 V` or Pad 10 `4.24 V`**), `pyOCD` `DebugPort.connect()` @ 100 kHz |
+| `DPIDR` read | **`0x2BA01477`** (confirmed 2026-12-02 in `0.01 s`, read-only) |
+| AAP / Debug lock state | **`AP[0] IDR = 0x26E60011`** (Silicon Labs Series 1 AAP — **debug-locked**, recoverable via `AAP DEVICE_ERASE`, **NOT erased yet**) |
+| `GD25Q128EWIG` dump (optional, 3.3 V) | Pending |
