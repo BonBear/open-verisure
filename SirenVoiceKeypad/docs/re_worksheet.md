@@ -150,3 +150,29 @@ Once `EFR32BG13` SWD pads (`VDD`, `GND`, `SWCLK`, `SWDIO`, `RESETn`) are confirm
 | `DPIDR` read | **`0x2BA01477`** (confirmed 2026-12-02 in `0.01 s`, read-only) |
 | AAP / Debug lock state | **`AP[0] IDR = 0x26E60011`** (Silicon Labs Series 1 AAP — **debug-locked**, recoverable via `AAP DEVICE_ERASE`, **NOT erased yet**) |
 | `GD25Q128EWIG` dump (optional, 3.3 V) | Pending |
+
+---
+
+## 5. Confirmed `EFR32BG13P532HG` peripheral pin map (2026-12-03, passive DMM)
+
+Verified by unpowered DMM continuity against `EFR32BG13P532HG` (QFN-48, Pin 1 = top-left):
+
+| Function | Peripheral Pin / Pad | `EFR32` Pin | `EFR32BG13` Port / Route | Notes |
+| :--- | :--- | :---: | :--- | :--- |
+| **SWD `SWCLK`** | `TC-Left` Pad 3 | **1** | `PF0` (`DBG_SWCLK`) | Verified `0x2BA01477` |
+| **SWD `SWDIO`** | `TC-Left` Pad 7 | **2** | `PF1` (`DBG_SWDIO`) | Verified `0x2BA01477` |
+| **LED drivers `SDA`** | Both `IS31FL3235A` pin 34 | **5** | `PF4` (`I2C1`/`I2C0` LOC28) | Via `100 Ω` series resistor; both chips tied together |
+| **LED drivers `SCL`** | Both `IS31FL3235A` pin 35 | **6** | `PF5` (`I2C1`/`I2C0` LOC28) | Via `100 Ω` series resistor; both chips tied together |
+| **LED drivers `SDB`** | Both `IS31FL3235A` pin 29 | — | *(not directly on EFR32)* | Both chips tied together; likely tied to `3.3 V` or transistor/RC |
+| **Tamper + battery-door** | Both switches + `TC-Left` Pad 9 | **9** | Shared net (`3.3 V` idle) | Confirm exact GPIO vs `RFVDD` against datasheet before firmware |
+| **`RESETn`** | `TC-Left` Pad 10 | **12** | `RESETn` | Measured `4.24 V` active — do NOT connect to 3.3 V probe |
+| **`GD25Q128` `CS#`** | `GD25Q128EWIG` pin 1 gold pad | **24** | `PD15` (GPIO out) | Shared SPI flash chip select |
+| **Shared SPI `MOSI`** | `GD25Q128` pin 5 / `Si4463` pin 14 (`SDI`) | **25** | `PA0` (`USART0_TX`, LOC0) | Shared SPI (`GD25Q128` + `Si4463`) |
+| **Shared SPI `MISO`** | `GD25Q128` pin 2 / `Si4463` pin 13 (`SDO`) | **26** | `PA1` (`USART0_RX`, LOC0) | Shared SPI (`GD25Q128` + `Si4463`) |
+| **Shared SPI `SCLK`** | `GD25Q128` pin 6 / `Si4463` pin 12 (`SCLK`) | **27** | `PA2` (`USART0_CLK`, LOC0) | Shared SPI (`GD25Q128` + `Si4463`) |
+| **`Si4463` `nSEL`** | `Si4463` pin 15 | **28** | `PA3` (`USART0_CS`, LOC0) | `Si4463` chip select |
+| **`Si4463` `nIRQ`** | `Si4463` pin 11 | **29** | `PA4` (EXTI) | `Si4463` interrupt |
+| **`Si4463` `SDN`** | `Si4463` pin 1 | **30** | `PA5` (GPIO out) | `Si4463` shutdown (active high) |
+| **RF / Digital `GND`** | Metal RF shield & antennas | **37** | `VREGVSS` | Not directly shorted to `BAT-` (reverse-polarity FET / shunt) |
+| **`MSP430` keypad `SDA`** | `MSP430FR2675` pin 9 (`UCB0SDA`) | **47** | `PC10` (`I2C0_SDA`, LOC15) | Via `100 Ω` series resistor; I2C slave `0x0A` |
+| **`MSP430` keypad `SCL`** | `MSP430FR2675` pin 10 (`UCB0SCL`) | **48** | `PC11` (`I2C0_SCL`, LOC15) | I2C slave `0x0A` |
