@@ -1,0 +1,105 @@
+# Verisure Siren Voice Keypad GW-SVK (research)
+
+Photo-based hardware survey and reverse-engineering plan for the Verisure Siren Voice Keypad
+**GW-SVK** (before DMM/bench measurements). Bench measurements go in
+[docs/re_worksheet.md](docs/re_worksheet.md); the cross-device overview is in
+[documentation/device_survey.md](../documentation/device_survey.md).
+
+Everything below comes from the photos in [docs/images/](docs/images/) and visual PCB inspection. "Confirmed" means
+the marking, silkscreen, or physical part can be read directly; everything else is marked as an
+assumption to verify on the bench.
+
+## Unit data (from the label)
+
+| Field | Value |
+| :--- | :--- |
+| Model | `GW-SVK` (Siren Voice Keypad) |
+| Serial (device ID) | `2F48 ZCN4` |
+| Part No / Date | `131179 5B 01` / `240106` |
+| Certifications | EN 50131-3 / EN 50131-4 Class II, Grade 2; EN 50131-6 PS Type C; SSF 1014 Larmklass R |
+| Maker | Telecom Design (Canéjan, France), Manufactured in China |
+| Power | `4.5 V` DC (3× 1.5 V batteries) |
+| PCB | `SVK_V13L 20210625`, date code `4823` (week 48, 2023) |
+
+## Main parts
+
+| Ref | Marking | Identification | Status |
+| :--- | :--- | :--- | :--- |
+| Main MCU | `EFR32 BG13P532HG 2337D010JN` (QFN-48) | **Silicon Labs EFR32BG13P532F512GM48** (Blue Gecko Series 1, ARM Cortex-M4F, 512 KB flash, 64 KB RAM, 2.4 GHz BLE). Same Series 1 family & Gecko SDK 4.4.6 / SWD toolchain as `GW-SD3`. | Confirmed |
+| Sub-GHz radio | `44632A C023WG 2342` (QFN-20) | **Silicon Labs Si4463** rev C2A EZRadioPRO sub-GHz transceiver (868 MHz, up to +20 dBm, SPI). Same family as `GW-AUD-VB` (`Si4460`). | Confirmed |
+| Si4463 crystal | `5RAB CMT 346` (4-pad metal can) | 26 MHz or 30 MHz crystal routed to Si4463 pins 16–17 (`XOUT`/`XIN`). | Measure on bench |
+| Touch MCU | `MSP430 FR2675 TI 398A AXVT G4` (VQFN-32 RHB) | **TI MSP430FR2675** FRAM MCU with CapTIvate™ capacitive touch sensing for the front keypad pads. | Confirmed |
+| LED drivers (×2) | `Y3709 3235A` (QFN-36) | **2× ISSI IS31FL3235A** 28-channel I2C PWM LED drivers for keypad backlight and status LEDs. | Confirmed |
+| NFC / RFID reader | `NXP 96403 04 06 ZSD252` (HVQFN-32) | **NXP CLRC663 / MFRC630** family 13.56 MHz NFC/RFID frontend, paired with crystal `5RAE CMT 346` (likely 27.12 MHz) and the large front-side PCB loop antenna (for Verisure StarKey / RFID tags). | Very likely; confirm via SPI/I2C |
+| External flash #1 | `GigaDevice PM2332 25Q128EWIG C060652` (WSON-8) | **GigaDevice GD25Q128EWIG**, 128 Mbit (**16 MB**), **2.7–3.6 V** SPI NOR flash (next to `EFR32BG13`; likely voice prompts / audio clips). | Confirmed |
+| External flash #2 | `MX25 ...163...` (WSON-8, next to RF shield) | **Macronix MX25** 16 Mbit (2 MB) SPI NOR flash (likely belongs to the module under the metal RF shield). | Confirm voltage & marking |
+| RF switch | `S54` (DFN-6/8, next to `EFR32BG13`) | 2.4 GHz RF switch / antenna switch on coplanar waveguide trace. | Visually traced |
+| Metal RF shield | Unlabelled shield can (bottom-left) | Likely DECT/ULE voice module or audio DSP, with dedicated wire antenna, `MX25` flash, and `2R2` power inductor (boost/Class-D amp) nearby. | Unknown; check rails & activity |
+| Speaker | Large round speaker in front housing, 2-pin red/black JST | Siren / voice / keypad chime speaker. | Confirmed |
+| Microphone | MEMS mic on front edge + foam acoustic gasket on back (near `Si4463`) | Voice microphone. | Confirmed |
+| Tamper switch | Edge-mounted plunger switch (bottom-left of back side) | Wall / housing tamper switch. | Confirmed |
+| Debug footprints | 2× 10-pin **Tag-Connect TC2050** footprints (`TC-Left` mid-left edge, `TC-Top` upper-left) + 5-pin test pad row next to `MX25` | Standard factory programming/debug pads (`EFR32BG13` SWD, `MSP430FR2675` SBW, and shield module). | Map by continuity |
+
+## Why start with `GW-SVK` before `GW-AUD-VB`
+
+1. **High system value:** Adds a physical wall keypad with PIN entry, RFID/NFC tag reader, status
+   LEDs, and indoor siren/chimes to OpenVerisure.
+2. **Existing toolchain:** `EFR32BG13` uses the same ARM Cortex-M4F Gecko SDK 4.4.6 + Raspberry Pi
+   Debug Probe SWD setup already working for the `GW-SD3` smoke detector.
+3. **Shared radio driver:** Writing the `Si446x` 868.950 MHz 2-FSK (`D3 91`) driver for `Si4463`
+   also covers the `Si4460` in `GW-AUD-VB`.
+4. **3.3 V external flash & standard debug pads:** `GD25Q128EWIG` is 2.7–3.6 V (unlike Voicebox's
+   1.8 V-only `W25Q16DW`), and the board has standard Tag-Connect TC2050 footprints.
+
+## Reverse-engineering plan
+
+> **Important:** Do **not** erase or unlock `EFR32BG13` (or touch `MSP430FR2675`) until Phase 1
+> bus captures are complete! Sniffing the stock firmware gives us the exact `Si4463` RF init
+> sequence and the `MSP430FR2675` ↔ `EFR32BG13` keypad protocol so we can reuse the stock
+> CapTIvate touch firmware untouched.
+
+1. **Phase 0 (Passive DMM, power disconnected):**
+   - Check battery input polarity and rail continuity (`4.5 V` input → `3.3 V` / `3.0 V` / `1.8 V`
+     regulators).
+   - Map `TC-Left` and `TC-Top` (Tag-Connect TC2050 10-pin pads) to `EFR32BG13` SWD (`PF0` pin 1,
+     `PF1` pin 2, `PF2` pin 3, `RESETn` pin 12) and `MSP430FR2675` SBW (`RST/SBWTDIO` pin 1,
+     `TEST/SBWTCK` pin 2).
+   - Map `Si4463` SPI (`nIRQ` pin 11, `SCLK` pin 12, `SDO` pin 13, `SDI` pin 14, `nSEL` pin 15,
+     `SDN` pin 1) to `EFR32BG13` / test vias.
+2. **Phase 1 (Active read-only at 4.5 V via PS3005D / Otii Arc, current limit 200 mA):**
+   - Measure rail voltages (`EFR32BG13` VDD, `Si4463` VDD, `MSP430FR2675` VDD, `GD25Q128E` VCC,
+     `MX25` VCC) and idle / touch / TX current.
+   - Sniff `Si4463` SPI at power-up with Saleae and decode with
+     `python tools/si446x_spi_decode.py capture.csv` (confirms crystal frequency and 868.950 MHz
+     register config).
+   - Sniff `MSP430FR2675` ↔ `EFR32BG13` (I2C/UART/SPI) while pressing keys on the front panel.
+   - Listen on 868.950 MHz with the gateway (`sniff`) when pressing keys / presenting an RFID tag.
+3. **Phase 2 (SWD check & flash dump):**
+   - Connect Pi Debug Probe to `EFR32BG13` SWD (`read-only` probe first — check `DPIDR` and AAP
+     lock state, do not mass-erase yet).
+   - Optionally dump `GD25Q128EWIG` (3.3 V) to inspect stored voice prompts.
+4. **Phase 3 (OpenVerisure firmware — incremental):**
+   - Bring up `EFR32BG13` + `Si4463` 868.950 MHz AES-128 KDF link to gateway.
+   - Add `MSP430FR2675` keypad input + `IS31FL3235A` LED feedback + tamper/battery telemetry.
+   - Add NXP `CLRC663`/`MFRC630` RFID/NFC tag reading + speaker chimes/siren.
+
+## Photos
+
+Photos with GPS/EXIF metadata removed and downscaled to 3264 px live in [docs/images/](docs/images/):
+
+* [docs/images/svk_board_back.jpg](docs/images/svk_board_back.jpg): back (component) side — `EFR32BG13`, `Si4463`, `MSP430FR2675`, NXP NFC, 2× `IS31FL3235A`, `GD25Q128EWIG`, `MX25`, RF shield, Tag-Connect footprints.
+* [docs/images/svk_board_front.jpg](docs/images/svk_board_front.jpg): front (keypad) side — capacitive touch pads, LEDs, NFC loop antenna, PCB revision `SVK_V13L 20210625`.
+* [docs/images/svk_board_front_in_housing.jpg](docs/images/svk_board_front_in_housing.jpg): front side seated in housing with speaker at top.
+* [docs/images/svk_housing_speaker.jpg](docs/images/svk_housing_speaker.jpg): speaker enclosure and wiring inside housing.
+* [docs/images/svk_housing_label.jpg](docs/images/svk_housing_label.jpg): back cover rating label (`GW-SVK`, S/N `2F48 ZCN4`, `4.5 V`).
+* [docs/images/svk_battery_holder.jpg](docs/images/svk_battery_holder.jpg): 6× AAA battery holder wired as 3S2P (two parallel 4.5 V banks).
+* [docs/images/svk_closeup_efr32bg13.jpg](docs/images/svk_closeup_efr32bg13.jpg): `EFR32BG13P532HG` main MCU (Pin 1 dot top-left).
+* [docs/images/svk_closeup_si4463.jpg](docs/images/svk_closeup_si4463.jpg), [docs/images/svk_closeup_si4463_mic.jpg](docs/images/svk_closeup_si4463_mic.jpg): `Si4463` (`44632A`) sub-GHz radio, `5RAB CMT 346` crystal, and microphone acoustic port.
+* [docs/images/svk_closeup_msp430fr2675.jpg](docs/images/svk_closeup_msp430fr2675.jpg): `MSP430FR2675` CapTIvate capacitive touch MCU.
+* [docs/images/svk_closeup_is31fl3235a_1.jpg](docs/images/svk_closeup_is31fl3235a_1.jpg), [docs/images/svk_closeup_is31fl3235a_2.jpg](docs/images/svk_closeup_is31fl3235a_2.jpg): the two `IS31FL3235A` (`Y3709 3235A`) I2C LED drivers.
+* [docs/images/svk_closeup_nxp_nfc.jpg](docs/images/svk_closeup_nxp_nfc.jpg): NXP `96403 / ZSD252` NFC/RFID frontend and `5RAE CMT 346` crystal.
+* [docs/images/svk_closeup_gd25q128e.jpg](docs/images/svk_closeup_gd25q128e.jpg): `GD25Q128EWIG` 16 MB (2.7–3.6 V) SPI NOR flash.
+* [docs/images/svk_closeup_mx25_flash.jpg](docs/images/svk_closeup_mx25_flash.jpg): `MX25` 2 MB SPI NOR flash and 5-pin test pad row next to the RF shield.
+* [docs/images/svk_closeup_rf_switch_s54.jpg](docs/images/svk_closeup_rf_switch_s54.jpg): `S54` RF switch and 2.4 GHz matching network next to `EFR32BG13`.
+* [docs/images/svk_closeup_tamper_switch.jpg](docs/images/svk_closeup_tamper_switch.jpg): wall/housing tamper switch.
+* [docs/images/svk_closeup_tag_connect.jpg](docs/images/svk_closeup_tag_connect.jpg): 10-pin Tag-Connect TC2050 footprint (`TC-Left`).
