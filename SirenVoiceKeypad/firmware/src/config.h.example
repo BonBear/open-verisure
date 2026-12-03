@@ -1,0 +1,37 @@
+/**
+ * @file config.h.example
+ * @brief Template Configuration for GW-SVK Siren Voice Keypad (EFR32BG13)
+ *
+ * COPY THIS FILE TO `config.h` IN THIS DIRECTORY:
+ *   cp src/config.h.example src/config.h
+ *
+ * OR AUTOMATICALLY GENERATE `config.h` USING derive_key.py:
+ *   1. Configure MASTER_KEY_HEX in `868Receiver/src/secrets.h`
+ *   2. Run: python derive_key.py --id 2F48ZCN4 -w -o SirenVoiceKeypad/firmware/src/config.h
+ *
+ * NOTE: `config.h` is git-ignored and will never be committed to the repository,
+ * keeping your device-specific encryption keys and serial numbers private.
+ */
+
+#ifndef CONFIG_H
+#define CONFIG_H
+
+#include <stdint.h>
+
+/**
+ * @def DEVICE_ID
+ * @brief 8-character ASCII identifier for this keypad node.
+ */
+#define DEVICE_ID "SAMPLE01"
+
+/**
+ * @brief 16-byte (128-bit) unique AES-128 encryption key for this device.
+ *
+ * Below is a standard NIST AES test vector key for development/CI builds only:
+ */
+static const __code uint8_t DEVICE_AES_KEY[16] = {
+    0x2B, 0x7E, 0x15, 0x16, 0x28, 0xAE, 0xD2, 0xA6,
+    0xAB, 0xF7, 0x15, 0x88, 0x09, 0xCF, 0x4F, 0x3C
+};
+
+#endif /* CONFIG_H */

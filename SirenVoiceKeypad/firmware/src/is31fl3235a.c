@@ -1,0 +1,99 @@
+#include "is31fl3235a.h"
+
+#include <string.h>
+
+#include "board.h"
+#include "em_cmu.h"
+#include "em_gpio.h"
+#include "em_i2c.h"
+
+#define IS31_I2C_TIMEOUT 50000u
+
+static bool i2c0_write(uint8_t addr7, const uint8_t *buf, uint16_t len)
+{
+  I2C_TransferSeq_TypeDef seq;
+  memset(&seq, 0, sizeof(seq));
+  seq.addr  = (uint16_t)(addr7 << 1);
+  seq.flags = I2C_FLAG_WRITE;
+  /* emlib I2C_TransferSeq_TypeDef takes non-const data pointer even for WRITE. */
+  seq.buf[0].data = (uint8_t *)(uintptr_t)buf;
+  seq.buf[0].len  = len;
+
+  I2C_TransferReturn_TypeDef st = I2C_TransferInit(SVK_LED_I2C, &seq);
+  uint32_t guard = IS31_I2C_TIMEOUT;
+  while (st == i2cTransferInProgress && guard-- > 0u) {
+    st = I2C_Transfer(SVK_LED_I2C);
+  }
+  if (st == i2cTransferInProgress) {
+    SVK_LED_I2C->CMD = I2C_CMD_ABORT;
+    return false;
+  }
+  return st == i2cTransferDone;
+}
+
+static bool write_reg(uint8_t addr7, uint8_t reg, uint8_t val)
+{
+  uint8_t buf[2] = { reg, val };
+  return i2c0_write(addr7, buf, sizeof(buf));
+}
+
+static bool init_one(uint8_t addr7)
+{
+  uint8_t ctrl[1u + IS31_NUM_CHANNELS];
+  ctrl[0] = IS31_REG_CTRL_BASE;
+  memset(&ctrl[1], 0x01u, IS31_NUM_CHANNELS);
+
+  if (!write_reg(addr7, IS31_REG_SHUTDOWN, 0x01u)) {
+    return false;
+  }
+  if (!write_reg(addr7, IS31_REG_FREQ, 0x01u)) {
+    return false;
+  }
+  if (!i2c0_write(addr7, ctrl, sizeof(ctrl))) {
+    return false;
+  }
+  return write_reg(addr7, IS31_REG_UPDATE, 0x00u);
+}
+
+bool is31_init(void)
+{
+  CMU_ClockEnable(cmuClock_GPIO, true);
+  CMU_ClockEnable(SVK_LED_I2C_CLK, true);
+
+  GPIO_PinModeSet(SVK_LED_SDA_PORT, SVK_LED_SDA_PIN, gpioModeWiredAnd, 1u);
+  GPIO_PinModeSet(SVK_LED_SCL_PORT, SVK_LED_SCL_PIN, gpioModeWiredAnd, 1u);
+
+  SVK_LED_I2C->ROUTELOC0 = SVK_LED_LOC_SDA | SVK_LED_LOC_SCL;
+  SVK_LED_I2C->ROUTEPEN  = I2C_ROUTEPEN_SDAPEN | I2C_ROUTEPEN_SCLPEN;
+
+  I2C_Init_TypeDef init = I2C_INIT_DEFAULT;
+  init.freq = I2C_FREQ_FAST_MAX;
+  I2C_Init(SVK_LED_I2C, &init);
+
+  const bool ok_main = init_one(SVK_LED_ADDR_MAIN);
+  const bool ok_keys = init_one(SVK_LED_ADDR_KEYS);
+  return ok_main && ok_keys;
+}
+
+bool is31_set_pwm(uint8_t addr7, uint8_t out_1_to_28, uint8_t pwm)
+{
+  if (out_1_to_28 < 1u || out_1_to_28 > IS31_NUM_CHANNELS) {
+    return false;
+  }
+  return write_reg(addr7, (uint8_t)(IS31_REG_PWM_BASE + (out_1_to_28 - 1u)), pwm);
+}
+
+bool is31_update(uint8_t addr7)
+{
+  return write_reg(addr7, IS31_REG_UPDATE, 0x00u);
+}
+
+bool is31_shutdown(uint8_t addr7, bool enable_normal)
+{
+  return write_reg(addr7, IS31_REG_SHUTDOWN, enable_normal ? 0x01u : 0x00u);
+}
+
+bool is31_reset(uint8_t addr7)
+{
+  return write_reg(addr7, IS31_REG_RESET, 0x00u);
+}

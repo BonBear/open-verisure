@@ -1,0 +1,34 @@
+# GW-SVK Siren Voice Keypad Firmware (`EFR32BG13P532F512GM48`)
+
+Bare-metal C99 bring-up firmware skeleton for the Verisure **GW-SVK** Siren Voice Keypad.
+
+## Hardware Architecture
+- **MCU:** `EFR32BG13P532F512GM48` (QFN-48, 512 KB flash / 64 KB RAM, 38.4 MHz HFXO, external 3.3 V supply — DC-DC bypassed).
+- **Sub-GHz RF:** External `Si4463` rev C2A (`26 MHz` XTAL) on shared `USART0` SPI (`PA0..PA2` LOC0, `PA3` `nSEL`, `PA4` `nIRQ`, `PA5` `SDN`; `GD25Q128EWIG` `CS#` parked HIGH on `PD15`). Configured for OpenVerisure `868.950 MHz` 2-FSK, `38.4 kbps`, `±21.4 kHz`, `0xD391D391` sync word, 26-byte fixed frames.
+- **Touch Keypad:** Stock `MSP430FR2675` CapTIvate controller reused untouched over `I2C1` (`PC10`/`PC11` LOC19, 7-bit `0x0A`, CRC-32/MPEG-2 low-16 LE).
+- **LED Drivers:** 2× `IS31FL3235A` on `I2C0` (`PF4`/`PF5` LOC28, 7-bit `0x3C` & `0x3F`).
+- **Anti-Replay:** Persistent 32-bit Berger-code counter log in the last two 2 KB flash pages (`0x7F000`, `0x7F800`).
+
+## Building
+
+Requires `arm-none-eabi-gcc`, GNU `make`, and Silicon Labs `gecko_sdk` v4.4.6 with `/platform/Device/SiliconLabs/EFR32BG13P/`, `CMSIS`, and `emlib` (no `librail` required):
+
+```bash
+cp src/config.h.example src/config.h
+make GECKO_SDK=/path/to/gecko_sdk_4.4.6
+```
+
+For production, generate `src/config.h` with `derive_key.py`:
+
+```bash
+python ../../derive_key.py --id 2F48ZCN4 -w -o src/config.h
+```
+
+## Flashing (only after unlocking `EFR32BG13` via AAP device erase)
+
+> **Warning:** `TC-Left` Pad 1 (`4.49 V`) and Pad 10 (`4.24 V` `RESETn`) exceed `3.3 V` — connect only `SWCLK` (Pad 3), `SWDIO` (Pad 7), and `GND` (Pad 5 / `BAT-`) to a `3.3 V` CMSIS-DAP probe.
+
+```bash
+pyocd pack install EFR32BG13P532F512GM48
+make flash
+```

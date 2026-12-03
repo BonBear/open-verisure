@@ -129,9 +129,18 @@ with DMM (black probe on metal RF shield = `GND`). Numbers **1–7** match
 2. **`MSP430FR2675` ↔ `EFR32BG13` keypad bus:**
    - **CONFIRMED (2026-12-02, Saleae Logic 4 @ 12 MS/s, Otii `4.5 V / 0.8 A`):**
      * **I2C** on `MSP430FR2675` **Pin 9 (`P1.2 / UCB0SDA`)** and **Pin 10 (`P1.3 / UCB0SCL`)**, 7-bit slave address **`0x0A`** (`859` transactions).
-     * Framing: `[CMD] [SUB/LEN] [PAYLOAD...] [CRC16]`. Boot init (`t=+2.57–2.66 s`): polls `01 01 16 B8`, reads/writes config (`03`/`04`), enables touch (`05 02 01 00 1B 93`).
+     * Framing: `[CMD] [SUB/LEN] [PAYLOAD...] [CRC16_LO] [CRC16_HI]`.
+     * **Checksum (verified 361/361 unique TX & RX frames, 2026-12-03):** Low 16 bits (little-endian) of **CRC-32/MPEG-2** (`poly = 0x04C11DB7`, `init = 0xFFFFFFFF`, MSB-first, `xorout = 0x00000000`) computed over all bytes before the 2-byte trailer.
+     * Boot init (`t=+2.57–2.66 s`): polls `01 01 16 B8`, reads/writes config (`03`/`04`), enables touch (`05 02 01 00 1B 93`).
      * Key polling: `EFR32BG13` writes `02 02 FF FF D1 C8` and reads 6 bytes containing a **16-bit touch bitmask**: `02 01 00 00 25 59` (idle `0x0000`), `02 01 40 00 69 35` (`0x0040`), `02 01 00 02 4B 62` (`0x0200`), `02 01 20 00 03 6F` (`0x0020`). Stock `MSP430FR2675` CapTIvate firmware can be reused untouched!
-3. **Gateway 868.950 MHz `sniff`:**
+3. **2× `IS31FL3235A` LED driver I2C bus:**
+   - **CONFIRMED (2026-12-03, Saleae Logic 4 @ 12 MS/s, Otii `4.5 V / 0.8 A`, 10 s boot capture):**
+     * `2,230` I2C transactions on `PF4` (`SDA`) / `PF5` (`SCL`), **100 % ACK (`0` NACKs)**.
+     * Exact 7-bit slave addresses: **`0x3C`** (`AD = GND`, `1,467` writes) and **`0x3F`** (`AD = VCC`, `763` writes).
+     * Boot init (`t=+4.018 s`): `0x00 = 0x01` (normal mode), `0x4B = 0x01` (22 kHz PWM), `0x2A..0x45 = 0x01` (enable all 28 outputs at `I_max`), PWM updates + `0x25 = 0x00` (update latch), followed by `0x4F = 0x00` (reset) at `t=+6.815 s`.
+     * Active boot channels: `0x3C` drives **22 channels** (`OUT06..OUT23` in 6 RGB triplets peaking at `35/20/20`, plus 4 single-color channels `OUT02, OUT24..OUT26` peaking at `35`); `0x3F` drives **11 single-color channels** (`OUT08, OUT09, OUT11..OUT17, OUT19, OUT20`, peaking at `35`).
+     * `SDB` (pin 29, shared between both chips) is **actively driven HIGH** during LED operation (`t=+4.017..6.929 s`) and pulled LOW afterwards (exact `EFR32BG13` control GPIO / switch FET still to be traced).
+4. **Gateway 868.950 MHz `sniff`:**
    - **CONFIRMED (2026-12-01 & re-verified 2026-12-02, `COM9` `lolin_s2_mini_eval`, Otii `4.5 V / 0.8 A`, 15 s boot capture):**
      * **4 strong frames received** on `CC1101#1` (`868.950 MHz` 2-FSK 38.4 kBaud `D3 91`), `RSSI -38 to -56 dBm`, `LQI 56–62`, `fe = -41.3 kHz`!
      * Timestamps after power-on: `t=+4.0s`, `+5.6s` (`+1.65s`), `+7.6s` (`+1.99s`), `+11.6s` (`+4.01s`) (hub search / boot announcement with exponential backoff).
@@ -161,10 +170,10 @@ Verified by unpowered DMM continuity against `EFR32BG13P532HG` (QFN-48, Pin 1 = 
 | :--- | :--- | :---: | :--- | :--- |
 | **SWD `SWCLK`** | `TC-Left` Pad 3 | **1** | `PF0` (`DBG_SWCLK`) | Verified `0x2BA01477` |
 | **SWD `SWDIO`** | `TC-Left` Pad 7 | **2** | `PF1` (`DBG_SWDIO`) | Verified `0x2BA01477` |
-| **LED drivers `SDA`** | Both `IS31FL3235A` pin 34 | **5** | `PF4` (`I2C1`/`I2C0` LOC28) | Via `100 Ω` series resistor; both chips tied together |
-| **LED drivers `SCL`** | Both `IS31FL3235A` pin 35 | **6** | `PF5` (`I2C1`/`I2C0` LOC28) | Via `100 Ω` series resistor; both chips tied together |
-| **LED drivers `SDB`** | Both `IS31FL3235A` pin 29 | — | *(not directly on EFR32)* | Both chips tied together; likely tied to `3.3 V` or transistor/RC |
-| **Tamper + battery-door** | Both switches + `TC-Left` Pad 9 | **9** | Shared net (`3.3 V` idle) | Confirm exact GPIO vs `RFVDD` against datasheet before firmware |
+| **LED drivers `SDA`** | Both `IS31FL3235A` pin 34 | **5** | `PF4` (**`I2C0_SDA` LOC28**) | Via `100 Ω`; `0x3C` & `0x3F` (`I2C1` cannot route to `PF4/PF5`) |
+| **LED drivers `SCL`** | Both `IS31FL3235A` pin 35 | **6** | `PF5` (**`I2C0_SCL` LOC28**) | Via `100 Ω`; `0x3C` & `0x3F` |
+| **LED drivers `SDB`** | Both `IS31FL3235A` pin 29 | — | *(switched rail / GPIO TBD)* | Actively driven HIGH `t=+4.017..6.929 s` during LED activity |
+| **`RFVDD` (`3.3 V` rail)** | `TC-Left` Pad 9 + switch supply | **9** | `RFVDD` (power, **not GPIO**) | Confirmed `RFVDD` in QFN-48 datasheet; map switch sense pins separately |
 | **`RESETn`** | `TC-Left` Pad 10 | **12** | `RESETn` | Measured `4.24 V` active — do NOT connect to 3.3 V probe |
 | **`GD25Q128` `CS#`** | `GD25Q128EWIG` pin 1 gold pad | **24** | `PD15` (GPIO out) | Shared SPI flash chip select |
 | **Shared SPI `MOSI`** | `GD25Q128` pin 5 / `Si4463` pin 14 (`SDI`) | **25** | `PA0` (`USART0_TX`, LOC0) | Shared SPI (`GD25Q128` + `Si4463`) |
@@ -174,5 +183,5 @@ Verified by unpowered DMM continuity against `EFR32BG13P532HG` (QFN-48, Pin 1 = 
 | **`Si4463` `nIRQ`** | `Si4463` pin 11 | **29** | `PA4` (EXTI) | `Si4463` interrupt |
 | **`Si4463` `SDN`** | `Si4463` pin 1 | **30** | `PA5` (GPIO out) | `Si4463` shutdown (active high) |
 | **RF / Digital `GND`** | Metal RF shield & antennas | **37** | `VREGVSS` | Not directly shorted to `BAT-` (reverse-polarity FET / shunt) |
-| **`MSP430` keypad `SDA`** | `MSP430FR2675` pin 9 (`UCB0SDA`) | **47** | `PC10` (`I2C0_SDA`, LOC15) | Via `100 Ω` series resistor; I2C slave `0x0A` |
-| **`MSP430` keypad `SCL`** | `MSP430FR2675` pin 10 (`UCB0SCL`) | **48** | `PC11` (`I2C0_SCL`, LOC15) | I2C slave `0x0A` |
+| **`MSP430` keypad `SDA`** | `MSP430FR2675` pin 9 (`UCB0SDA`) | **47** | `PC10` (**`I2C1_SDA` LOC19**) | Via `100 Ω`; I2C slave `0x0A` (`I2C1` avoids conflict with `I2C0` on `PF4/PF5`) |
+| **`MSP430` keypad `SCL`** | `MSP430FR2675` pin 10 (`UCB0SCL`) | **48** | `PC11` (**`I2C1_SCL` LOC19**) | I2C slave `0x0A` |
