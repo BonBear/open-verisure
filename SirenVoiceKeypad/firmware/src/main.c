@@ -128,10 +128,13 @@ static bool send_uplink(uint32_t *counter, uint8_t flags, uint8_t rst_cause,
         if (calc == got) {
           g_rx_ok++;
           if (memcmp(rx_frame, DEVICE_ID, PKT_ID_LEN) == 0) {
+            uint8_t dec_key[16];
             uint8_t dl_plain[16];
             pkt_downlink_t dl;
+            CRYPTO_AES_DecryptKey128(CRYPTO0, dec_key, DEVICE_AES_KEY);
             CRYPTO_AES_ECB128(CRYPTO0, dl_plain, &rx_frame[PKT_ID_LEN], sizeof(dl_plain),
-                              DEVICE_AES_KEY, false);
+                              dec_key, false);
+            memset(dec_key, 0, sizeof(dec_key));
             if (pkt_parse_downlink(dl_plain, *counter, &dl)) {
               g_dl_ok++;
               g_dl_armed = dl.armed ? 1u : 0u;
