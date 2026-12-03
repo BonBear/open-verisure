@@ -636,7 +636,7 @@ TEST(web_api_status_lists_the_sensors) {
     g_recCount = 1;
     Reply r = get("/api/status");
     REQUIRE(r.code == 200);
-    CHECK(r.bodyHas("\"sensors\":[{\"id\":\"2NCE0001\",\"camera\":true,\"siren\":false,\"smoke\":false,\"temperature_c\":21.5,\"seq\":77,\"magnet\":true,"));
+    CHECK(r.bodyHas("\"sensors\":[{\"id\":\"2NCE0001\",\"camera\":true,\"siren\":false,\"smoke\":false,\"svk\":false,\"temperature_c\":21.5,\"seq\":77,\"magnet\":true,"));
     CHECK(r.bodyHas("\"battery_mv\":3010,"));
     CHECK(r.bodyHas("\"rssi\":-71,"));
     CHECK(r.bodyHas("\"last_seen_sec\":5,\"packets\":9}]}"));
@@ -644,7 +644,7 @@ TEST(web_api_status_lists_the_sensors) {
     g_rec.hasTemp = false;
     g_rec.lastSeenMs = (unsigned long)millis() + 1000;
     r = get("/api/status");
-    CHECK(r.bodyHas("{\"id\":\"2S5F0001\",\"camera\":false,\"siren\":true,\"smoke\":false,\"seq\":77,"));
+    CHECK(r.bodyHas("{\"id\":\"2S5F0001\",\"camera\":false,\"siren\":true,\"smoke\":false,\"svk\":false,\"seq\":77,"));
     CHECK(!r.bodyHas("temperature_c"));
     CHECK(r.bodyHas("\"last_seen_sec\":0,"));
 

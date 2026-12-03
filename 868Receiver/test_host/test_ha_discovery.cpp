@@ -661,3 +661,76 @@ TEST(ha_smoke_controls_discovery) {
         CHECK(!stNon.has("language"));
     }
 }
+
+TEST(ha_svk_discovery_and_state_payload) {
+    const char* ID = "2F48ZCN4";
+    VerisureTelemetry t = {};
+    strcpy(t.deviceId, ID);
+    t.isSvk = true;
+    t.rawP0 = 0x54;   // SVK_TYPE_POLL
+    t.rawP1 = 0x01;
+    t.isButton = false;
+    t.isPowerOn = true;
+    t.batteryPct = 100;
+    t.batteryMv = 4500;
+    t.rssi = -48;
+    t.lqi = 0;
+    t.counter = 0x30;
+    t.valid = true;
+
+    Json stPoll(haStateBuildPayload(t).c_str());
+    REQUIRE(stPoll.ok);
+    CHECK_STR(stPoll.get("last_event"), "poll");
+    CHECK_STR(stPoll.get("keypad_status"), "1");
+    CHECK_STR(stPoll.get("button"), "OFF");
+    CHECK_STR(stPoll.get("battery_mv"), "4500");
+    CHECK(!stPoll.has("contact"));
+    CHECK(!stPoll.has("motion"));
+    CHECK(!stPoll.has("vibration"));
+
+    t.rawP0 = 0x55;   // SVK_TYPE_STATUS
+    t.rawP1 = 0x06;
+    Json stStatus(haStateBuildPayload(t).c_str());
+    REQUIRE(stStatus.ok);
+    CHECK_STR(stStatus.get("last_event"), "status");
+    CHECK_STR(stStatus.get("keypad_status"), "6");
+
+    int count = haDiscoveryGetSvkEntityCount();
+    CHECK_EQ(count, 7);
+    CHECK(!haDiscoveryGetSvkEntityDef(-1));
+    CHECK(!haDiscoveryGetSvkEntityDef(count));
+    bool sawLastEvent = false;
+    bool sawKeypadStatus = false;
+    for (int i = 0; i < count; i++) {
+        const HaEntityDef* def = haDiscoveryGetSvkEntityDef(i);
+        REQUIRE(def);
+        String topic = haDiscoveryBuildTopic(ID, def);
+        String payload = haDiscoveryBuildPayload(ID, def, "verisure", false, true);
+        Json j(payload.c_str());
+        REQUIRE(j.ok);
+        CHECK(topic.length() + payload.length() + 10 < MQTT_BUFFER);
+        CHECK_STR(j.get("expire_after"), "9000");
+        CHECK(strstr(payload.c_str(), "Verisure Siren Voice Keypad 2F48ZCN4") != nullptr);
+        CHECK(strstr(payload.c_str(), "GW-SVK (Siren Voice Keypad)") != nullptr);
+        CHECK(strstr(payload.c_str(), "1.0-EFR32BG13") != nullptr);
+        std::string tpl = j.get("value_template");
+        size_t at = tpl.find("value_json.");
+        REQUIRE(at != std::string::npos);
+        std::string key;
+        for (size_t k = at + 11; k < tpl.size() && (isalnum((unsigned char)tpl[k]) || tpl[k] == '_'); k++) key += tpl[k];
+        CHECK(stPoll.has(key.c_str()));
+        if (strcmp(def->key, "last_event") == 0) sawLastEvent = true;
+        if (strcmp(def->key, "keypad_status") == 0) sawKeypadStatus = true;
+    }
+    CHECK(sawLastEvent);
+    CHECK(sawKeypadStatus);
+
+    // Camera and siren ID prefixes win over isSvk
+    strcpy(t.deviceId, "2NCEKS3T");
+    Json stCam(haStateBuildPayload(t).c_str());
+    REQUIRE(stCam.ok);
+    CHECK(!stCam.has("last_event"));
+    CHECK(stCam.has("contact"));
+    String camPl = haDiscoveryBuildPayload("2NCEKS3T", haDiscoveryGetMotionSensorEntityDef(0), "verisure", false, true);
+    CHECK(strstr(camPl.c_str(), "GW MD CAM2") != nullptr);
+}

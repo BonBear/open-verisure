@@ -1,10 +1,11 @@
 # Gateway (ESP32-S2 + CC1101)
 
 PlatformIO firmware for a **WEMOS LOLIN S2 Mini** with a **CC1101 868 MHz** module. It receives
-and decrypts the Verisure devices' packets (door/window sensors, motion cameras, `2S5F` sirens, and
-`GW-SD3` smoke detectors), publishes them to Home Assistant over MQTT with auto-discovery (including
-the HA `siren` entity, smoke sound/fast-wake controls, and cross-room smoke alarm), answers camera,
-siren, and smoke polls with downlink commands, and reassembles camera pictures.
+and decrypts the Verisure devices' packets (door/window sensors, motion cameras, `2S5F` sirens,
+`GW-SD3` smoke detectors, and `GW-SVK` Siren Voice Keypads), publishes them to Home Assistant over
+MQTT with auto-discovery (including the HA `siren` entity, smoke sound/fast-wake controls,
+cross-room smoke alarm, and dedicated `GW-SVK` keypad entities), answers camera, siren, smoke, and
+`GW-SVK` polls with downlink commands, and reassembles camera pictures.
 
 ## Hardware
 
@@ -123,7 +124,8 @@ The web page has the same upload (Firmware Update card).
 * **Home Assistant:** MQTT auto-discovery per device (door sensor entities; camera entity, motion
   and buttons "Take 640x480 picture" and "Take flash picture" for the camera; siren entity, fast-wake
   switch and thermistor for the siren; smoke, chamber fault/dirty, test, tamper, battery and climate
-  entities for the smoke detector), an alarm switch, and availability (LWT).
+  entities for the smoke detector; `last_event`, `keypad_status`, tamper, battery and RSSI entities
+  for `GW-SVK` Siren Voice Keypads), an alarm switch, and availability (LWT).
 * **Camera downlink:** answers each camera poll within ~0.1 s with the alarm state and a queued
   picture command (one per camera); the answer echoes the poll's 32-bit counter.
 * **Pictures:** chunks are placed by number; a picture ends with its last chunk, the next

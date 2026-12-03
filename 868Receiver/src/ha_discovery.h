@@ -110,6 +110,19 @@ int haDiscoveryGetSmokeEntityCount();
 const HaEntityDef* haDiscoveryGetSmokeEntityDef(int idx);
 
 /**
+ * @brief Get total number of entity definitions exposed per GW-SVK Siren Voice Keypad node.
+ * @return Number of GW-SVK entities (7).
+ */
+int haDiscoveryGetSvkEntityCount();
+
+/**
+ * @brief Get GW-SVK Siren Voice Keypad entity definition by zero-based index.
+ * @param idx Index from 0 to count-1.
+ * @return Pointer to HaEntityDef structure.
+ */
+const HaEntityDef* haDiscoveryGetSvkEntityDef(int idx);
+
+/**
  * @brief Construct MQTT config discovery topic for a Smoke Fast Wake (WOR) switch.
  * @param deviceId 8-character sensor identifier.
  * @return Full topic string: `homeassistant/switch/verisure_<deviceId>_fast_wake/config`.
@@ -240,9 +253,12 @@ String haDiscoveryBuildCameraPayload(const char* deviceId, const char* baseTopic
  * @param baseTopic Base MQTT topic configured on gateway (e.g. "verisure").
  * @param isSmoke True when the device is a smoke detector (VerisureTelemetry::isSmoke); ignored
  *        for camera and siren ID prefixes.
+ * @param isSvk True when the device is a GW-SVK Siren Voice Keypad (VerisureTelemetry::isSvk);
+ *        ignored for camera, siren, and smoke devices.
  * @return JSON configuration string with device metadata, identifiers, and connections.
  */
-String haDiscoveryBuildPayload(const char* deviceId, const HaEntityDef* def, const char* baseTopic, bool isSmoke);
+String haDiscoveryBuildPayload(const char* deviceId, const HaEntityDef* def, const char* baseTopic,
+                               bool isSmoke, bool isSvk = false);
 
 /**
  * @brief Construct telemetry state topic for a sensor node.
