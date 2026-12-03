@@ -121,3 +121,27 @@ def test_openverisure_cc1101_crc16_vector() -> None:
     # Verify deterministic 24-byte frame CRC
     payload = b"SAMPLE01" + bytes(range(16))
     assert cc1101_crc16(payload) == 0x3209
+
+
+def test_svk_battery_pct_curve() -> None:
+    def mv_to_pct(mv: int) -> int:
+        if mv <= 3300:
+            return 0
+        if mv >= 4500:
+            return 100
+        return ((mv - 3300) * 100 + 600) // 1200
+
+    assert mv_to_pct(3000) == 0
+    assert mv_to_pct(3300) == 0
+    assert mv_to_pct(3900) == 50
+    assert mv_to_pct(4500) == 100
+    assert mv_to_pct(4700) == 100
+
+
+def test_nfc_iso14443a_uid_bcc() -> None:
+    uid = bytes([0x04, 0xA2, 0x5B, 0x1C])
+    bcc = uid[0] ^ uid[1] ^ uid[2] ^ uid[3]
+    cl1 = uid + bytes([bcc])
+    assert (cl1[0] ^ cl1[1] ^ cl1[2] ^ cl1[3]) == cl1[4]
+    bad = uid + bytes([bcc ^ 0x01])
+    assert (bad[0] ^ bad[1] ^ bad[2] ^ bad[3]) != bad[4]
