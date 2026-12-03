@@ -27,6 +27,7 @@ typedef struct {
 
 bool si4463_init(si4463_part_info_t *info_out);
 bool si4463_tx_frame(const uint8_t frame[PKT_AIR_LEN]);
+bool si4463_rx_frame(uint8_t frame_out[PKT_AIR_LEN], uint32_t timeout_ms);
 bool si4463_sleep(void);
 
 #endif /* SVK_SI4463_H */

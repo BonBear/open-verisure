@@ -43,6 +43,7 @@
 #include "duty_cycle.h"
 #include "ha_discovery.h"
 #include "poll_answer.h"
+#include "svk_packet.h"
 #include "smoke_packet.h"
 #include "gateway_diag.h"
 #include "radio_task.h"
@@ -335,6 +336,26 @@ static void answerSmokePoll(const VerisureTelemetry& t, uint32_t frameStartUs) {
                   (unsigned)smokeInterval, (unsigned)smokeLang, (unsigned long)t.counter, t.rawP1);
 }
 
+/**
+ * @brief Answer a GW-SVK keypad poll (0x54) with the current alarm armed state.
+ */
+static void answerSvkPoll(const VerisureTelemetry& t, uint32_t frameStartUs) {
+    uint8_t key[16];
+    uint8_t plain[16];
+    uint8_t pkt[POLL_ANSWER_PACKET_LEN];
+    const bool armed = downlinkArmed();
+
+    if (!t.hasCounter) return;
+    if (pollAnswerLate("[Downlink]", t.deviceId, "svk poll answer", frameStartUs)) return;
+    if (!cryptoDeriveDeviceKey(ConfigManager::get().masterKey, t.deviceId, key)) return;
+    downlinkBuildPlain(t.counter, armed, 0, 0, 0, plain);
+    if (!pollAnswerSeal(t.deviceId, key, plain, pkt)) return;
+    if (!queuePollAnswer("[Downlink]", t.deviceId, "svk poll answer", pkt, frameStartUs, false)) return;
+    g_radioLoopDiag.pollAnswers++;
+    Serial.printf("[Downlink] -> %s (svk): armed %d (poll %lu, status 0x%02X)\n",
+                  t.deviceId, armed ? 1 : 0, (unsigned long)t.counter, t.rawP1);
+}
+
 #define CROSS_ROOM_REFRESH_MS 20000UL
 #define CROSS_ROOM_POLL_MS    1000UL
 #define CROSS_ROOM_SOUND_ID   2
@@ -603,6 +624,11 @@ static void handleRadioFrame(const RadioFrame& item) {
                 }
                 if (telem.rawP0 == SMOKE_TYPE_POLL) {
                     answerSmokePoll(telem, item.startUs);
+                }
+            } else if (svkIsPacket(telem.rawP0)) {
+                svkApply(telem);
+                if (telem.rawP0 == SVK_TYPE_POLL) {
+                    answerSvkPoll(telem, item.startUs);
                 }
             }
             packetCount++;

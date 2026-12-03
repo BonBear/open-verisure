@@ -15,12 +15,15 @@
 #define SI4463_CMD_FIFO_INFO       0x15u
 #define SI4463_CMD_GET_INT_STATUS  0x20u
 #define SI4463_CMD_START_TX        0x31u
+#define SI4463_CMD_START_RX        0x32u
 #define SI4463_CMD_CHANGE_STATE    0x34u
 #define SI4463_CMD_READ_CMD_BUFF   0x44u
 #define SI4463_CMD_WRITE_TX_FIFO   0x66u
+#define SI4463_CMD_READ_RX_FIFO    0x77u
 
 #define SI4463_STATE_SLEEP         0x01u
 #define SI4463_STATE_READY         0x03u
+#define SI4463_STATE_RX            0x08u
 
 #define SI4463_CTS_RETRIES         25000u
 #define SI4463_TX_POLL_RETRIES     50000u
@@ -197,13 +200,36 @@ bool si4463_init(si4463_part_info_t *info_out)
   /* PA_MODE (0x2200)=0x08 (Class-E), PA_PWR_LVL (0x2201)=SVK_PA_PWR_LVL. */
   static const uint8_t prop_pa[2]     = { 0x08u, (uint8_t)SVK_PA_PWR_LVL };
 
+  /* RX modem properties (26 MHz XTAL, 38.4 kbps 2-FSK, +-21.4 kHz, Fixed-IF -406.25 kHz):
+   * INT_CTL (0x0100..0x0101): enable PH PACKET_SENT | PACKET_RX. */
+  static const uint8_t prop_int[2]    = { 0x01u, 0x30u };
+  /* PREAMBLE_CONFIG_STD_1 (0x1001)=0x10 (16-bit RX thresh), STD_2 (0x1003)=0x0F (60-bit timeout). */
+  static const uint8_t prop_pre_rx1[1] = { 0x10u };
+  static const uint8_t prop_pre_rx2[1] = { 0x0Fu };
+  /* MODEM_IF_CONTROL (0x201A)=0x08 (Fixed-IF), IF_FREQ (0x201B..0x201D)=-16384 (-406.25 kHz),
+   * DECIMATION_CFG1 (0x201E)=0x06 (NDEC2=0, NDEC1=0, NDEC0=3 -> /8 -> f_ChFlt=406.25 kHz),
+   * DECIMATION_CFG0 (0x201F)=0x20. */
+  static const uint8_t prop_rx_if[6]  = { 0x08u, 0x03u, 0xC0u, 0x00u, 0x06u, 0x20u };
+  /* MODEM_BCR (0x2022..0x202B): RXOSR=85 (0x0055), NCOFF=396449 (0x060CA1), GAIN=0x0400, GEAR=2. */
+  static const uint8_t prop_rx_bcr[10] = {
+    0x00u, 0x55u, 0x06u, 0x0Cu, 0xA1u, 0x04u, 0x00u, 0x02u, 0x00u, 0x00u
+  };
+  /* MODEM_AFC (0x202C..0x2032): GEAR=0x04, WAIT=0x12, GAIN=0x8060, LIMITER=0x0180, MISC=0xA0. */
+  static const uint8_t prop_rx_afc[7] = { 0x04u, 0x12u, 0x80u, 0x60u, 0x01u, 0x80u, 0xA0u };
+
   return set_props(0x00u, 0x00u, prop_xo_tune, sizeof(prop_xo_tune)) &&
+         set_props(0x01u, 0x00u, prop_int,     sizeof(prop_int))     &&
          set_props(0x20u, 0x51u, prop_clkgen,  sizeof(prop_clkgen))  &&
          set_props(0x40u, 0x00u, prop_freq,    sizeof(prop_freq))    &&
          set_props(0x20u, 0x00u, prop_mod,     sizeof(prop_mod))     &&
          set_props(0x20u, 0x03u, prop_rate,    sizeof(prop_rate))    &&
          set_props(0x20u, 0x0Au, prop_dev,     sizeof(prop_dev))     &&
+         set_props(0x20u, 0x1Au, prop_rx_if,   sizeof(prop_rx_if))   &&
+         set_props(0x20u, 0x22u, prop_rx_bcr,  sizeof(prop_rx_bcr))  &&
+         set_props(0x20u, 0x2Cu, prop_rx_afc,  sizeof(prop_rx_afc))  &&
          set_props(0x10u, 0x00u, prop_pre_len, sizeof(prop_pre_len)) &&
+         set_props(0x10u, 0x01u, prop_pre_rx1, sizeof(prop_pre_rx1)) &&
+         set_props(0x10u, 0x03u, prop_pre_rx2, sizeof(prop_pre_rx2)) &&
          set_props(0x10u, 0x04u, prop_pre_cfg, sizeof(prop_pre_cfg)) &&
          set_props(0x11u, 0x00u, prop_sync,    sizeof(prop_sync))    &&
          set_props(0x12u, 0x00u, prop_crc,     sizeof(prop_crc))     &&
@@ -256,6 +282,54 @@ bool si4463_tx_frame(const uint8_t frame[PKT_AIR_LEN])
       return true;
     }
   }
+  return false;
+}
+
+bool si4463_rx_frame(uint8_t frame_out[PKT_AIR_LEN], uint32_t timeout_ms)
+{
+  if (frame_out == NULL) {
+    return false;
+  }
+
+  /* Flush RX FIFO (bit 1) and clear pending interrupts. */
+  static const uint8_t cmd_fifo_rst[2] = { SI4463_CMD_FIFO_INFO, 0x02u };
+  static const uint8_t cmd_clr_int[4]  = { SI4463_CMD_GET_INT_STATUS, 0x00u, 0x00u, 0x00u };
+  uint8_t st[8];
+  if (!send_cmd(cmd_fifo_rst, sizeof(cmd_fifo_rst), st, 2u) ||
+      !send_cmd(cmd_clr_int, sizeof(cmd_clr_int), st, sizeof(st))) {
+    return false;
+  }
+
+  /* START_RX: ch 0, immediate, 26 B, re-arm RX on timeout/invalid, READY on valid. */
+  const uint8_t cmd_rx[8] = {
+    SI4463_CMD_START_RX, 0x00u, 0x00u, 0x00u, PKT_AIR_LEN,
+    SI4463_STATE_RX, SI4463_STATE_READY, SI4463_STATE_RX
+  };
+  if (!send_cmd(cmd_rx, sizeof(cmd_rx), NULL, 0u)) {
+    return false;
+  }
+
+  /* Poll GET_INT_STATUS PH_PEND bit 4 (PACKET_RX) in ~1 ms steps. */
+  for (uint32_t ms = 0u; ms < timeout_ms; ms++) {
+    if (send_cmd(cmd_clr_int, sizeof(cmd_clr_int), st, sizeof(st)) &&
+        (st[2] & 0x10u) != 0u) {
+      if (!wait_cts(NULL, 0u)) {
+        return false;
+      }
+      cs_low();
+      (void)spi_xfer(SI4463_CMD_READ_RX_FIFO);
+      for (uint32_t i = 0u; i < PKT_AIR_LEN; i++) {
+        frame_out[i] = spi_xfer(0xFFu);
+      }
+      cs_high();
+      return true;
+    }
+    delay_loops(3400u);  /* ~1 ms at 38 MHz HFRCO */
+  }
+
+  /* Timed out: return to READY so caller can sleep cleanly. */
+  static const uint8_t cmd_ready[2] = { SI4463_CMD_CHANGE_STATE, SI4463_STATE_READY };
+  (void)send_cmd(cmd_ready, sizeof(cmd_ready), NULL, 0u);
   return false;
 }
 

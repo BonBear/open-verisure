@@ -39,3 +39,23 @@ void pkt_build_frame(const char *device_id, const uint8_t cipher[16], uint8_t fr
   frame[PKT_LEN]      = (uint8_t)(crc >> 8);
   frame[PKT_LEN + 1u] = (uint8_t)crc;
 }
+
+bool pkt_parse_downlink(const uint8_t plain[16], uint32_t expected_ctr, pkt_downlink_t *out)
+{
+  if (plain[0] != (uint8_t)'D' || plain[1] != (uint8_t)'L' ||
+      plain[14] != (uint8_t)'V' || plain[15] != (uint8_t)'S') {
+    return false;
+  }
+  const uint32_t ctr = ((uint32_t)plain[2] << 24) |
+                       ((uint32_t)plain[3] << 16) |
+                       ((uint32_t)plain[4] << 8)  |
+                       (uint32_t)plain[5];
+  if (ctr != expected_ctr) {
+    return false;
+  }
+  if (out != (pkt_downlink_t *)0) {
+    out->armed = (plain[6] != 0u);
+    out->cmd   = plain[7];
+  }
+  return true;
+}

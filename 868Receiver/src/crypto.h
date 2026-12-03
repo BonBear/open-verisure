@@ -79,6 +79,7 @@ struct VerisureTelemetry {
     bool valid;             /**< True if packet passed authentication, decryption and replay check */
     uint8_t fastWakeState;  /**< Siren fast-wake state: 0 = unknown, 1 = OFF, 2 = ON */
     bool isSmoke;           /**< Smoke detector packet (rawP0 0x5D..0x5F, see smoke_packet.h) */
+    bool isSvk;             /**< GW-SVK Siren Voice Keypad packet (rawP0 0x54..0x55, see svk_packet.h) */
 };
 
 /**

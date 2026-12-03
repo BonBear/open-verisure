@@ -868,3 +868,29 @@ TEST(rx_dispatch_smoke_language_per_detector_and_cross_room) {
     CHECK_EQ(openAnswer(g_tx[1], S3)[12], DL_SMOKE_LANG_VALID | 7);
     CHECK_EQ(openAnswer(g_tx[2], S4)[12], DL_SMOKE_LANG_VALID | 1);
 }
+
+TEST(rx_dispatch_answers_svk_poll_with_armed_state) {
+    boot();
+    const char* const SVK = "2F48ZCN4";
+    downlinkSetArmed(true);
+    g_tx.clear();
+    handleRadioFrame(frame(packet(SVK, 0x200, SVK_TYPE_POLL, 0x01)));
+    REQUIRE(g_published.size() == 1);
+    CHECK(g_published.back().isSvk);
+    REQUIRE(g_tx.size() == 1);
+    std::vector<uint8_t> ans = openAnswer(g_tx[0], SVK);
+    CHECK_EQ(ans[0], 'D');
+    CHECK_EQ(ans[1], 'L');
+    CHECK_EQ(ans[4], 0x02);
+    CHECK_EQ(ans[5], 0x00);
+    CHECK_EQ(ans[6], 1);   // armed
+    CHECK_EQ(ans[14], 'V');
+    CHECK_EQ(ans[15], 'S');
+
+    // SVK_TYPE_STATUS (0x55) is marked isSvk and does not trigger a poll answer
+    g_tx.clear();
+    handleRadioFrame(frame(packet(SVK, 0x201, SVK_TYPE_STATUS, 0x20)));
+    REQUIRE(g_published.size() == 2);
+    CHECK(g_published.back().isSvk);
+    CHECK(g_tx.empty());
+}

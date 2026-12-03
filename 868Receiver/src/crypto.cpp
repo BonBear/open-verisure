@@ -465,6 +465,7 @@ bool cryptoProcessPacket(const uint8_t* rxBuf24, int rssi, uint8_t lqi, const ui
     outTelem->valid         = true;
     outTelem->fastWakeState = 0;
     outTelem->isSmoke       = false;        // set by smokeApply() from rawP0
+    outTelem->isSvk         = false;        // set by svkApply() from rawP0
     outTelem->smokeStatus   = 0;
     outTelem->humidityPct   = 0;
     outTelem->hasHumidity   = false;
