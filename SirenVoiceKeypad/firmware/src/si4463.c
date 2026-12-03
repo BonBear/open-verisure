@@ -7,6 +7,7 @@
 #include "em_cmu.h"
 #include "em_gpio.h"
 #include "em_usart.h"
+#include "power.h"
 
 #define SI4463_CMD_PART_INFO       0x01u
 #define SI4463_CMD_POWER_UP        0x02u
@@ -210,9 +211,10 @@ bool si4463_init(si4463_part_info_t *info_out)
    * DECIMATION_CFG1 (0x201E)=0x06 (NDEC2=0, NDEC1=0, NDEC0=3 -> /8 -> f_ChFlt=406.25 kHz),
    * DECIMATION_CFG0 (0x201F)=0x20. */
   static const uint8_t prop_rx_if[6]  = { 0x08u, 0x03u, 0xC0u, 0x00u, 0x06u, 0x20u };
-  /* MODEM_BCR (0x2022..0x202B): RXOSR=85 (0x0055), NCOFF=396449 (0x060CA1), GAIN=0x0400, GEAR=2. */
+  /* MODEM_BCR (0x2022..0x202B): RXOSR=11 (0x000B), NCOFF=99112 (0x018328 = 2^20*38400/406250),
+   * GAIN=0x0400, GEAR=2. Bench-verified live against gateway CC1101 downlink (CRC OK). */
   static const uint8_t prop_rx_bcr[10] = {
-    0x00u, 0x55u, 0x06u, 0x0Cu, 0xA1u, 0x04u, 0x00u, 0x02u, 0x00u, 0x00u
+    0x00u, 0x0Bu, 0x01u, 0x83u, 0x28u, 0x04u, 0x00u, 0x02u, 0x00u, 0x00u
   };
   /* MODEM_AFC (0x202C..0x2032): GEAR=0x04, WAIT=0x12, GAIN=0x8060, LIMITER=0x0180, MISC=0xA0. */
   static const uint8_t prop_rx_afc[7] = { 0x04u, 0x12u, 0x80u, 0x60u, 0x01u, 0x80u, 0xA0u };
@@ -309,8 +311,10 @@ bool si4463_rx_frame(uint8_t frame_out[PKT_AIR_LEN], uint32_t timeout_ms)
     return false;
   }
 
-  /* Poll GET_INT_STATUS PH_PEND bit 4 (PACKET_RX) in ~1 ms steps. */
-  for (uint32_t ms = 0u; ms < timeout_ms; ms++) {
+  /* Poll GET_INT_STATUS PH_PEND bit 4 (PACKET_RX) using exact RTCC ticks (1024 Hz). */
+  const uint32_t t0 = svk_power_now_ticks();
+  const uint32_t wait_ticks = (uint32_t)(((uint64_t)timeout_ms * SVK_RTCC_HZ + 999u) / 1000u);
+  while ((svk_power_now_ticks() - t0) < wait_ticks) {
     if (send_cmd(cmd_clr_int, sizeof(cmd_clr_int), st, sizeof(st)) &&
         (st[2] & 0x10u) != 0u) {
       if (!wait_cts(NULL, 0u)) {
@@ -324,7 +328,6 @@ bool si4463_rx_frame(uint8_t frame_out[PKT_AIR_LEN], uint32_t timeout_ms)
       cs_high();
       return true;
     }
-    delay_loops(3400u);  /* ~1 ms at 38 MHz HFRCO */
   }
 
   /* Timed out: return to READY so caller can sleep cleanly. */

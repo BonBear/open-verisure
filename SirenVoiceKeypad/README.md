@@ -85,8 +85,8 @@ assumption to verify on the bench.
      - **`MSP430FR2675` keypad (`I2C1` `0x0A`):** Live touch polling & authenticated key packets verified.
      - **`2× IS31FL3235A` LEDs (`I2C0` `0x3C`/`0x3F`):** Shared `SDB` / rail enable confirmed on **`PB13`** (active HIGH, ~35 ms startup settle).
      - **`GD25Q128EWIG` flash (`PD15` `CS#`):** JEDEC `0xC84018` verified on shared `USART0` SPI; 7-entry big-endian partition table decoded at `0x000000` (`GATO`, `FOTA`, `BEFR`, `BNRF`, `BDEC`, `FSP0` 12.4 MB audio FS, `REC0`).
-     - **EM2 Sleep & Gateway Downlink:** RTCC `EM2` sleep with fixed `si4463_sleep()` (no trailing CTS poll, `-1.35 mA`), `GD25Q128EWIG` `0xB9` Deep Power-Down, and `PC9`/`PB15` latched LED-rail gating (`-723 µA`): `1.59 mA` median EM2 with `MSP430` keypad awake (`240 µA` total floor when `PC6 = LOW` holds the unpaired 1.8 V DECT/ULE module in reset, though `PC6 = LOW` also resets `MSP430FR2675`); gateway `0x54` SVK poll downlink (`svk_packet.h`, `answerSvkPoll`), `si4463_rx_frame()` / `pkt_parse_downlink()`, and CI build + `cppcheck` added.
-   - Next on bench: drop in WDS3 `Si4463` rev C2A `MODEM_CHFLT`/DSP RX coefficients for live downlink lock, map full 16-bit touch bitmask + tamper switch GPIO interactively, then add NXP `CLRC663`/`MFRC630` NFC and speaker chimes/siren.
+     - **EM2 Sleep & Live Bidirectional Downlink:** RTCC `EM2` sleep with fixed `si4463_sleep()` (`-1.35 mA`), `GD25Q128EWIG` `0xB9` Deep Power-Down, and `PC9`/`PB15` latched LED-rail gating (`-723 µA`): `1.59 mA` median EM2 with `MSP430` keypad awake (`240 µA` total floor with `PC6 = LOW`). Live AES-128 encrypted downlink (`SVK_TYPE_POLL` `0x54` → gateway `answerSvkPoll` → `Si4463` `RXOSR=11, NCOFF=0x018328` + `CRYPTO_AES_DecryptKey128`) bench-verified **`g_tx_ok=1, g_rx_ok=1, g_rx_crc_err=0, g_dl_ok=1`**!
+   - Next on bench: software-only DECT/ULE sleep (no PCB mod), interactive 16-bit touch bitmask + tamper switch GPIO mapping, then NXP `CLRC663`/`MFRC630` NFC and speaker chimes/siren.
 
 ## Photos
 

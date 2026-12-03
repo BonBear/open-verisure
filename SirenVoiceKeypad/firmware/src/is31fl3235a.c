@@ -6,6 +6,7 @@
 #include "em_cmu.h"
 #include "em_gpio.h"
 #include "em_i2c.h"
+#include "power.h"
 
 #define IS31_I2C_TIMEOUT 50000u
 
@@ -55,10 +56,12 @@ static bool init_one(uint8_t addr7)
   return write_reg(addr7, IS31_REG_UPDATE, 0x00u);
 }
 
-static void settle_loops(uint32_t loops)
+static void wait_ms(uint32_t ms)
 {
-  for (volatile uint32_t i = 0u; i < loops; i++) {
-    /* busy-wait settle at 38 MHz HFRCO (~11 cycles/iter) */
+  const uint32_t t0 = svk_power_now_ticks();
+  const uint32_t ticks = (uint32_t)(((uint64_t)ms * SVK_RTCC_HZ + 999u) / 1000u);
+  while ((svk_power_now_ticks() - t0) < ticks) {
+    /* busy wait using exact 1024 Hz RTCC ticks */
   }
 }
 
@@ -74,14 +77,14 @@ void is31_set_rail(bool enable)
   if (enable) {
     /* 20 ms HIGH pulse on PB15 latches LED/aux rail ON, then release to Hi-Z. */
     GPIO_PinModeSet(SVK_LED_RAIL_ON_PORT, SVK_LED_RAIL_ON_PIN, gpioModePushPull, 1u);
-    settle_loops(70000u);
+    wait_ms(20u);
     GPIO_PinModeSet(SVK_LED_RAIL_ON_PORT, SVK_LED_RAIL_ON_PIN, gpioModeDisabled, 0u);
-    settle_loops(120000u);  /* ~35 ms rail/cap settle */
+    wait_ms(40u);
   } else {
     /* Drop SDB first, then 20 ms LOW pulse on PC9 latches rail OFF (-723 uA). */
     is31_set_sdb(false);
     GPIO_PinModeSet(SVK_LED_RAIL_OFF_PORT, SVK_LED_RAIL_OFF_PIN, gpioModePushPull, 0u);
-    settle_loops(70000u);
+    wait_ms(20u);
     GPIO_PinModeSet(SVK_LED_RAIL_OFF_PORT, SVK_LED_RAIL_OFF_PIN, gpioModeDisabled, 0u);
   }
 }
@@ -94,9 +97,9 @@ bool is31_init(void)
   /* Ensure latched LED rail is ON (handles warm reset after is31_set_rail(false)). */
   is31_set_rail(true);
 
-  /* Drive shared SDB / LED rail enable (PB13) HIGH and allow ~35 ms startup settle. */
+  /* Drive shared SDB / LED rail enable (PB13) HIGH and allow ~40 ms startup settle. */
   GPIO_PinModeSet(SVK_LED_SDB_PORT, SVK_LED_SDB_PIN, gpioModePushPull, 1u);
-  settle_loops(120000u);
+  wait_ms(40u);
 
   GPIO_PinModeSet(SVK_LED_SDA_PORT, SVK_LED_SDA_PIN, gpioModeWiredAnd, 1u);
   GPIO_PinModeSet(SVK_LED_SCL_PORT, SVK_LED_SCL_PIN, gpioModeWiredAnd, 1u);
