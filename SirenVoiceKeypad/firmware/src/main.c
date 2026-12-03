@@ -23,11 +23,13 @@
 #include "em_rmu.h"
 #include "em_wdog.h"
 
+#include "batt.h"
 #include "board.h"
 #include "ctr_log.h"
 #include "ext_flash.h"
 #include "is31fl3235a.h"
 #include "msp430_keypad.h"
+#include "nfc.h"
 #include "packet.h"
 #include "power.h"
 #include "si4463.h"
@@ -61,8 +63,10 @@ volatile uint32_t g_dl_ok;
 volatile uint8_t  g_dl_armed;
 volatile uint16_t g_rf_part;
 volatile uint16_t g_key_mask;
+volatile uint16_t g_batt_mv;
 volatile uint8_t  g_keypad_ok;
 volatile uint8_t  g_led_ok;
+volatile uint8_t  g_nfc_ver;
 
 static uint8_t decode_reset_cause(uint32_t raw)
 {
@@ -99,12 +103,18 @@ static bool send_uplink(uint32_t *counter, uint8_t flags, uint8_t rst_cause,
     return false;
   }
 
+  const uint16_t batt_mv = svk_batt_read_mv();
+  g_batt_mv = batt_mv;
+  if (batt_mv < SVK_BATT_LOW_MV) {
+    flags |= PKT_FLAG_LOW_BATT;
+  }
+
   pkt_fields_t f;
   f.counter   = *counter;
   f.flags     = flags;
   f.rst_cause = rst_cause;
-  f.batt_pct  = 100u;   /* Placeholder until VBAT+ divider ADC pin is mapped */
-  f.batt_mv   = 4500u;
+  f.batt_pct  = svk_batt_mv_to_pct(batt_mv);
+  f.batt_mv   = batt_mv;
   f.diag0     = pkt_type;
   f.diag1     = status_byte;
 
@@ -199,17 +209,27 @@ int main(void)
   g_flash_jedec = ext_flash_read_jedec();
   ext_flash_sleep();
 
+  /* Boot announcement packet immediately after RF init (send_uplink returns Si4463 to SLEEP). */
+  (void)send_uplink(&counter, PKT_FLAG_BOOT, rst_cause, PKT_TYPE_SVK_POLL, 0u);
+
+  /* Wait 1.5 s of the 3 s EM0 debug window so MSP430 CapTIvate & I2C0 rails finish cold POR. */
+  const uint32_t w0 = svk_power_now_ticks();
+  while ((svk_power_now_ticks() - w0) < 1536u) {
+  }
+
   g_keypad_ok = msp430_keypad_init() ? 1u : 0u;
   g_led_ok    = is31_init() ? 1u : 0u;
-  /* Put LED drivers + latched rail into hardware shutdown (PB13 LOW + PC9 pulse, -723 uA). */
+  uint8_t nfc_ver = 0u;
+  if (nfc_init(&nfc_ver)) {
+    g_nfc_ver = nfc_ver;
+    (void)nfc_standby();
+  }
+  /* Put LED drivers + NFC + latched rail into hardware shutdown (PB13 LOW + PC9 pulse, -723 uA). */
   is31_set_rail(false);
-  g_status    = 1u;
+  g_status = 1u;
 
-  /* Boot announcement packet (send_uplink returns Si4463 to SLEEP). */
-  (void)send_uplink(&counter, PKT_FLAG_BOOT, rst_cause, PKT_TYPE_SVK_POLL, g_keypad_ok);
-
-  /* Brief EM0 window after reset so SWD probes can always attach/re-flash cleanly. */
-  delay_ms_approx(SVK_DEBUG_WINDOW_MS);
+  /* Remainder of the 3 s EM0 SWD attach window. */
+  delay_ms_approx(SVK_DEBUG_WINDOW_MS / 2u);
 
   uint16_t prev_mask = 0u;
   uint32_t hb_ticks  = 0u;

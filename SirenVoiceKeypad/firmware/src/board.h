@@ -70,6 +70,15 @@
 #define SVK_LED_ADDR_MAIN      0x3Cu  /* AD = GND (22 active channels: 6 RGB + 4 single) */
 #define SVK_LED_ADDR_KEYS      0x3Fu  /* AD = VCC (11 active channels: numeric backlight) */
 
+/* NXP 96403 (CLRC66303 / MFRC63003) 13.56 MHz NFC/RFID frontend on shared I2C0 (PF4/PF5) */
+#define SVK_NFC_I2C            SVK_LED_I2C
+#define SVK_NFC_I2C_ADDR       0x28u  /* silicon version reg 0x7F = 0x1A; shares PB13/PC9/PB15 rail */
+
+/* VBAT+ / 2 battery voltage divider on PD13 (ADC0 APORT4XCH5; 2250 mV at 4.50 V) */
+#define SVK_BATT_ADC_PORT      gpioPortD
+#define SVK_BATT_ADC_PIN       13u
+#define SVK_BATT_ADC_POSSEL    adcPosSelAPORT4XCH5
+
 /* Auxiliary module rail enable (active HIGH, +13.5 mA / 180 mA inrush; hold LOW when unused) */
 #define SVK_AUX_RAIL_PORT      gpioPortF
 #define SVK_AUX_RAIL_PIN       6u

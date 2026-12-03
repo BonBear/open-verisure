@@ -21,10 +21,10 @@ EMLIB   := $(GECKO_SDK)/platform/emlib
 BUILD   := build
 TARGET  := $(BUILD)/svk
 
-SRCS := src/main.c src/packet.c src/ctr_log.c src/si4463.c src/msp430_keypad.c src/is31fl3235a.c src/power.c src/ext_flash.c \
+SRCS := src/main.c src/packet.c src/ctr_log.c src/si4463.c src/msp430_keypad.c src/is31fl3235a.c src/power.c src/ext_flash.c src/batt.c src/nfc.c \
         $(DEV_DIR)/Source/startup_efr32bg13p.c \
         $(DEV_DIR)/Source/system_efr32bg13p.c \
-        $(addprefix $(EMLIB)/src/,em_cmu.c em_emu.c em_system.c em_core.c em_msc.c \
+        $(addprefix $(EMLIB)/src/,em_adc.c em_cmu.c em_emu.c em_system.c em_core.c em_msc.c \
                                   em_crypto.c em_rmu.c em_gpio.c em_i2c.c em_rtcc.c em_usart.c em_wdog.c)
 OBJS := $(addprefix $(BUILD)/,$(notdir $(SRCS:.c=.o)))
 vpath %.c $(sort $(dir $(SRCS)))
