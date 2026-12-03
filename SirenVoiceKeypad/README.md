@@ -27,9 +27,9 @@ assumption to verify on the bench.
 | :--- | :--- | :--- | :--- |
 | Main MCU | `EFR32 BG13P532HG 2337D010JN` (QFN-48) | **Silicon Labs EFR32BG13P532F512GM48** (Blue Gecko Series 1, ARM Cortex-M4F, 512 KB flash, 64 KB RAM, 2.4 GHz BLE). Same Series 1 family & Gecko SDK 4.4.6 / SWD toolchain as `GW-SD3`. | Confirmed |
 | Sub-GHz radio | `44632A C023WG 2342` (QFN-20) | **Silicon Labs Si4463** rev C2A EZRadioPRO sub-GHz transceiver (868 MHz, up to +20 dBm, SPI). Same family as `GW-AUD-VB` (`Si4460`). | Confirmed |
-| Si4463 crystal | `5RAB CMT 346` (4-pad metal can) | 26 MHz or 30 MHz crystal routed to Si4463 pins 16–17 (`XOUT`/`XIN`). | Measure on bench |
-| Touch MCU | `MSP430 FR2675 TI 398A AXVT G4` (VQFN-32 RHB) | **TI MSP430FR2675** FRAM MCU with CapTIvate™ capacitive touch sensing for the front keypad pads. | Confirmed |
-| LED drivers (×2) | `Y3709 3235A` (QFN-36) | **2× ISSI IS31FL3235A** 28-channel I2C PWM LED drivers for keypad backlight and status LEDs. | Confirmed |
+| Si4463 crystal | `5RAB CMT 346` (4-pad metal can) | **26 MHz** crystal routed to Si4463 pins 16–17 (`XOUT`/`XIN`), confirmed from `FREQ_CONTROL INTE = 0x41` in SPI capture. | Confirmed (26 MHz) |
+| Touch MCU | `MSP430 FR2675 TI 398A AXVT G4` (VQFN-32 RHB) | **TI MSP430FR2675** FRAM MCU with CapTIvate™ capacitive touch sensing on `I2C1` (`PC10`/`PC11`, 7-bit `0x0A`, CRC-32/MPEG-2 low-16 LE). Stock firmware reused untouched. | Confirmed |
+| LED drivers (×2) | `Y3709 3235A` (QFN-36) | **2× ISSI IS31FL3235A** 28-channel I2C PWM LED drivers on `I2C0` (`PF4`/`PF5`, 7-bit `0x3C` & `0x3F`). | Confirmed |
 | NFC / RFID reader | `NXP 96403 04 06 ZSD252` (HVQFN-32) | **NXP CLRC663 / MFRC630** family 13.56 MHz NFC/RFID frontend, paired with crystal `5RAE CMT 346` (likely 27.12 MHz) and the large front-side PCB loop antenna (for Verisure StarKey / RFID tags). | Very likely; confirm via SPI/I2C |
 | External flash #1 | `GigaDevice PM2332 25Q128EWIG C060652` (WSON-8) | **GigaDevice GD25Q128EWIG**, 128 Mbit (**16 MB**), **2.7–3.6 V** SPI NOR flash (next to `EFR32BG13`; likely voice prompts / audio clips). | Confirmed |
 | External flash #2 | `MX25 ...163...` (WSON-8, next to RF shield) | **Macronix MX25** 16 Mbit (2 MB) SPI NOR flash (likely belongs to the module under the metal RF shield). | Confirm voltage & marking |
@@ -78,10 +78,9 @@ assumption to verify on the bench.
    - Connect Pi Debug Probe to `EFR32BG13` SWD (`read-only` probe first — check `DPIDR` and AAP
      lock state, do not mass-erase yet).
    - Optionally dump `GD25Q128EWIG` (3.3 V) to inspect stored voice prompts.
-4. **Phase 3 (OpenVerisure firmware — incremental):**
-   - Bring up `EFR32BG13` + `Si4463` 868.950 MHz AES-128 KDF link to gateway.
-   - Add `MSP430FR2675` keypad input + `IS31FL3235A` LED feedback + tamper/battery telemetry.
-   - Add NXP `CLRC663`/`MFRC630` RFID/NFC tag reading + speaker chimes/siren.
+4. **Phase 3 (OpenVerisure firmware — incremental, see [firmware/README.md](firmware/README.md)):**
+   - Bare-metal `EFR32BG13P532F512GM48` firmware skeleton compiles warning-free (`SirenVoiceKeypad/firmware/`): `Si4463` 868.950 MHz 2-FSK AES-128 KDF uplink, persistent counter log, `MSP430FR2675` I2C keypad driver, and `2× IS31FL3235A` I2C LED driver.
+   - Next on bench (once `EFR32BG13` unlock via AAP device erase is approved): bring up RF link to gateway, map full 16-bit touch bitmask, trace `SDB` & tamper sense GPIOs, then add NXP `CLRC663`/`MFRC630` NFC and speaker chimes/siren.
 
 ## Photos
 
