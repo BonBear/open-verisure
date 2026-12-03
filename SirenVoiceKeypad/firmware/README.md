@@ -36,3 +36,25 @@ python ../../derive_key.py --id 2F48ZCN4 -w -o src/config.h
 pyocd pack install EFR32BG13P532F512GM48
 make flash
 ```
+
+## Host Tests
+
+Pure protocol helpers (`msp430_keypad.c` frame CRC/builder/event parser against real captured frames, `nfc.c` UID parser) run on the host with sanitizers; CI runs the same target:
+
+```bash
+make -C test_host
+```
+
+## Keypad Bench Tools (`probes/` + `tools/`)
+
+`probes/msp430_probe.c` is an EM0 bench image (never sleeps, radio off) that runs the byte-identical stock `MSP430FR2675` init, then polls the `02` event register, snapshots the `11` reply and sweeps the stock raw-count read `18 02 <x> <y>` (192 entries, min/max tracked). Build it with `make PROBE=<name>` (output in `build_<name>/`):
+
+```bash
+make PROBE=msp430_probe                                                        # keypad-map image
+make PROBE=msp430_probe BUILD=build_msp430_scan EXTRA_CFLAGS=-DMSP430_SCAN_OPCODES  # + opcode scan
+make                                                                           # production image to restore
+```
+
+- `tools/msp430_scan.py` — unattended: flashes the scan image, cold-boots, reads the opcode table (`0x00..0x1F`, write-style opcodes and `0x0E` are never sent) and raw counts, saves JSON, restores `build/svk.hex` and switches the Otii OFF. Results are in [`docs/re_worksheet.md`](../docs/re_worksheet.md).
+- `tools/keypad_map.py` — interactive (operator touches each of the 19 pads and the tamper switch): records `02` events, changed `11` bytes, the raw-count channels that move or wake up, and toggling EFR32 input pins.
+- `tools/svk_bench.py` — shared helpers: Otii Arc control over the `otii_core` named pipe (`OTII_CORE` env var; 4.5 V / 0.8 A; output always OFF on exit) and pyOCD SWD access. Use `--no-otii` with a bench PSU.
