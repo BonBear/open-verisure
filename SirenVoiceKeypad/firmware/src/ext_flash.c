@@ -41,3 +41,22 @@ void ext_flash_read(uint32_t addr, uint8_t *buf, size_t len)
   }
   flash_deselect();
 }
+
+void ext_flash_sleep(void)
+{
+  /* GD25Q128EWIG Deep Power-Down (0xB9): ~1 uA standby after CS# rises (tDP <= 3 us). */
+  flash_select();
+  (void)USART_SpiTransfer(SVK_SPI_USART, 0xB9u);
+  flash_deselect();
+}
+
+void ext_flash_wake(void)
+{
+  /* Release from Deep Power-Down (0xAB): tRES1 <= 20 us after CS# rises. */
+  flash_select();
+  (void)USART_SpiTransfer(SVK_SPI_USART, 0xABu);
+  flash_deselect();
+  for (volatile uint32_t i = 0u; i < 150u; i++) {
+    /* ~40 us settle at 38 MHz HFRCO */
+  }
+}

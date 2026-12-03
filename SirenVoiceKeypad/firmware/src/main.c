@@ -174,7 +174,7 @@ int main(void)
   /* Keep PAM8945 speaker amplifier (PF7) and auxiliary module rail (PF6) disabled. */
   CMU_ClockEnable(cmuClock_GPIO, true);
   GPIO_PinModeSet(SVK_AMP_EN_PORT, SVK_AMP_EN_PIN, gpioModePushPull, 0u);
-  GPIO_PinModeSet(gpioPortF, 6u, gpioModePushPull, 0u);
+  GPIO_PinModeSet(SVK_AUX_RAIL_PORT, SVK_AUX_RAIL_PIN, gpioModePushPull, 0u);
 
   svk_power_init();
 
@@ -191,13 +191,15 @@ int main(void)
     for (;;) {
     }
   }
-  g_rf_part     = rf_info.part;
+  g_rf_part = rf_info.part;
+  ext_flash_wake();
   g_flash_jedec = ext_flash_read_jedec();
+  ext_flash_sleep();
 
   g_keypad_ok = msp430_keypad_init() ? 1u : 0u;
   g_led_ok    = is31_init() ? 1u : 0u;
-  /* Put LED drivers back into hardware shutdown (PB13 LOW) until UI needs backlight. */
-  is31_set_sdb(false);
+  /* Put LED drivers + latched rail into hardware shutdown (PB13 LOW + PC9 pulse, -723 uA). */
+  is31_set_rail(false);
   g_status    = 1u;
 
   /* Boot announcement packet (send_uplink returns Si4463 to SLEEP). */
@@ -210,6 +212,9 @@ int main(void)
   uint32_t hb_ticks  = 0u;
   const uint32_t hb_limit = (SVK_HEARTBEAT_S * 1000u) / SVK_POLL_MS;
   for (;;) {
+    if (!g_keypad_ok) {
+      g_keypad_ok = msp430_keypad_init() ? 1u : 0u;
+    }
     uint16_t mask = 0u;
     if (g_keypad_ok && msp430_keypad_poll(&mask)) {
       g_key_mask = mask;

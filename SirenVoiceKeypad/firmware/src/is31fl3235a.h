@@ -29,6 +29,7 @@
 
 bool is31_init(void);
 void is31_set_sdb(bool enable);
+void is31_set_rail(bool enable);
 bool is31_set_pwm(uint8_t addr7, uint8_t out_1_to_28, uint8_t pwm);
 bool is31_update(uint8_t addr7);
 bool is31_shutdown(uint8_t addr7, bool enable_normal);

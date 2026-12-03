@@ -52,22 +52,30 @@
 #define SVK_KEYPAD_LOC_SCL  I2C_ROUTELOC0_SCLLOC_LOC19
 #define SVK_KEYPAD_I2C_ADDR 0x0Au
 
-/* 2x IS31FL3235A LED drivers on I2C0 (LOC28: PF4=SDA, PF5=SCL) + shared SDB enable (PB13) */
-#define SVK_LED_I2C         I2C0
-#define SVK_LED_I2C_CLK     cmuClock_I2C0
-#define SVK_LED_SDA_PORT    gpioPortF
-#define SVK_LED_SDA_PIN     4u
-#define SVK_LED_SCL_PORT    gpioPortF
-#define SVK_LED_SCL_PIN     5u
-#define SVK_LED_SDB_PORT    gpioPortB
-#define SVK_LED_SDB_PIN     13u
-#define SVK_LED_LOC_SDA     I2C_ROUTELOC0_SDALOC_LOC28
-#define SVK_LED_LOC_SCL     I2C_ROUTELOC0_SCLLOC_LOC28
-#define SVK_LED_ADDR_MAIN   0x3Cu  /* AD = GND (22 active channels: 6 RGB + 4 single) */
-#define SVK_LED_ADDR_KEYS   0x3Fu  /* AD = VCC (11 active channels: numeric backlight) */
+/* 2x IS31FL3235A LED drivers on I2C0 (LOC28: PF4=SDA, PF5=SCL) + SDB (PB13) + latched rail (PC9/PB15) */
+#define SVK_LED_I2C            I2C0
+#define SVK_LED_I2C_CLK        cmuClock_I2C0
+#define SVK_LED_SDA_PORT       gpioPortF
+#define SVK_LED_SDA_PIN        4u
+#define SVK_LED_SCL_PORT       gpioPortF
+#define SVK_LED_SCL_PIN        5u
+#define SVK_LED_SDB_PORT       gpioPortB
+#define SVK_LED_SDB_PIN        13u
+#define SVK_LED_RAIL_OFF_PORT  gpioPortC
+#define SVK_LED_RAIL_OFF_PIN   9u   /* 20 ms LOW pulse latches LED/aux rail OFF (-723 uA) */
+#define SVK_LED_RAIL_ON_PORT   gpioPortB
+#define SVK_LED_RAIL_ON_PIN    15u  /* 20 ms HIGH pulse latches LED/aux rail ON */
+#define SVK_LED_LOC_SDA        I2C_ROUTELOC0_SDALOC_LOC28
+#define SVK_LED_LOC_SCL        I2C_ROUTELOC0_SCLLOC_LOC28
+#define SVK_LED_ADDR_MAIN      0x3Cu  /* AD = GND (22 active channels: 6 RGB + 4 single) */
+#define SVK_LED_ADDR_KEYS      0x3Fu  /* AD = VCC (11 active channels: numeric backlight) */
+
+/* Auxiliary module rail enable (active HIGH, +13.5 mA / 180 mA inrush; hold LOW when unused) */
+#define SVK_AUX_RAIL_PORT      gpioPortF
+#define SVK_AUX_RAIL_PIN       6u
 
 /* PAM8945 4 W Class-G speaker amplifier enable (active HIGH; hold LOW to keep speaker silent) */
-#define SVK_AMP_EN_PORT     gpioPortF
-#define SVK_AMP_EN_PIN      7u
+#define SVK_AMP_EN_PORT        gpioPortF
+#define SVK_AMP_EN_PIN         7u
 
 #endif /* SVK_BOARD_H */
