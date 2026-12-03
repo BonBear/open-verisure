@@ -4,6 +4,7 @@
 #ifndef SVK_PACKET_H
 #define SVK_PACKET_H
 
+#include <stdbool.h>
 #include <stdint.h>
 
 #define PKT_ID_LEN        8u
@@ -36,8 +37,14 @@ typedef struct {
   uint8_t  diag1;     /* plain[13]: status / keypad summary */
 } pkt_fields_t;
 
+typedef struct {
+  bool    armed;
+  uint8_t cmd;
+} pkt_downlink_t;
+
 void pkt_build_plain(const char *device_id, const pkt_fields_t *f, uint8_t plain[16]);
 uint16_t pkt_crc16(const uint8_t *data, uint32_t len);
 void pkt_build_frame(const char *device_id, const uint8_t cipher[16], uint8_t frame[PKT_AIR_LEN]);
+bool pkt_parse_downlink(const uint8_t plain[16], uint32_t expected_ctr, pkt_downlink_t *out);
 
 #endif /* SVK_PACKET_H */

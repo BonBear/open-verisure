@@ -84,8 +84,9 @@ assumption to verify on the bench.
      - **868.950 MHz RF (`Si4463` + `AS179` SPDT switch):** `GPIO0 = RX_STATE (0x21)`, `GPIO1 = TX_STATE (0x20)`, `SYNC_BITS = 0xCB 0x89 0xCB 0x89`, `GLOBAL_XO_TUNE = 0x6C` → **`[AUTHENTICATED]`** on gateway (`-40` to `-50 dBm`, `LQI 0`, `+1.6 kHz` freq error, `CRC: OK`).
      - **`MSP430FR2675` keypad (`I2C1` `0x0A`):** Live touch polling & authenticated key packets verified.
      - **`2× IS31FL3235A` LEDs (`I2C0` `0x3C`/`0x3F`):** Shared `SDB` / rail enable confirmed on **`PB13`** (active HIGH, ~35 ms startup settle).
-     - **`GD25Q128EWIG` flash (`PD15` `CS#`):** JEDEC `0xC84018` verified on shared `USART0` SPI.
-   - Next on bench: map full 16-bit touch bitmask + tamper switch GPIO interactively, add `EM2` sleep + `Si4463` wake/downlink, then NXP `CLRC663`/`MFRC630` NFC and speaker chimes/siren.
+     - **`GD25Q128EWIG` flash (`PD15` `CS#`):** JEDEC `0xC84018` verified on shared `USART0` SPI; 7-entry big-endian partition table decoded at `0x000000` (`GATO`, `FOTA`, `BEFR`, `BNRF`, `BDEC`, `FSP0` 12.4 MB audio FS, `REC0`).
+     - **EM2 Sleep & Gateway Downlink:** RTCC `EM2` sleep (`3.56 mA` median / `1.80 mA` floor at `4.5 V`), gateway `0x54` SVK poll downlink (`svk_packet.h`, `answerSvkPoll`), `si4463_rx_frame()` / `pkt_parse_downlink()`, and CI build + `cppcheck` added.
+   - Next on bench: drop in WDS3 `Si4463` rev C2A `MODEM_CHFLT`/DSP RX coefficients for live downlink lock, map full 16-bit touch bitmask + tamper switch GPIO interactively, then add NXP `CLRC663`/`MFRC630` NFC and speaker chimes/siren.
 
 ## Photos
 

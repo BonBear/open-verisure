@@ -196,6 +196,39 @@ jobs:
         # RADIO_TEST_CW, BENCH_NO_EM2, BENCH_PIN_RESET_OFF, CP92_PROBE), see the Makefile
         run: make -C SMOKE_DETECTOR/firmware GECKO_SDK="$RUNNER_TEMP/gecko_sdk" variants
 
+  svk:
+    name: Siren Voice Keypad (EFR32BG13, arm-none-eabi-gcc)
+    runs-on: ubuntu-24.04
+    env:
+      GECKO_SDK_TAG: "v4.4.6"
+      GECKO_SDK_COMMIT: "59d2160fe448b13730a91c0f019a8b4c53c43eb2"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - name: Install arm-none-eabi-gcc and newlib
+        run: |
+          sudo apt-get update -q
+          sudo apt-get -o Acquire::Retries=3 install -y -q gcc-arm-none-eabi libnewlib-arm-none-eabi make
+          arm-none-eabi-gcc --version | head -1
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        id: sdk-cache
+        with:
+          path: ${{ runner.temp }}/gecko_sdk_svk
+          key: gecko-sdk-svk-v1-${{ env.GECKO_SDK_COMMIT }}
+      - name: Gecko SDK ${{ env.GECKO_SDK_TAG }} (sparse checkout, EFR32BG13P + emlib)
+        if: steps.sdk-cache.outputs.cache-hit != 'true'
+        run: |
+          sdk="$RUNNER_TEMP/gecko_sdk_svk"
+          git clone -q --depth 1 --branch "$GECKO_SDK_TAG" --filter=blob:none --sparse \
+              https://github.com/SiliconLabs/gecko_sdk.git "$sdk"
+          test "$(git -C "$sdk" rev-parse HEAD)" = "$GECKO_SDK_COMMIT"
+          GIT_LFS_SKIP_SMUDGE=1 git -C "$sdk" sparse-checkout set --no-cone \
+              /platform/Device/SiliconLabs/EFR32BG13P/ /platform/CMSIS/Core/Include/ \
+              /platform/common/inc/ /platform/emlib/
+      - name: config.h from the example
+        run: cp SirenVoiceKeypad/firmware/src/config.h.example SirenVoiceKeypad/firmware/src/config.h
+      - name: Build firmware (warnings are errors)
+        run: make -C SirenVoiceKeypad/firmware GECKO_SDK="$RUNNER_TEMP/gecko_sdk_svk" all
+
   secrets:
     name: Key guard (no real keys in the repository)
     runs-on: ubuntu-24.04

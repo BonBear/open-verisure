@@ -44,6 +44,11 @@ for cfg in -DSMOKE_NORMAL_BUILD -DRADIO_TEST_CW; do
         -I SMOKE_DETECTOR/firmware/src SMOKE_DETECTOR/firmware/src/*.c || rc=1
 done
 
+echo "== Siren Voice Keypad (EFR32BG13)"
+cppcheck "${common[@]}" --platform=unix32 --language=c --std=c99 -D__code= -DEFR32BG13P532F512GM48 \
+    --include=SirenVoiceKeypad/firmware/src/config.h.example \
+    -I SirenVoiceKeypad/firmware/src SirenVoiceKeypad/firmware/src/*.c || rc=1
+
 echo "== BSL flasher (ESP32-C3)"
 cppcheck "${common[@]}" --platform=unix32 --language=c++ --std=c++17 \
     -I 868Receiver/test_host/stubs tools/esp32_msp430_bsl/src/main.cpp || rc=1
