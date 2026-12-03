@@ -62,10 +62,11 @@ static uint8_t decode_reset_cause(uint32_t raw)
 
 static void clocks_init(void)
 {
-  /* Leave EMU DC-DC bypassed: GW-SVK has VREGVDD/DVDD shorted at 3.3 V with no buck inductor. */
-  CMU_HFXOInit_TypeDef hfxo = CMU_HFXOINIT_DEFAULT;
-  CMU_HFXOInit(&hfxo);
-  CMU_ClockSelectSet(cmuClock_HF, cmuSelect_HFXO);
+  /* Leave EMU DC-DC bypassed (VREGVDD/DVDD shorted at 3.3 V, no buck inductor).
+   * Use internal 38 MHz HFRCO: Si4463 has its own dedicated 26 MHz XTAL for RF,
+   * so EFR32BG13 does not need HFXO for SPI/I2C/CRYPTO0. */
+  CMU_HFRCOBandSet(cmuHFRCOFreq_38M0Hz);
+  CMU_ClockSelectSet(cmuClock_HF, cmuSelect_HFRCO);
   CMU_ClockEnable(cmuClock_HFPER, true);
   CMU_ClockEnable(cmuClock_CRYPTO0, true);
   SystemCoreClockUpdate();
@@ -110,9 +111,9 @@ static bool send_uplink(uint32_t *counter, uint8_t flags, uint8_t rst_cause,
 
 static void delay_ms_approx(uint32_t ms)
 {
-  /* Simple EM0 bring-up delay at 38.4 MHz (~4 cycles/iter). */
+  /* Simple EM0 bring-up delay at 38 MHz (~11 cycles/iter with volatile loop). */
   for (uint32_t m = 0u; m < ms; m++) {
-    for (volatile uint32_t i = 0u; i < 9600u; i++) {
+    for (volatile uint32_t i = 0u; i < 3400u; i++) {
     }
   }
 }
