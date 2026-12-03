@@ -64,4 +64,8 @@
 #define SVK_LED_ADDR_MAIN   0x3Cu  /* AD = GND (22 active channels: 6 RGB + 4 single) */
 #define SVK_LED_ADDR_KEYS   0x3Fu  /* AD = VCC (11 active channels: numeric backlight) */
 
+/* PAM8945 4 W Class-G speaker amplifier enable (active HIGH; hold LOW to keep speaker silent) */
+#define SVK_AMP_EN_PORT     gpioPortF
+#define SVK_AMP_EN_PIN      7u
+
 #endif /* SVK_BOARD_H */
