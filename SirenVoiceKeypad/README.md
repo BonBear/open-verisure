@@ -96,6 +96,7 @@ Photos with GPS/EXIF metadata removed and downscaled to 3264 px live in [docs/im
 * [docs/images/svk_board_back.jpg](docs/images/svk_board_back.jpg): back (component) side — `EFR32BG13`, `Si4463`, `MSP430FR2675`, NXP NFC, 2× `IS31FL3235A`, `GD25Q128EWIG`, `MX25`, RF shield, Tag-Connect footprints.
 * [docs/images/svk_board_front.jpg](docs/images/svk_board_front.jpg): front (keypad) side — capacitive touch pads, LEDs, NFC loop antenna, PCB revision `SVK_V13L 20210625`.
 * [docs/images/svk_board_front_in_housing.jpg](docs/images/svk_board_front_in_housing.jpg): front side seated in housing with speaker at top.
+* [docs/images/keypad_front.jpg](docs/images/keypad_front.jpg): backlit front panel showing the 19 capacitive touch zones (4 top alarm-mode shields, 2 locks, `1–9`, `<`, `0`, triangle, mic) plus LED-only `SOS`, bottom-right status dot, and NFC flower icon.
 * [docs/images/svk_housing_speaker.jpg](docs/images/svk_housing_speaker.jpg): speaker enclosure and wiring inside housing.
 * [docs/images/svk_housing_label.jpg](docs/images/svk_housing_label.jpg): back cover rating label (`GW-SVK`, S/N `2F48 ZCN4`, `4.5 V`).
 * [docs/images/svk_battery_holder.jpg](docs/images/svk_battery_holder.jpg): 6× AAA battery holder wired as 3S2P (two parallel 4.5 V banks).
