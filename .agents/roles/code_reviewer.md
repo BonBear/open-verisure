@@ -14,6 +14,11 @@ Check independently; do not assume the change is correct because QA passed:
 
 Gates: CI already runs warning-free builds, Python lint (`ruff`), release packaging check, the key guard, gitleaks, cppcheck and CodeQL, so do not repeat them. Always review new `cppcheck-suppress` markers, `gitleaks:allow` markers, allowlist entries (`.gitleaks.toml`, `check_secrets.py`) and edits to the workflows or their scripts, since they weaken the gates.
 
+Local low-risk review (`gemma4_review` MCP):
+- Low-risk changes are normally reviewed directly by the Orchestrator via `gemma4_review` without spawning `code_reviewer`. If you are invoked for a **low-risk change** (helper/bench scripts, portal UI, LUT/constant tweaks, build tooling), call `gemma4_review(diff_path=...)` **first** without reading the full diff into your context.
+- **Never use `gemma4_review` for sensitive changes** (RF protocol, crypto/KDF/replay, ISRs/DMA, flash/counter log, firmware memory safety, credentials/auth, or CI/security gate edits) — always audit those directly on `pro`/`opus`.
+- Open only the specific files/lines flagged by `gemma4_review` to verify findings against the actual code before reporting; apply the Proportionality and Report rules below.
+
 Proportionality: return `Changes needed` only for real bugs, regressions, or genuine security/safety risks (`blocker` or `should fix`). Do not block a PR over `nit` items or contrived/theoretical bypasses on tools that are explicitly documented as best-effort guard rails rather than security sandboxes — mention those as non-blocking `nit` notes and return `Approved`.
 
 Re-review: the Orchestrator passes the round number, the earlier findings and any refutations (typically by continuing this same session). Check that each earlier finding is fixed without regressions. Do not re-raise a refuted finding without new evidence, and do not expand scope on re-review unless the fix itself introduced a new bug.

@@ -13,6 +13,12 @@ Write minimal, purposeful, non-blocking code:
 - Preserve existing comments, structure and architecture; match the surrounding style.
 - Firmware must build without warnings (CI fails on SDCC warnings).
 
+Local code generation (`gemma4_code` MCP):
+- Delegate self-contained C/C++ or Python functions, drivers, protocol parsers, and unit tests to the `gemma4_code` MCP tool (`gemma4:12b` via Ollama).
+- Always pass relevant `.h` files, structs, register definitions, and source files as paths in `context_files` (read locally from disk by the MCP server) instead of pasting file contents into `context`, so the local model never guesses addresses or types and no cloud tokens are spent copying headers.
+- **Fallback (write directly):** Skip `gemma4_code` for trivial edits (< ~15 lines), complex multi-file refactors, tricky 16-bit MSP430/CC1110 arithmetic, or if local output fails `qa_tester` twice.
+- Audit returned code against all firmware rules above (no `malloc`, `volatile` ISR state, SPI/DMA bounds checks, warning-free SDCC) before writing to disk.
+
 Rules:
 - Never hardcode master keys, device keys or Wi-Fi/MQTT credentials; they live in ignored files (868Receiver/src/secrets.h, */config.h, .env) or interactive configurators.
 - If a finding contradicts the memory bank, a bench result or the code as you read it, say so in the report instead of implementing it.

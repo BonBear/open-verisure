@@ -10,9 +10,9 @@ Collaboration rules, quality gates, and token-efficiency guardrails for **OpenVe
 | :--- | :--- | :--- | :--- | :--- |
 | **Orchestrator** | Main session | strong | All tools | Plans work, delegates, runs git/PRs, synthesizes answers. |
 | **Hardware & Protocol Analyst** | `hardware_analyst` | strong (high thinking) | Read-only | Datasheets, pinmux/DMA, 868.950 MHz RF, AES-128 KDF specs. |
-| **Embedded Coder** | `embedded_coder` | fast *(strong for complex logic)* | Read/Write/Edit | Minimal, non-blocking C/C++ (PlatformIO, SDCC, MSP430) & Python. |
+| **Embedded Coder** | `embedded_coder` | fast + local `gemma4:12b` MCP *(strong for complex logic)* | Read/Write/Edit | Minimal, non-blocking C/C++ (PlatformIO, SDCC, MSP430) & Python. |
 | **QA & Test Runner** | `qa_tester` | fast | Execution (read-only files) | Targeted builds (`pio`, SDCC) & tests; never edits or flashes. |
-| **Security & Code Reviewer** | `code_reviewer` | risk-tiered (`pro`/`opus` or `flash`/`sonnet`) | Read-only | Independent audit of memory safety, ISRs, crypto, replay, secrets. |
+| **Security & Code Reviewer** | `code_reviewer` | risk-tiered (`pro`/`opus`, or `flash`/`sonnet` + local `gemma4_review` MCP) | Read-only | Independent audit of memory safety, ISRs, crypto, replay, secrets. |
 
 Edit shared role instructions only in `.agents/roles/<role>.md` (never in `.claude/agents/` or `.agents/agents/`).
 
@@ -21,11 +21,11 @@ Edit shared role instructions only in `.agents/roles/<role>.md` (never in `.clau
 ## 2. Workflow & Quality Gates
 
 1. **Phase 1 — Spec (`hardware_analyst`):** Use before implementing changes to RF protocol, crypto/KDF, peripherals, registers, or ESP32-S2 pinmux (ADC1 vs Wi-Fi coexistence).
-2. **Phase 2 — Implement (`embedded_coder`):** Minimal, non-blocking code; no `malloc`/heap fragmentation in firmware; short ISRs with `volatile` shared state; preserve existing comments/style.
+2. **Phase 2 — Implement (`embedded_coder`):** Minimal, non-blocking code; no `malloc`/heap fragmentation in firmware; short ISRs with `volatile` shared state; preserve existing comments/style. Uses local `gemma4_code` MCP for self-contained C/C++/Python drafting (pass relevant `.h`/source paths in `context_files` rather than pasting contents).
 3. **Phase 3 — Verify (`qa_tester`):** Run only the fast, targeted build/tests for the changed component (warning-free `pio`/SDCC, affected `pytest`/host tests, `check_secrets.py`, `cppcheck` via `.github/scripts/run_cppcheck.sh`, and `gitleaks` on branch commits / `--staged` only — never `--no-git` locally). Let GitHub Actions run the full matrix.
 4. **Phase 4 — Review (`code_reviewer`, risk-tiered):**
    - **Sensitive changes** (RF protocol, crypto/KDF/replay, ISRs/DMA, flash/counter log, firmware memory safety, credentials/auth, CI/security gates): run `code_reviewer` on `pro`/`opus`.
-   - **Low-risk changes** (helper/bench scripts, portal UI, LUT/constant tweaks, build tooling): run `code_reviewer` on `flash`/`sonnet` (Claude Code: `effort="medium"`; 1 concise pass).
+   - **Low-risk changes** (helper/bench scripts, portal UI, LUT/constant tweaks, build tooling): Orchestrator saves the diff under `scratch/` and calls local `gemma4_review` MCP (`diff_path`) directly — no `code_reviewer` subagent needed; only open flagged files/lines to verify.
    - **Pure docs, comments, or test-only additions:** no `code_reviewer` subagent needed; CI + Orchestrator inspection suffice.
 
 ### Fast Path for Small Low-Risk Changes
@@ -46,7 +46,7 @@ For focused, unambiguous changes (`< ~30` lines outside RF framing, crypto/repla
 5. **Reuse warm subagents:** Reuse an existing `embedded_coder`, `qa_tester`, or `code_reviewer` in the same component area via messaging (`send_message`) across tasks and rounds instead of spawning cold subagents.
 6. **Minimal context & quiet logs:**
    - Pass explicit file paths, diff paths, and round numbers to subagents; ask for concise replies.
-   - Avoid dumping repeated polling tables into the main thread (e.g. use `gh pr checks <n> --watch --interval 30` or summarize final status).
+   - Avoid dumping repeated polling tables or verbose build/CI logs into the main thread (e.g. use `gh pr checks <n> --watch --interval 30`, or save large logs under `scratch/` and call local `gemma4_summarize` MCP).
    - Between major milestones, update `.agents/handover.md` (git-ignored) and compact/rotate the session.
 7. **Git, docs & PR ownership:** Only the Orchestrator commits, pushes, and opens PRs; `main` is protected (every change goes through a PR with green CI). Before pushing a branch or opening a PR, update all affected repository documentation (`README.md`, component `README.md`s, and `documentation/*.md`) so docs ship in the same PR as the code. Read `.agents/handover.md` at session start if present.
 
