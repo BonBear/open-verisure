@@ -81,6 +81,12 @@ void is31_set_rail(bool enable)
     GPIO_PinModeSet(SVK_LED_RAIL_ON_PORT, SVK_LED_RAIL_ON_PIN, gpioModeDisabled, 0u);
     wait_ms(40u);
   } else {
+    /* Reset I2C0 and Hi-Z SDA/SCL before dropping the rail to avoid back-powering
+     * and prevent I2C0 from latching BUSY across rail power cycles. */
+    CMU_ClockEnable(SVK_LED_I2C_CLK, true);
+    I2C_Reset(SVK_LED_I2C);
+    GPIO_PinModeSet(SVK_LED_SDA_PORT, SVK_LED_SDA_PIN, gpioModeDisabled, 0u);
+    GPIO_PinModeSet(SVK_LED_SCL_PORT, SVK_LED_SCL_PIN, gpioModeDisabled, 0u);
     /* Drop SDB first, then 20 ms LOW pulse on PC9 latches rail OFF (-723 uA). */
     is31_set_sdb(false);
     GPIO_PinModeSet(SVK_LED_RAIL_OFF_PORT, SVK_LED_RAIL_OFF_PIN, gpioModePushPull, 0u);
@@ -101,6 +107,7 @@ bool is31_init(void)
   GPIO_PinModeSet(SVK_LED_SDB_PORT, SVK_LED_SDB_PIN, gpioModePushPull, 1u);
   wait_ms(40u);
 
+  I2C_Reset(SVK_LED_I2C);
   GPIO_PinModeSet(SVK_LED_SDA_PORT, SVK_LED_SDA_PIN, gpioModeWiredAnd, 1u);
   GPIO_PinModeSet(SVK_LED_SCL_PORT, SVK_LED_SCL_PIN, gpioModeWiredAnd, 1u);
 
@@ -110,6 +117,7 @@ bool is31_init(void)
   I2C_Init_TypeDef init = I2C_INIT_DEFAULT;
   init.freq = I2C_FREQ_FAST_MAX;
   I2C_Init(SVK_LED_I2C, &init);
+  SVK_LED_I2C->CMD = I2C_CMD_ABORT;
 
   const bool ok_main = init_one(SVK_LED_ADDR_MAIN);
   const bool ok_keys = init_one(SVK_LED_ADDR_KEYS);
