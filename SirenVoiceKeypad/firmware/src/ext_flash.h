@@ -10,5 +10,7 @@
 
 uint32_t ext_flash_read_jedec(void);
 void     ext_flash_read(uint32_t addr, uint8_t *buf, size_t len);
+void     ext_flash_sleep(void);
+void     ext_flash_wake(void);
 
 #endif /* SVK_EXT_FLASH_H */

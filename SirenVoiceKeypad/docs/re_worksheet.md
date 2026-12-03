@@ -190,3 +190,5 @@ Verified by unpowered DMM continuity against `EFR32BG13P532HG` (QFN-48, Pin 1 = 
 | **RF / Digital `GND`** | Metal RF shield & antennas | **37** | `VREGVSS` | Not directly shorted to `BAT-` (reverse-polarity FET / shunt) |
 | **`MSP430` keypad `SDA`** | `MSP430FR2675` pin 9 (`UCB0SDA`) | **47** | `PC10` (**`I2C1_SDA` LOC19**) | Via `100 Ω`; I2C slave `0x0A` (`I2C1` avoids conflict with `I2C0` on `PF4/PF5`) |
 | **`MSP430` keypad `SCL`** | `MSP430FR2675` pin 10 (`UCB0SCL`) | **48** | `PC11` (**`I2C1_SCL` LOC19**) | I2C slave `0x0A` |
+| **Shared `RESETn` (DECT + `MSP430`)** | DECT/ULE shield + `MSP430` reset | **43** | **`PC6`** (externally pulled HIGH) | `PC6 = LOW` shuts down the `26.5 mA` unpaired DECT/ULE wake (`240 µA` total EM2 floor), but also resets `MSP430FR2675` (~1.5 s reboot on release; `MSP430` pin 1 has continuity to `3.3 V` / pin 40) |
+| **LED/aux latched rail OFF / ON** | `IS31FL3235A` rail latch | **46 / 23** | **`PC9`** (OFF) / **`PB15`** (ON) | 20 ms LOW pulse on `PC9` latches rail OFF (`-723 µA`, `led: 1 -> 0`, `MSP430` stays alive); 20 ms HIGH pulse on `PB15` latches rail back ON (`77 mA` cap inrush, `led: 0 -> 1`) |

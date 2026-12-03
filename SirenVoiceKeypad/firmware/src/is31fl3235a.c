@@ -55,10 +55,35 @@ static bool init_one(uint8_t addr7)
   return write_reg(addr7, IS31_REG_UPDATE, 0x00u);
 }
 
+static void settle_loops(uint32_t loops)
+{
+  for (volatile uint32_t i = 0u; i < loops; i++) {
+    /* busy-wait settle at 38 MHz HFRCO (~11 cycles/iter) */
+  }
+}
+
 void is31_set_sdb(bool enable)
 {
   CMU_ClockEnable(cmuClock_GPIO, true);
   GPIO_PinModeSet(SVK_LED_SDB_PORT, SVK_LED_SDB_PIN, gpioModePushPull, enable ? 1u : 0u);
+}
+
+void is31_set_rail(bool enable)
+{
+  CMU_ClockEnable(cmuClock_GPIO, true);
+  if (enable) {
+    /* 20 ms HIGH pulse on PB15 latches LED/aux rail ON, then release to Hi-Z. */
+    GPIO_PinModeSet(SVK_LED_RAIL_ON_PORT, SVK_LED_RAIL_ON_PIN, gpioModePushPull, 1u);
+    settle_loops(70000u);
+    GPIO_PinModeSet(SVK_LED_RAIL_ON_PORT, SVK_LED_RAIL_ON_PIN, gpioModeDisabled, 0u);
+    settle_loops(120000u);  /* ~35 ms rail/cap settle */
+  } else {
+    /* Drop SDB first, then 20 ms LOW pulse on PC9 latches rail OFF (-723 uA). */
+    is31_set_sdb(false);
+    GPIO_PinModeSet(SVK_LED_RAIL_OFF_PORT, SVK_LED_RAIL_OFF_PIN, gpioModePushPull, 0u);
+    settle_loops(70000u);
+    GPIO_PinModeSet(SVK_LED_RAIL_OFF_PORT, SVK_LED_RAIL_OFF_PIN, gpioModeDisabled, 0u);
+  }
 }
 
 bool is31_init(void)
@@ -66,11 +91,12 @@ bool is31_init(void)
   CMU_ClockEnable(cmuClock_GPIO, true);
   CMU_ClockEnable(SVK_LED_I2C_CLK, true);
 
-  /* Drive shared SDB / LED rail enable (PB13) HIGH and allow ~30 ms rail/chip startup. */
+  /* Ensure latched LED rail is ON (handles warm reset after is31_set_rail(false)). */
+  is31_set_rail(true);
+
+  /* Drive shared SDB / LED rail enable (PB13) HIGH and allow ~35 ms startup settle. */
   GPIO_PinModeSet(SVK_LED_SDB_PORT, SVK_LED_SDB_PIN, gpioModePushPull, 1u);
-  for (volatile uint32_t i = 0u; i < 120000u; i++) {
-    /* ~35 ms settle at 38 MHz (~11 cycles/iter) */
-  }
+  settle_loops(120000u);
 
   GPIO_PinModeSet(SVK_LED_SDA_PORT, SVK_LED_SDA_PIN, gpioModeWiredAnd, 1u);
   GPIO_PinModeSet(SVK_LED_SCL_PORT, SVK_LED_SCL_PIN, gpioModeWiredAnd, 1u);

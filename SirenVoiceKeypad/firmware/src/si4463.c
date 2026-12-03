@@ -335,6 +335,14 @@ bool si4463_rx_frame(uint8_t frame_out[PKT_AIR_LEN], uint32_t timeout_ms)
 
 bool si4463_sleep(void)
 {
-  static const uint8_t cmd_sleep[2] = { SI4463_CMD_CHANGE_STATE, SI4463_STATE_SLEEP };
-  return send_cmd(cmd_sleep, sizeof(cmd_sleep), NULL, 0u);
+  /* Wait for CTS before sending CHANGE_STATE(SLEEP), then do NOT poll CTS:
+   * any subsequent nSEL falling edge wakes Si4463 back to SPI_ACTIVE (~1.35 mA). */
+  if (!wait_cts(NULL, 0u)) {
+    return false;
+  }
+  cs_low();
+  (void)spi_xfer(SI4463_CMD_CHANGE_STATE);
+  (void)spi_xfer(SI4463_STATE_SLEEP);
+  cs_high();
+  return true;
 }
