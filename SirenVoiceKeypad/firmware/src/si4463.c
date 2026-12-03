@@ -11,6 +11,7 @@
 #define SI4463_CMD_PART_INFO       0x01u
 #define SI4463_CMD_POWER_UP        0x02u
 #define SI4463_CMD_SET_PROPERTY    0x11u
+#define SI4463_CMD_GPIO_PIN_CFG    0x13u
 #define SI4463_CMD_FIFO_INFO       0x15u
 #define SI4463_CMD_GET_INT_STATUS  0x20u
 #define SI4463_CMD_START_TX        0x31u
@@ -158,6 +159,18 @@ bool si4463_init(si4463_part_info_t *info_out)
     return false;
   }
 
+  /* AS179 SPDT RF switch (bench-verified 2026-12-03: +32 dB over inverted polarity):
+   * GPIO0 = RX_STATE (0x21), GPIO1 = TX_STATE (0x20). */
+  static const uint8_t cmd_gpio[8] = {
+    SI4463_CMD_GPIO_PIN_CFG, 0x21u, 0x20u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u
+  };
+  if (!send_cmd(cmd_gpio, sizeof(cmd_gpio), NULL, 0u)) {
+    return false;
+  }
+
+  /* GLOBAL_XO_TUNE (0x0000): trim 26 MHz crystal load cap to center 868.950 MHz on gateway. */
+  static const uint8_t prop_xo_tune[1] = { 0x6Cu };
+
   /* OpenVerisure 868.950 MHz 2-FSK, 38.4 kbps, +-21.4 kHz, 26 MHz XTAL:
    * MODEM_CLKGEN_BAND (0x2051): BAND=0 (outdiv=4), SY_SEL=1 (Npresc=2) -> 13.0 MHz/int. */
   static const uint8_t prop_clkgen[1] = { 0x08u };
@@ -184,7 +197,8 @@ bool si4463_init(si4463_part_info_t *info_out)
   /* PA_MODE (0x2200)=0x08 (Class-E), PA_PWR_LVL (0x2201)=SVK_PA_PWR_LVL. */
   static const uint8_t prop_pa[2]     = { 0x08u, (uint8_t)SVK_PA_PWR_LVL };
 
-  return set_props(0x20u, 0x51u, prop_clkgen,  sizeof(prop_clkgen))  &&
+  return set_props(0x00u, 0x00u, prop_xo_tune, sizeof(prop_xo_tune)) &&
+         set_props(0x20u, 0x51u, prop_clkgen,  sizeof(prop_clkgen))  &&
          set_props(0x40u, 0x00u, prop_freq,    sizeof(prop_freq))    &&
          set_props(0x20u, 0x00u, prop_mod,     sizeof(prop_mod))     &&
          set_props(0x20u, 0x03u, prop_rate,    sizeof(prop_rate))    &&

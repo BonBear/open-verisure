@@ -52,13 +52,15 @@
 #define SVK_KEYPAD_LOC_SCL  I2C_ROUTELOC0_SCLLOC_LOC19
 #define SVK_KEYPAD_I2C_ADDR 0x0Au
 
-/* 2x IS31FL3235A LED drivers on I2C0 (LOC28: PF4=SDA, PF5=SCL) */
+/* 2x IS31FL3235A LED drivers on I2C0 (LOC28: PF4=SDA, PF5=SCL) + shared SDB enable (PB13) */
 #define SVK_LED_I2C         I2C0
 #define SVK_LED_I2C_CLK     cmuClock_I2C0
 #define SVK_LED_SDA_PORT    gpioPortF
 #define SVK_LED_SDA_PIN     4u
 #define SVK_LED_SCL_PORT    gpioPortF
 #define SVK_LED_SCL_PIN     5u
+#define SVK_LED_SDB_PORT    gpioPortB
+#define SVK_LED_SDB_PIN     13u
 #define SVK_LED_LOC_SDA     I2C_ROUTELOC0_SDALOC_LOC28
 #define SVK_LED_LOC_SCL     I2C_ROUTELOC0_SCLLOC_LOC28
 #define SVK_LED_ADDR_MAIN   0x3Cu  /* AD = GND (22 active channels: 6 RGB + 4 single) */

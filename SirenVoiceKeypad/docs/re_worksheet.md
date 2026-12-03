@@ -175,12 +175,12 @@ Verified by unpowered DMM continuity against `EFR32BG13P532HG` (QFN-48, Pin 1 = 
 | **SWD `SWDIO`** | `TC-Left` Pad 7 | **2** | `PF1` (`DBG_SWDIO`) | Verified `0x2BA01477` |
 | **LED drivers `SDA`** | Both `IS31FL3235A` pin 34 | **5** | `PF4` (**`I2C0_SDA` LOC28**) | Via `100 Ω`; `0x3C` & `0x3F` (`I2C1` cannot route to `PF4/PF5`) |
 | **LED drivers `SCL`** | Both `IS31FL3235A` pin 35 | **6** | `PF5` (**`I2C0_SCL` LOC28**) | Via `100 Ω`; `0x3C` & `0x3F` |
-| **LED drivers `SDB`** | Both `IS31FL3235A` pin 29 | — | *(switched rail / GPIO TBD)* | Actively driven HIGH `t=+4.017..6.929 s` during LED activity |
+| **LED drivers `SDB`** | Both `IS31FL3235A` pin 29 | **22** | **`PB13`** (GPIO out, active HIGH) | Bench-verified 2026-12-03 via I2C0 ACK + Otii (+52 mA LEDs at PWM=60; needs ~35 ms rail/chip startup settle) |
 | **`PAM8945` Amp `EN`** | `PAM8945` (`P8945`) pin 8 | **8** | `PF7` (GPIO out, active HIGH) | `4 W` Class-G amp (`4 Ω` speaker on pins 2/3, `IN+`/`IN-` from RF shield via AC caps); hold LOW to keep silent |
 | **`RFVDD` (`3.3 V` rail)** | `TC-Left` Pad 9 + switch supply | **9** | `RFVDD` (power, **not GPIO**) | Confirmed `0.7 Ω` to pins 18 (`AVDD`), 34 (`IOVDD`), 39/40 (`VREGVDD`/`DVDD`); scan switch sense GPIOs in FW |
 | **`RESETn`** | `TC-Left` Pad 10 | **12** | `RESETn` | Measured `4.24 V` active — do NOT connect to 3.3 V probe |
 | **`AVDD` / `IOVDD`** | `3.3 V` supply rail | **18, 34** | `AVDD` / `IOVDD` (`3.3 V`) | Confirmed shorted to pins 9, 39, 40 (`3.3 V` rail) |
-| **`GD25Q128` `CS#`** | `GD25Q128EWIG` pin 1 gold pad | **24** | `PD15` (GPIO out) | Shared SPI flash chip select |
+| **`GD25Q128` `CS#`** | `GD25Q128EWIG` pin 1 gold pad | **24** | `PD15` (GPIO out) | Shared SPI flash chip select; JEDEC `0xC84018` verified in FW |
 | **Shared SPI `MOSI`** | `GD25Q128` pin 5 / `Si4463` pin 14 (`SDI`) | **25** | `PA0` (`USART0_TX`, LOC0) | Shared SPI (`GD25Q128` + `Si4463`) |
 | **Shared SPI `MISO`** | `GD25Q128` pin 2 / `Si4463` pin 13 (`SDO`) | **26** | `PA1` (`USART0_RX`, LOC0) | Shared SPI (`GD25Q128` + `Si4463`) |
 | **Shared SPI `SCLK`** | `GD25Q128` pin 6 / `Si4463` pin 12 (`SCLK`) | **27** | `PA2` (`USART0_CLK`, LOC0) | Shared SPI (`GD25Q128` + `Si4463`) |

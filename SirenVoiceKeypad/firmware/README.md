@@ -3,10 +3,11 @@
 Bare-metal C99 bring-up firmware skeleton for the Verisure **GW-SVK** Siren Voice Keypad.
 
 ## Hardware Architecture
-- **MCU:** `EFR32BG13P532F512GM48` (QFN-48, 512 KB flash / 64 KB RAM, 38.4 MHz HFXO, external 3.3 V supply — DC-DC bypassed).
-- **Sub-GHz RF:** External `Si4463` rev C2A (`26 MHz` XTAL) on shared `USART0` SPI (`PA0..PA2` LOC0, `PA3` `nSEL`, `PA4` `nIRQ`, `PA5` `SDN`; `GD25Q128EWIG` `CS#` parked HIGH on `PD15`). Configured for OpenVerisure `868.950 MHz` 2-FSK, `38.4 kbps`, `±21.4 kHz`, `0xD391D391` sync word, 26-byte fixed frames.
+- **MCU:** `EFR32BG13P532F512GM48` (QFN-48, 512 KB flash / 64 KB RAM, internal `38 MHz HFRCO`, external 3.3 V supply — DC-DC bypassed).
+- **Sub-GHz RF:** External `Si4463` rev C2A (`26 MHz` XTAL, `GLOBAL_XO_TUNE = 0x6C`, `AS179` RF switch `GPIO0 = RX_STATE 0x21` / `GPIO1 = TX_STATE 0x20`) on shared `USART0` SPI (`PA0..PA2` LOC0, `PA3` `nSEL`, `PA4` `nIRQ`, `PA5` `SDN`; `GD25Q128EWIG` `CS#` parked HIGH on `PD15`, verified JEDEC `0xC84018`). Configured for OpenVerisure `868.950 MHz` 2-FSK, `38.4 kbps`, `±21.4 kHz`, `0xD391D391` sync word (bit-reversed `0xCB 0x89 0xCB 0x89`), 26-byte fixed frames. Bench-verified `[AUTHENTICATED]` on gateway (`-40` to `-50 dBm`, `LQI 0`, `+1.6 kHz` freq error).
 - **Touch Keypad:** Stock `MSP430FR2675` CapTIvate controller reused untouched over `I2C1` (`PC10`/`PC11` LOC19, 7-bit `0x0A`, CRC-32/MPEG-2 low-16 LE).
-- **LED Drivers:** 2× `IS31FL3235A` on `I2C0` (`PF4`/`PF5` LOC28, 7-bit `0x3C` & `0x3F`).
+- **LED Drivers:** 2× `IS31FL3235A` on `I2C0` (`PF4`/`PF5` LOC28, 7-bit `0x3C` & `0x3F`) with shared `SDB` / rail enable on **`PB13`** (active HIGH, ~35 ms startup settle).
+- **Audio Amp:** `PAM8945` (`PF7` `EN`) held `LOW` to keep the 4 Ω speaker silent during bring-up.
 - **Anti-Replay:** Persistent 32-bit Berger-code counter log in the last two 2 KB flash pages (`0x7F000`, `0x7F800`).
 
 ## Building

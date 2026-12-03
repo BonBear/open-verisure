@@ -80,8 +80,12 @@ assumption to verify on the bench.
      lock state, do not mass-erase yet).
    - Optionally dump `GD25Q128EWIG` (3.3 V) to inspect stored voice prompts.
 4. **Phase 3 (OpenVerisure firmware — incremental, see [firmware/README.md](firmware/README.md)):**
-   - Bare-metal `EFR32BG13P532F512GM48` firmware skeleton compiles warning-free (`SirenVoiceKeypad/firmware/`): `Si4463` 868.950 MHz 2-FSK AES-128 KDF uplink, persistent counter log, `MSP430FR2675` I2C keypad driver, and `2× IS31FL3235A` I2C LED driver.
-   - Next on bench (once `EFR32BG13` unlock via AAP device erase is approved): bring up RF link to gateway, map full 16-bit touch bitmask, trace `SDB` & tamper sense GPIOs, then add NXP `CLRC663`/`MFRC630` NFC and speaker chimes/siren.
+   - **Bench-verified bring-up (2026-12-03 on `2F48 ZCN4`):** Unlocked `EFR32BG13` via `AAP DEVICE_ERASE` (`MSP430FR2675` untouched), flashed `SirenVoiceKeypad/firmware/` (`38 MHz HFRCO`, DC-DC bypassed, `PF7` amp `EN` LOW):
+     - **868.950 MHz RF (`Si4463` + `AS179` SPDT switch):** `GPIO0 = RX_STATE (0x21)`, `GPIO1 = TX_STATE (0x20)`, `SYNC_BITS = 0xCB 0x89 0xCB 0x89`, `GLOBAL_XO_TUNE = 0x6C` → **`[AUTHENTICATED]`** on gateway (`-40` to `-50 dBm`, `LQI 0`, `+1.6 kHz` freq error, `CRC: OK`).
+     - **`MSP430FR2675` keypad (`I2C1` `0x0A`):** Live touch polling & authenticated key packets verified.
+     - **`2× IS31FL3235A` LEDs (`I2C0` `0x3C`/`0x3F`):** Shared `SDB` / rail enable confirmed on **`PB13`** (active HIGH, ~35 ms startup settle).
+     - **`GD25Q128EWIG` flash (`PD15` `CS#`):** JEDEC `0xC84018` verified on shared `USART0` SPI.
+   - Next on bench: map full 16-bit touch bitmask + tamper switch GPIO interactively, add `EM2` sleep + `Si4463` wake/downlink, then NXP `CLRC663`/`MFRC630` NFC and speaker chimes/siren.
 
 ## Photos
 
