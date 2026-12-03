@@ -18,6 +18,7 @@
 #include "em_cmu.h"
 #include "em_crypto.h"
 #include "em_device.h"
+#include "em_gpio.h"
 #include "em_rmu.h"
 #include "em_wdog.h"
 
@@ -127,6 +128,10 @@ int main(void)
   const uint8_t rst_cause = decode_reset_cause(rst_raw);
 
   clocks_init();
+
+  /* Keep PAM8945 4 W speaker amplifier explicitly disabled (PF7 = LOW). */
+  CMU_ClockEnable(cmuClock_GPIO, true);
+  GPIO_PinModeSet(SVK_AMP_EN_PORT, SVK_AMP_EN_PIN, gpioModePushPull, 0u);
 
   uint32_t counter = 0u;
   if (!ctr_log_init(&counter)) {

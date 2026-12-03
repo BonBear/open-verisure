@@ -30,12 +30,13 @@ assumption to verify on the bench.
 | Si4463 crystal | `5RAB CMT 346` (4-pad metal can) | **26 MHz** crystal routed to Si4463 pins 16–17 (`XOUT`/`XIN`), confirmed from `FREQ_CONTROL INTE = 0x41` in SPI capture. | Confirmed (26 MHz) |
 | Touch MCU | `MSP430 FR2675 TI 398A AXVT G4` (VQFN-32 RHB) | **TI MSP430FR2675** FRAM MCU with CapTIvate™ capacitive touch sensing on `I2C1` (`PC10`/`PC11`, 7-bit `0x0A`, CRC-32/MPEG-2 low-16 LE). Stock firmware reused untouched. | Confirmed |
 | LED drivers (×2) | `Y3709 3235A` (QFN-36) | **2× ISSI IS31FL3235A** 28-channel I2C PWM LED drivers on `I2C0` (`PF4`/`PF5`, 7-bit `0x3C` & `0x3F`). | Confirmed |
-| NFC / RFID reader | `NXP 96403 04 06 ZSD252` (HVQFN-32) | **NXP CLRC663 / MFRC630** family 13.56 MHz NFC/RFID frontend, paired with crystal `5RAE CMT 346` (likely 27.12 MHz) and the large front-side PCB loop antenna (for Verisure StarKey / RFID tags). | Very likely; confirm via SPI/I2C |
-| External flash #1 | `GigaDevice PM2332 25Q128EWIG C060652` (WSON-8) | **GigaDevice GD25Q128EWIG**, 128 Mbit (**16 MB**), **2.7–3.6 V** SPI NOR flash (next to `EFR32BG13`; likely voice prompts / audio clips). | Confirmed |
-| External flash #2 | `MX25 ...163...` (WSON-8, next to RF shield) | **Macronix MX25** 16 Mbit (2 MB) SPI NOR flash (likely belongs to the module under the metal RF shield). | Confirm voltage & marking |
+| NFC / RFID reader | `NXP 96403 04 06 ZSD252` (HVQFN-32) | **NXP CLRC663 / MFRC630** family 13.56 MHz NFC/RFID frontend (`5RAE CMT 346` crystal + front PCB loop antenna). **SPI** bus (`~6 MHz` clock on the 4 left-edge gold test pads; boot bursts at `t=+2.35 s` and `+6.59 s`, then sleeps). | Confirmed (SPI) |
+| External flash #1 | `GigaDevice PM2332 25Q128EWIG C060652` (WSON-8) | **GigaDevice GD25Q128EWIG**, 128 Mbit (**16 MB**), **2.7–3.6 V** SPI NOR flash (shared `USART0` SPI, `PD15` `CS#`). | Confirmed |
+| External flash #2 | `MX25 ...163...` (WSON-8, next to RF shield) | **Macronix MX25** 16 Mbit (2 MB) 1.8 V SPI NOR flash (belongs to the module under the metal RF shield). | Confirmed (1.8 V) |
 | RF switch | `S54` (DFN-6/8, next to `EFR32BG13`) | 2.4 GHz RF switch / antenna switch on coplanar waveguide trace. | Visually traced |
-| Metal RF shield | Unlabelled shield can (bottom-left) | Likely DECT/ULE voice module or audio DSP, with dedicated wire antenna, `MX25` flash, and `2R2` power inductor (boost/Class-D amp) nearby. | Unknown; check rails & activity |
-| Speaker | Large round speaker in front housing, 2-pin red/black JST | Siren / voice / keypad chime speaker. | Confirmed |
+| Metal RF shield | Unlabelled shield can (bottom-left) | DECT/ULE voice/audio module with dedicated wire antenna and `MX25` 1.8 V flash; feeds differential audio (`IN+`/`IN-`) into `PAM8945`. | Confirmed |
+| Audio amplifier | `P8945 CUA3q` (W-QFN2030-12) + `2R2` boost inductor | **Diodes Inc. PAM8945** 4 W Class-G mono audio amplifier into `4 Ω` speaker (`OUT-` pin 2 black, `OUT+` pin 3 red, `EN` pin 8 → `EFR32BG13` pin 8 `PF7`). | Confirmed |
+| Speaker | Large round `4 Ω` speaker in front housing, 2-pin top-entry JST | Siren / voice / keypad chime speaker (plug lifts straight up). | Confirmed (`4 Ω`) |
 | Microphone | MEMS mic on front edge + foam acoustic gasket on back (near `Si4463`) | Voice microphone. | Confirmed |
 | Tamper switch | Edge-mounted plunger switch (bottom-left of back side) | Wall / housing tamper switch. | Confirmed |
 | Debug footprints | 2× 10-pin **Tag-Connect TC2050** footprints (`TC-Left` mid-left edge, `TC-Top` upper-left) + 5-pin test pad row next to `MX25` | Standard factory programming/debug pads (`EFR32BG13` SWD, `MSP430FR2675` SBW, and shield module). | Map by continuity |
@@ -101,4 +102,5 @@ Photos with GPS/EXIF metadata removed and downscaled to 3264 px live in [docs/im
 * [docs/images/svk_closeup_mx25_flash.jpg](docs/images/svk_closeup_mx25_flash.jpg): `MX25` 2 MB SPI NOR flash and 5-pin test pad row next to the RF shield.
 * [docs/images/svk_closeup_rf_switch_s54.jpg](docs/images/svk_closeup_rf_switch_s54.jpg): `S54` RF switch and 2.4 GHz matching network next to `EFR32BG13`.
 * [docs/images/svk_closeup_tamper_switch.jpg](docs/images/svk_closeup_tamper_switch.jpg): wall/housing tamper switch.
+* [docs/images/svk_closeup_pam8945_amp.jpg](docs/images/svk_closeup_pam8945_amp.jpg): `PAM8945` (`P8945 CUA3q`) 4 W Class-G audio amplifier, `2R2` boost inductor, and differential AC-coupled input network into the RF shield.
 * [docs/images/svk_closeup_tag_connect.jpg](docs/images/svk_closeup_tag_connect.jpg): 10-pin Tag-Connect TC2050 footprint (`TC-Left`).

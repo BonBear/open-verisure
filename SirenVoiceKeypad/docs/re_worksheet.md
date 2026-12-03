@@ -140,7 +140,10 @@ with DMM (black probe on metal RF shield = `GND`). Numbers **1–7** match
      * Boot init (`t=+4.018 s`): `0x00 = 0x01` (normal mode), `0x4B = 0x01` (22 kHz PWM), `0x2A..0x45 = 0x01` (enable all 28 outputs at `I_max`), PWM updates + `0x25 = 0x00` (update latch), followed by `0x4F = 0x00` (reset) at `t=+6.815 s`.
      * Active boot channels: `0x3C` drives **22 channels** (`OUT06..OUT23` in 6 RGB triplets peaking at `35/20/20`, plus 4 single-color channels `OUT02, OUT24..OUT26` peaking at `35`); `0x3F` drives **11 single-color channels** (`OUT08, OUT09, OUT11..OUT17, OUT19, OUT20`, peaking at `35`).
      * `SDB` (pin 29, shared between both chips) is **actively driven HIGH** during LED operation (`t=+4.017..6.929 s`) and pulled LOW afterwards (exact `EFR32BG13` control GPIO / switch FET still to be traced).
-4. **Gateway 868.950 MHz `sniff`:**
+4. **`NXP 96403` NFC/RFID reader SPI:**
+   - **CONFIRMED (2026-12-03, Saleae Logic 4 @ 12 MS/s on the 4 left-edge gold test pads, Otii `4.5 V / 0.8 A`):**
+     * **SPI** bus (`~6 MHz` clock on pad #3, data on pads #2 and #4) with two boot init bursts at `t=+2.35 s` (`0.6 ms`) and `t=+6.59 s` (`4.7–5.2 ms`), after which the reader sleeps until keypad wake.
+5. **Gateway 868.950 MHz `sniff`:**
    - **CONFIRMED (2026-12-01 & re-verified 2026-12-02, `COM9` `lolin_s2_mini_eval`, Otii `4.5 V / 0.8 A`, 15 s boot capture):**
      * **4 strong frames received** on `CC1101#1` (`868.950 MHz` 2-FSK 38.4 kBaud `D3 91`), `RSSI -38 to -56 dBm`, `LQI 56–62`, `fe = -41.3 kHz`!
      * Timestamps after power-on: `t=+4.0s`, `+5.6s` (`+1.65s`), `+7.6s` (`+1.99s`), `+11.6s` (`+4.01s`) (hub search / boot announcement with exponential backoff).
@@ -173,8 +176,10 @@ Verified by unpowered DMM continuity against `EFR32BG13P532HG` (QFN-48, Pin 1 = 
 | **LED drivers `SDA`** | Both `IS31FL3235A` pin 34 | **5** | `PF4` (**`I2C0_SDA` LOC28**) | Via `100 Ω`; `0x3C` & `0x3F` (`I2C1` cannot route to `PF4/PF5`) |
 | **LED drivers `SCL`** | Both `IS31FL3235A` pin 35 | **6** | `PF5` (**`I2C0_SCL` LOC28**) | Via `100 Ω`; `0x3C` & `0x3F` |
 | **LED drivers `SDB`** | Both `IS31FL3235A` pin 29 | — | *(switched rail / GPIO TBD)* | Actively driven HIGH `t=+4.017..6.929 s` during LED activity |
-| **`RFVDD` (`3.3 V` rail)** | `TC-Left` Pad 9 + switch supply | **9** | `RFVDD` (power, **not GPIO**) | Confirmed `RFVDD` in QFN-48 datasheet; map switch sense pins separately |
+| **`PAM8945` Amp `EN`** | `PAM8945` (`P8945`) pin 8 | **8** | `PF7` (GPIO out, active HIGH) | `4 W` Class-G amp (`4 Ω` speaker on pins 2/3, `IN+`/`IN-` from RF shield via AC caps); hold LOW to keep silent |
+| **`RFVDD` (`3.3 V` rail)** | `TC-Left` Pad 9 + switch supply | **9** | `RFVDD` (power, **not GPIO**) | Confirmed `0.7 Ω` to pins 18 (`AVDD`), 34 (`IOVDD`), 39/40 (`VREGVDD`/`DVDD`); scan switch sense GPIOs in FW |
 | **`RESETn`** | `TC-Left` Pad 10 | **12** | `RESETn` | Measured `4.24 V` active — do NOT connect to 3.3 V probe |
+| **`AVDD` / `IOVDD`** | `3.3 V` supply rail | **18, 34** | `AVDD` / `IOVDD` (`3.3 V`) | Confirmed shorted to pins 9, 39, 40 (`3.3 V` rail) |
 | **`GD25Q128` `CS#`** | `GD25Q128EWIG` pin 1 gold pad | **24** | `PD15` (GPIO out) | Shared SPI flash chip select |
 | **Shared SPI `MOSI`** | `GD25Q128` pin 5 / `Si4463` pin 14 (`SDI`) | **25** | `PA0` (`USART0_TX`, LOC0) | Shared SPI (`GD25Q128` + `Si4463`) |
 | **Shared SPI `MISO`** | `GD25Q128` pin 2 / `Si4463` pin 13 (`SDO`) | **26** | `PA1` (`USART0_RX`, LOC0) | Shared SPI (`GD25Q128` + `Si4463`) |
