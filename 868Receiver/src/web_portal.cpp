@@ -399,6 +399,7 @@ static void handleApiStatus() {
         json += "\"camera\":" + String(haIsMotionCameraSensor(rec->lastTelem.deviceId) ? "true" : "false") + ",";
         json += "\"siren\":" + String(haIsSirenSensor(rec->lastTelem.deviceId) ? "true" : "false") + ",";
         json += "\"smoke\":" + String(rec->lastTelem.isSmoke ? "true" : "false") + ",";
+        json += "\"svk\":" + String(rec->lastTelem.isSvk ? "true" : "false") + ",";
         if (rec->lastTelem.isSmoke) {
             json += "\"smoke_status\":" + String(rec->lastTelem.smokeStatus) + ",";
             json += "\"smoke_fast_wake\":" + String(downlinkGetSmokeFastWake(rec->lastTelem.deviceId) ? "true" : "false") + ",";

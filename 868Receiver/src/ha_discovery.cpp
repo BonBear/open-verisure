@@ -5,6 +5,7 @@
 
 #include "ha_discovery.h"
 #include "smoke_packet.h"
+#include "svk_packet.h"
 
 #include <ctype.h>
 #include <string.h>
@@ -25,6 +26,8 @@ static const char* const kSmokeLanguages[16] = {
 /** The same for the smoke detector: its production firmware also sends a heartbeat every
  *  3600 s (HEARTBEAT_PERIOD_S in SMOKE_DETECTOR/firmware/src/main.c). */
 #define HA_SMOKE_EXPIRE_S HA_SENSOR_EXPIRE_S
+/** The same for the GW-SVK Siren Voice Keypad (60 s bring-up heartbeat, up to 1 h in production). */
+#define HA_SVK_EXPIRE_S HA_SENSOR_EXPIRE_S
 
 /**
  * @brief Sensor entity configuration table.
@@ -426,6 +429,96 @@ static const HaEntityDef S_SMOKE_ENTITIES[] = {
 };
 
 /**
+ * @brief Verisure Siren Voice Keypad (GW-SVK) entity configuration table.
+ */
+static const HaEntityDef S_SVK_ENTITIES[] = {
+    {
+        "last_event",
+        "sensor",
+        "Last Event",
+        nullptr,
+        nullptr,
+        nullptr,
+        "{{ value_json.last_event }}",
+        nullptr,
+        nullptr,
+        nullptr
+    },
+    {
+        "keypad_status",
+        "sensor",
+        "Keypad Status",
+        nullptr,
+        nullptr,
+        nullptr,
+        "{{ value_json.keypad_status }}",
+        nullptr,
+        nullptr,
+        "diagnostic"
+    },
+    {
+        "button",
+        "binary_sensor",
+        "Tamper",
+        "tamper",
+        nullptr,
+        nullptr,
+        "{{ value_json.button }}",
+        "ON",
+        "OFF",
+        "diagnostic"
+    },
+    {
+        "battery",
+        "sensor",
+        "Battery",
+        "battery",
+        "measurement",
+        "%",
+        "{{ value_json.battery_pct }}",
+        nullptr,
+        nullptr,
+        "diagnostic"
+    },
+    {
+        "voltage",
+        "sensor",
+        "Battery Voltage",
+        "voltage",
+        "measurement",
+        "mV",
+        "{{ value_json.battery_mv }}",
+        nullptr,
+        nullptr,
+        "diagnostic"
+    },
+    {
+        "low_battery",
+        "binary_sensor",
+        "Low Battery",
+        "battery",
+        nullptr,
+        nullptr,
+        "{{ value_json.low_battery }}",
+        "ON",
+        "OFF",
+        "diagnostic"
+    },
+    {
+        "rssi",
+        "sensor",
+        "Signal Strength",
+        "signal_strength",
+        "measurement",
+        "dBm",
+        "{{ value_json.rssi }}",
+        nullptr,
+        nullptr,
+        "diagnostic"
+    }
+};
+
+/**
  * @brief Gateway health and diagnostics entity configuration table.
  */
 static const HaEntityDef S_GATEWAY_ENTITIES[] = {
@@ -604,6 +697,7 @@ static const int NUM_SENSOR_ENTITIES = sizeof(S_SENSOR_ENTITIES) / sizeof(S_SENS
 static const int NUM_MOTION_SENSOR_ENTITIES = sizeof(S_MOTION_SENSOR_ENTITIES) / sizeof(S_MOTION_SENSOR_ENTITIES[0]);
 static const int NUM_SIREN_ENTITIES = sizeof(S_SIREN_ENTITIES) / sizeof(S_SIREN_ENTITIES[0]);
 static const int NUM_SMOKE_ENTITIES = sizeof(S_SMOKE_ENTITIES) / sizeof(S_SMOKE_ENTITIES[0]);
+static const int NUM_SVK_ENTITIES = sizeof(S_SVK_ENTITIES) / sizeof(S_SVK_ENTITIES[0]);
 static const int NUM_GATEWAY_ENTITIES = sizeof(S_GATEWAY_ENTITIES) / sizeof(S_GATEWAY_ENTITIES[0]);
 
 bool haIsMotionCameraSensor(const char* deviceId) {
@@ -648,6 +742,15 @@ int haDiscoveryGetSmokeEntityCount() {
 const HaEntityDef* haDiscoveryGetSmokeEntityDef(int idx) {
     if (idx < 0 || idx >= NUM_SMOKE_ENTITIES) return nullptr;
     return &S_SMOKE_ENTITIES[idx];
+}
+
+int haDiscoveryGetSvkEntityCount() {
+    return NUM_SVK_ENTITIES;
+}
+
+const HaEntityDef* haDiscoveryGetSvkEntityDef(int idx) {
+    if (idx < 0 || idx >= NUM_SVK_ENTITIES) return nullptr;
+    return &S_SVK_ENTITIES[idx];
 }
 
 String haDiscoveryBuildTopic(const char* deviceId, const HaEntityDef* def) {
@@ -899,12 +1002,18 @@ String haDiscoveryBuildCameraPayload(const char* deviceId, const char* baseTopic
     return p;
 }
 
-String haDiscoveryBuildPayload(const char* deviceId, const HaEntityDef* def, const char* baseTopic, bool isSmoke) {
+String haDiscoveryBuildPayload(const char* deviceId, const HaEntityDef* def, const char* baseTopic,
+                               bool isSmoke, bool isSvk) {
     String stateTopic = haStateBuildTopic(deviceId, baseTopic);
     String uniqueId = "verisure_" + String(deviceId) + "_" + String(def->key);
     bool isMotionCam = haIsMotionCameraSensor(deviceId);
     bool isSiren = haIsSirenSensor(deviceId);
-    if (isMotionCam || isSiren) isSmoke = false;   // the ID prefix wins, as in main.cpp
+    if (isMotionCam || isSiren) {
+        isSmoke = false;   // the ID prefix wins, as in main.cpp
+        isSvk = false;
+    } else if (isSmoke) {
+        isSvk = false;
+    }
 
     String p = "{";
     p += "\"name\":\"" + String(def->name) + "\",";
@@ -934,7 +1043,8 @@ String haDiscoveryBuildPayload(const char* deviceId, const HaEntityDef* def, con
     // instead of keeping old values: cameras and sirens poll at least every ~2 minutes, the door
     // sensor sends a heartbeat about every hour
     p += "\"expire_after\":" + String((isMotionCam || isSiren) ? HA_CAMERA_EXPIRE_S
-                                      : isSmoke ? HA_SMOKE_EXPIRE_S : HA_SENSOR_EXPIRE_S) + ",";
+                                      : isSmoke ? HA_SMOKE_EXPIRE_S
+                                      : isSvk ? HA_SVK_EXPIRE_S : HA_SENSOR_EXPIRE_S) + ",";
 
     String availTopic = String(baseTopic) + "/status";
     p += "\"availability_topic\":\"" + availTopic + "\",";
@@ -956,6 +1066,10 @@ String haDiscoveryBuildPayload(const char* deviceId, const HaEntityDef* def, con
         p += "\"name\":\"Verisure Smoke Detector " + String(deviceId) + "\",";
         p += "\"model\":\"GW-SD3 (Smoke Detector)\",";
         p += "\"sw_version\":\"1.0-EFR32FG14\",";
+    } else if (isSvk) {
+        p += "\"name\":\"Verisure Siren Voice Keypad " + String(deviceId) + "\",";
+        p += "\"model\":\"GW-SVK (Siren Voice Keypad)\",";
+        p += "\"sw_version\":\"1.0-EFR32BG13\",";
     } else {
         p += "\"name\":\"Verisure Sensor " + String(deviceId) + "\",";
         p += "\"model\":\"GW-MC-SHOCK (Door/Window & Shock)\",";
@@ -974,8 +1088,10 @@ String haStateBuildTopic(const char* deviceId, const char* baseTopic) {
 
 String haStateBuildPayload(const VerisureTelemetry& telem, uint8_t smokeLang) {
     String p = "{";
-    // The camera and siren ID prefixes win over the in-band smoke marker (as in main.cpp)
-    const bool smoke = telem.isSmoke && !haIsMotionCameraSensor(telem.deviceId) && !haIsSirenSensor(telem.deviceId);
+    // The camera and siren ID prefixes win over in-band markers (as in main.cpp)
+    const bool camOrSiren = haIsMotionCameraSensor(telem.deviceId) || haIsSirenSensor(telem.deviceId);
+    const bool smoke = telem.isSmoke && !camOrSiren;
+    const bool svk   = telem.isSvk && !camOrSiren && !smoke;
     if (smoke) {
         p += "\"smoke\":\"" + String(telem.isOpen ? "ON" : "OFF") + "\",";   // flags bit 0
         p += "\"chamber_fault\":\"" + String((telem.smokeStatus & SMOKE_STATUS_FAULT) ? "ON" : "OFF") + "\",";
@@ -987,6 +1103,9 @@ String haStateBuildPayload(const VerisureTelemetry& telem, uint8_t smokeLang) {
             p += "\"fast_wake\":\"" + String(telem.fastWakeState == 2 ? "ON" : "OFF") + "\",";
         }
         p += "\"language\":\"" + String(haSmokeLanguageName(smokeLang)) + "\",";
+    } else if (svk) {
+        p += "\"last_event\":\"" + String(telem.rawP0 == SVK_TYPE_POLL ? "poll" : "status") + "\",";
+        p += "\"keypad_status\":" + String(telem.rawP1) + ",";
     } else {
         p += "\"contact\":\"" + String(telem.isOpen ? "OPEN" : "CLOSED") + "\",";
         p += "\"motion\":\"" + String(telem.isOpen ? "ON" : "OFF") + "\",";

@@ -166,20 +166,34 @@ static void dnsRefresh(const char* host) {
 static unsigned long s_lastGatewayStatePub = 0;
 static bool s_wasConnected = false;
 
+enum DiscoveredKind : uint8_t {
+    DISC_KIND_DEFAULT = 0,
+    DISC_KIND_SMOKE   = 1,
+    DISC_KIND_SVK     = 2
+};
+
 static char s_discoveredDevices[MAX_SENSORS][9];
-static bool s_discoveredSmoke[MAX_SENSORS];   // class announced for each entry (smoke or not)
+static uint8_t s_discoveredKind[MAX_SENSORS];   // class announced for each entry (DiscoveredKind)
 static int s_numDiscovered = 0;
+
+static uint8_t discoveryKindFor(bool isSmoke, bool isSvk) {
+    if (isSmoke) return DISC_KIND_SMOKE;
+    if (isSvk) return DISC_KIND_SVK;
+    return DISC_KIND_DEFAULT;
+}
 
 /**
  * @brief Check if Home Assistant auto-discovery has already been published for this device
- *        as this class (a door sensor that turns out to be a smoke detector is announced again).
+ *        as this class (a sensor that turns out to be a smoke detector or SVK is announced again).
  * @param deviceId Sensor identifier.
  * @param isSmoke True if the device is a smoke detector.
- * @return True if previously published.
+ * @param isSvk True if the device is a GW-SVK Siren Voice Keypad.
+ * @return True if previously published with the same class.
  */
-static bool isDeviceDiscovered(const char* deviceId, bool isSmoke) {
+static bool isDeviceDiscovered(const char* deviceId, bool isSmoke, bool isSvk) {
+    const uint8_t want = discoveryKindFor(isSmoke, isSvk);
     for (int i = 0; i < s_numDiscovered; i++) {
-        if (strcmp(s_discoveredDevices[i], deviceId) == 0) return s_discoveredSmoke[i] == isSmoke;
+        if (strcmp(s_discoveredDevices[i], deviceId) == 0) return s_discoveredKind[i] == want;
     }
     return false;
 }
@@ -187,19 +201,19 @@ static bool isDeviceDiscovered(const char* deviceId, bool isSmoke) {
 /**
  * @brief Register a device as announced in the discovery cache.
  * @param deviceId Sensor identifier.
- * @param isSmoke True if the device was announced as a smoke detector.
+ * @param kind DiscoveredKind value announced for this device.
  */
-static void markDeviceDiscovered(const char* deviceId, bool isSmoke) {
+static void markDeviceDiscovered(const char* deviceId, uint8_t kind) {
     for (int i = 0; i < s_numDiscovered; i++) {
         if (strcmp(s_discoveredDevices[i], deviceId) == 0) {
-            s_discoveredSmoke[i] = isSmoke;
+            s_discoveredKind[i] = kind;
             return;
         }
     }
     if (s_numDiscovered < MAX_SENSORS) {
         strncpy(s_discoveredDevices[s_numDiscovered], deviceId, 8);
         s_discoveredDevices[s_numDiscovered][8] = '\0';
-        s_discoveredSmoke[s_numDiscovered++] = isSmoke;
+        s_discoveredKind[s_numDiscovered++] = kind;
     }
 }
 
@@ -583,12 +597,17 @@ static void onMqttMessage(char* topic, byte* payload, unsigned int len) {
     }
 }
 
-static void publishSensorDiscovery(const char* deviceId, const char* baseTopic, bool isSmoke) {
+static void publishSensorDiscovery(const char* deviceId, const char* baseTopic, bool isSmoke, bool isSvk = false) {
     bool isMotionCam = haIsMotionCameraSensor(deviceId);
     bool isSiren = haIsSirenSensor(deviceId);
-    if (isMotionCam || isSiren) isSmoke = false;   // the ID prefix wins
-    if (isMotionCam || isSmoke) {
-        // Clear any legacy Door/Vibration discovery topics for this Motion Camera / Smoke Detector ID
+    if (isMotionCam || isSiren) {
+        isSmoke = false;   // the ID prefix wins
+        isSvk = false;
+    } else if (isSmoke) {
+        isSvk = false;
+    }
+    if (isMotionCam || isSmoke || isSvk) {
+        // Clear any legacy Door/Vibration discovery topics for this Motion Camera / Smoke Detector / SVK ID
         String oldContact = "homeassistant/binary_sensor/verisure_" + String(deviceId) + "_contact/config";
         String oldVib     = "homeassistant/binary_sensor/verisure_" + String(deviceId) + "_vibration/config";
         s_mqttClient.publish(oldContact.c_str(), "", true);
@@ -621,7 +640,7 @@ static void publishSensorDiscovery(const char* deviceId, const char* baseTopic, 
         String langPayload = haDiscoveryBuildSmokeLanguagePayload(deviceId, baseTopic);
         s_mqttClient.publish(langTopic.c_str(), langPayload.c_str(), true);
 
-        markDeviceDiscovered(deviceId, true);
+        markDeviceDiscovered(deviceId, DISC_KIND_SMOKE);
         Serial.printf("[MQTT] Published Home Assistant Discovery for Smoke Detector \"%s\" (%d entities + 1 switch + 2 buttons + 1 select retained)\n", deviceId, count);
     } else if (isMotionCam) {
         int count = haDiscoveryGetMotionSensorEntityCount();
@@ -642,7 +661,7 @@ static void publishSensorDiscovery(const char* deviceId, const char* baseTopic, 
         publishPictureButtonDiscovery(deviceId, baseTopic, "", "Take 640x480 picture", "mdi:camera", "D2");
         publishPictureButtonDiscovery(deviceId, baseTopic, "_flash", "Take flash picture", "mdi:camera-flash", "D4");
 
-        markDeviceDiscovered(deviceId, false);
+        markDeviceDiscovered(deviceId, DISC_KIND_DEFAULT);
         Serial.printf("[MQTT] Published Home Assistant Discovery for Motion Camera \"%s\" (%d sensor entities + 1 camera retained)\n", deviceId, count);
     } else if (isSiren) {
         int count = haDiscoveryGetSirenEntityCount();
@@ -664,27 +683,53 @@ static void publishSensorDiscovery(const char* deviceId, const char* baseTopic, 
         String fwPayload = haDiscoveryBuildSirenFastWakePayload(deviceId, baseTopic);
         s_mqttClient.publish(fwTopic.c_str(), fwPayload.c_str(), true);
 
-        markDeviceDiscovered(deviceId, false);
+        markDeviceDiscovered(deviceId, DISC_KIND_DEFAULT);
         Serial.printf("[MQTT] Published Home Assistant Discovery for Siren \"%s\" (%d sensor entities + 1 siren + 1 switch retained)\n", deviceId, count);
+    } else if (isSvk) {
+        int count = haDiscoveryGetSvkEntityCount();
+        for (int i = 0; i < count; i++) {
+            const HaEntityDef* def = haDiscoveryGetSvkEntityDef(i);
+            if (!def) continue;
+
+            String topic = haDiscoveryBuildTopic(deviceId, def);
+            String payload = haDiscoveryBuildPayload(deviceId, def, baseTopic, false, true);
+
+            s_mqttClient.publish(topic.c_str(), payload.c_str(), true); // Retained message
+        }
+        markDeviceDiscovered(deviceId, DISC_KIND_SVK);
+        Serial.printf("[MQTT] Published Home Assistant Discovery for Siren Voice Keypad \"%s\" (%d entities retained)\n", deviceId, count);
     } else {
-        // Announced as a smoke detector before: clear the retained smoke-only entities
+        // Announced as a smoke detector or SVK before: clear retained class-only entities
         // (those whose key the door table does not have; the shared ones are overwritten below)
         for (int i = 0; i < s_numDiscovered; i++) {
-            if (strcmp(s_discoveredDevices[i], deviceId) != 0 || !s_discoveredSmoke[i]) continue;
-            for (int k = 0; k < haDiscoveryGetSmokeEntityCount(); k++) {
-                const HaEntityDef* sdef = haDiscoveryGetSmokeEntityDef(k);
-                bool shared = false;
-                for (int d = 0; d < haDiscoveryGetSensorEntityCount(); d++) {
-                    if (strcmp(haDiscoveryGetSensorEntityDef(d)->key, sdef->key) == 0) shared = true;
+            if (strcmp(s_discoveredDevices[i], deviceId) != 0) continue;
+            if (s_discoveredKind[i] == DISC_KIND_SMOKE) {
+                for (int k = 0; k < haDiscoveryGetSmokeEntityCount(); k++) {
+                    const HaEntityDef* sdef = haDiscoveryGetSmokeEntityDef(k);
+                    bool shared = false;
+                    for (int d = 0; d < haDiscoveryGetSensorEntityCount(); d++) {
+                        if (strcmp(haDiscoveryGetSensorEntityDef(d)->key, sdef->key) == 0) shared = true;
+                    }
+                    if (shared) continue;
+                    String oldTopic = haDiscoveryBuildTopic(deviceId, sdef);
+                    s_mqttClient.publish(oldTopic.c_str(), "", true);
                 }
-                if (shared) continue;
-                String oldTopic = haDiscoveryBuildTopic(deviceId, sdef);
-                s_mqttClient.publish(oldTopic.c_str(), "", true);
+                s_mqttClient.publish(haDiscoveryBuildSmokeFastWakeTopic(deviceId).c_str(), "", true);
+                s_mqttClient.publish(haDiscoveryBuildSmokeStopTopic(deviceId).c_str(), "", true);
+                s_mqttClient.publish(haDiscoveryBuildSmokeChirpTopic(deviceId).c_str(), "", true);
+                s_mqttClient.publish(haDiscoveryBuildSmokeLanguageTopic(deviceId).c_str(), "", true);
+            } else if (s_discoveredKind[i] == DISC_KIND_SVK) {
+                for (int k = 0; k < haDiscoveryGetSvkEntityCount(); k++) {
+                    const HaEntityDef* vdef = haDiscoveryGetSvkEntityDef(k);
+                    bool shared = false;
+                    for (int d = 0; d < haDiscoveryGetSensorEntityCount(); d++) {
+                        if (strcmp(haDiscoveryGetSensorEntityDef(d)->key, vdef->key) == 0) shared = true;
+                    }
+                    if (shared) continue;
+                    String oldTopic = haDiscoveryBuildTopic(deviceId, vdef);
+                    s_mqttClient.publish(oldTopic.c_str(), "", true);
+                }
             }
-            s_mqttClient.publish(haDiscoveryBuildSmokeFastWakeTopic(deviceId).c_str(), "", true);
-            s_mqttClient.publish(haDiscoveryBuildSmokeStopTopic(deviceId).c_str(), "", true);
-            s_mqttClient.publish(haDiscoveryBuildSmokeChirpTopic(deviceId).c_str(), "", true);
-            s_mqttClient.publish(haDiscoveryBuildSmokeLanguageTopic(deviceId).c_str(), "", true);
         }
         int count = haDiscoveryGetSensorEntityCount();
         for (int i = 0; i < count; i++) {
@@ -696,7 +741,7 @@ static void publishSensorDiscovery(const char* deviceId, const char* baseTopic, 
 
             s_mqttClient.publish(topic.c_str(), payload.c_str(), true); // Retained message
         }
-        markDeviceDiscovered(deviceId, false);
+        markDeviceDiscovered(deviceId, DISC_KIND_DEFAULT);
         Serial.printf("[MQTT] Published Home Assistant Discovery for sensor \"%s\" (%d entities retained)\n", deviceId, count);
     }
 }
@@ -832,7 +877,7 @@ static void checkMqttConnection() {
         for (int i = 0; i < count; i++) {
             const SensorRecord* rec = sensorRegistryGetByIndex(i);
             if (rec && rec->active) {
-                publishSensorDiscovery(rec->lastTelem.deviceId, cfg.mqttTopic, rec->lastTelem.isSmoke);
+                publishSensorDiscovery(rec->lastTelem.deviceId, cfg.mqttTopic, rec->lastTelem.isSmoke, rec->lastTelem.isSvk);
                 feedLoopWDT();   // one sensor = up to ~20 publishes
             }
         }
@@ -872,8 +917,8 @@ void mqttPublishTelemetry(const VerisureTelemetry& telem) {
     if (!s_mqttClient.connected()) return;
 
     // 1. Ensure Home Assistant discovery is registered for this device
-    if (!isDeviceDiscovered(telem.deviceId, telem.isSmoke)) {
-        publishSensorDiscovery(telem.deviceId, cfg.mqttTopic, telem.isSmoke);
+    if (!isDeviceDiscovered(telem.deviceId, telem.isSmoke, telem.isSvk)) {
+        publishSensorDiscovery(telem.deviceId, cfg.mqttTopic, telem.isSmoke, telem.isSvk);
     }
 
     // 2. Publish state payload: <baseTopic>/<deviceId>/state

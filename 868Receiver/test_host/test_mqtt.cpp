@@ -804,3 +804,72 @@ TEST(mqtt_smoke_language_set_and_play_json_override) {
     }
     PubSubClient::hostReset();
 }
+
+TEST(mqtt_svk_discovery_and_reannounce) {
+    setup();
+    s_mqttClient.hostConnected = true;
+
+    VerisureTelemetry t = {};
+    strcpy(t.deviceId, "2F48ZCN4");
+    t.isSvk = true;
+    t.rawP0 = 0x54;
+    t.rawP1 = 0x01;
+    t.batteryPct = 100;
+    t.batteryMv = 4500;
+    t.rssi = -48;
+    t.counter = 1;
+    t.valid = true;
+
+    mqttPublishTelemetry(t);
+
+    bool clearedContact = false, clearedVib = false;
+    bool pubLastEvent = false, pubKeypadStatus = false, pubState = false;
+    for (const auto& kv : s_mqttClient.published) {
+        if (kv.first == "homeassistant/binary_sensor/verisure_2F48ZCN4_contact/config" && kv.second.empty())
+            clearedContact = true;
+        if (kv.first == "homeassistant/binary_sensor/verisure_2F48ZCN4_vibration/config" && kv.second.empty())
+            clearedVib = true;
+        if (kv.first == "homeassistant/sensor/verisure_2F48ZCN4_last_event/config" &&
+            kv.second.find("GW-SVK (Siren Voice Keypad)") != std::string::npos)
+            pubLastEvent = true;
+        if (kv.first == "homeassistant/sensor/verisure_2F48ZCN4_keypad_status/config" &&
+            kv.second.find("keypad_status") != std::string::npos)
+            pubKeypadStatus = true;
+        if (kv.first == "verisure/2F48ZCN4/state" &&
+            kv.second.find("\"last_event\":\"poll\"") != std::string::npos)
+            pubState = true;
+    }
+    CHECK(clearedContact);
+    CHECK(clearedVib);
+    CHECK(pubLastEvent);
+    CHECK(pubKeypadStatus);
+    CHECK(pubState);
+
+    // Second SVK telemetry does not re-publish discovery
+    s_mqttClient.published.clear();
+    t.rawP0 = 0x55;
+    t.rawP1 = 0x06;
+    t.counter = 2;
+    mqttPublishTelemetry(t);
+    CHECK_EQ(s_mqttClient.published.size(), 1u);
+    CHECK_STR(s_mqttClient.published[0].first, "verisure/2F48ZCN4/state");
+    CHECK(s_mqttClient.published[0].second.find("\"last_event\":\"status\"") != std::string::npos);
+
+    // Transitioning back to non-SVK clears SVK-only retained topics
+    s_mqttClient.published.clear();
+    t.isSvk = false;
+    t.rawP0 = 0x00;
+    t.counter = 3;
+    mqttPublishTelemetry(t);
+    bool clearedLastEvent = false, clearedKeypadStatus = false;
+    for (const auto& kv : s_mqttClient.published) {
+        if (kv.first == "homeassistant/sensor/verisure_2F48ZCN4_last_event/config" && kv.second.empty())
+            clearedLastEvent = true;
+        if (kv.first == "homeassistant/sensor/verisure_2F48ZCN4_keypad_status/config" && kv.second.empty())
+            clearedKeypadStatus = true;
+    }
+    CHECK(clearedLastEvent);
+    CHECK(clearedKeypadStatus);
+
+    PubSubClient::hostReset();
+}
