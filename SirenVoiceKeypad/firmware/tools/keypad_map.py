@@ -10,7 +10,9 @@ For every step it records, over SWD:
   - EFR32 input pins that toggle (tamper candidates; only pins the probe leaves unused).
 Results go to JSON; production firmware is restored and the supply switched OFF at the end.
 
-Build first (from SirenVoiceKeypad/firmware):  make PROBE=msp430_probe && make
+Build first (from SirenVoiceKeypad/firmware):
+    make -B PROBE=msp430_probe EXTRA_CFLAGS=-DMSP430_START_TEST=8 && make
+(start test 8 is the only init found so far that starts sensing, 2026-12-04).
 Usage: python tools/keypad_map.py [--hold 3] [--out keypad_map.json] [--no-otii]
 """
 import argparse
