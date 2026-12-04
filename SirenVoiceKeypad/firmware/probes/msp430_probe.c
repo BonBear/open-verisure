@@ -27,6 +27,7 @@
 #include "em_wdog.h"
 
 #include "board.h"
+#include "is31fl3235a.h"
 #include "msp430_keypad.h"
 #include "power.h"
 
@@ -41,6 +42,7 @@ volatile uint32_t g_stage;      /* 1 = init done, 2 = scan done, 3 = loop runnin
 volatile uint32_t g_done;
 volatile uint32_t g_abort_op;   /* 0xFF = no abort */
 volatile uint8_t  g_init_ok;
+volatile uint8_t  g_led_ok;   /* 1 = both IS31FL3235A backlight drivers ACKed */
 #ifdef MSP430_SCAN_OPCODES
 volatile uint8_t  g_op_status[N_OPS];
 volatile uint8_t  g_op_health[N_OPS];
@@ -276,6 +278,20 @@ static void sweep_raw_counts(void)
   }
 }
 
+/* Light every channel of both IS31FL3235A drivers at a low, constant level.
+ * Constant light does not move the CapTIvate baseline; the result is kept in g_led_ok. */
+static void backlight_on(void)
+{
+  bool ok = is31_init();
+  for (uint8_t ch = 1u; ch <= IS31_NUM_CHANNELS; ch++) {
+    ok = is31_set_pwm(SVK_LED_ADDR_KEYS, ch, 0x40u) && ok;
+    ok = is31_set_pwm(SVK_LED_ADDR_MAIN, ch, 0x20u) && ok;
+  }
+  ok = is31_update(SVK_LED_ADDR_KEYS) && ok;
+  ok = is31_update(SVK_LED_ADDR_MAIN) && ok;
+  g_led_ok = ok ? 1u : 0u;
+}
+
 int main(void)
 {
   CHIP_Init();
@@ -301,6 +317,7 @@ int main(void)
   wait_ms(1600u);   /* MSP430 CapTIvate boot, as in the stock timing */
   i2c1_setup();
   g_init_ok = stock_init() ? 1u : 0u;
+  backlight_on();   /* after the 1.6 s wait: I2C0 / LED rail needs it after a cold POR */
   g_stage = 1u;
 
 #ifdef MSP430_SCAN_OPCODES
