@@ -695,6 +695,23 @@ TEST(ha_svk_discovery_and_state_payload) {
     CHECK_STR(stStatus.get("last_event"), "status");
     CHECK_STR(stStatus.get("keypad_status"), "6");
 
+    // Battery unknown (0 mV, e.g. after a warm reset): null so HA shows "unknown", not 0 %.
+    t.batteryMv = 0;
+    t.batteryPct = 0;
+    String stUnk = haStateBuildPayload(t);
+    Json jUnk(stUnk.c_str());
+    REQUIRE(jUnk.ok);
+    CHECK(stUnk.indexOf("\"battery_mv\":null") >= 0);
+    CHECK(stUnk.indexOf("\"battery_pct\":null") >= 0);
+    CHECK_STR(jUnk.get("low_battery"), "OFF");
+    // Other devices keep reporting 0 as a number.
+    t.isSvk = false;
+    String stDoor = haStateBuildPayload(t);
+    CHECK(stDoor.indexOf("\"battery_mv\":0,") >= 0);
+    t.isSvk = true;
+    t.batteryMv = 4500;
+    t.batteryPct = 100;
+
     int count = haDiscoveryGetSvkEntityCount();
     CHECK_EQ(count, 7);
     CHECK(!haDiscoveryGetSvkEntityDef(-1));

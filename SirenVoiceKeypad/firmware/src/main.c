@@ -114,16 +114,9 @@ static bool send_uplink(uint32_t *counter, uint8_t flags, uint8_t rst_cause,
     return false;
   }
 
-  /* PD13 (VBAT/2) only reads valid during the first ~0.9 s after a cold power-on; afterwards it
-   * stays near 30 mV whatever PB15/PC9/PC6/PF6 do (bench 2026-12-04, enable not yet found). So the
-   * boot uplink measures and later uplinks reuse that value. g_batt_mv == 0 means unknown (e.g.
-   * after a warm reset): send 0 mV and never flag low battery on an unknown value. */
-  uint16_t batt_mv = svk_batt_read_mv();
-  if (batt_mv >= SVK_BATT_VALID_MV) {
-    g_batt_mv = batt_mv;
-  } else {
-    batt_mv = g_batt_mv;
-  }
+  /* g_batt_mv is measured once at boot (see main()); 0 = unknown, e.g. after a warm reset:
+   * send 0 mV and never flag low battery on an unknown value. */
+  const uint16_t batt_mv = g_batt_mv;
   if (batt_mv >= SVK_BATT_VALID_MV && batt_mv < SVK_BATT_LOW_MV) {
     flags |= PKT_FLAG_LOW_BATT;
   }
@@ -227,6 +220,14 @@ int main(void)
   ext_flash_wake();
   g_flash_jedec = ext_flash_read_jedec();
   ext_flash_sleep();
+
+  /* PD13 (VBAT/2) only reads valid during the first ~0.9 s after a cold power-on; afterwards it
+   * stays near 30 mV whatever PB15/PC9/PC6/PF6 do (bench 2026-12-04, enable not yet found), and the
+   * very first readings after reset are still settling. Measure once here and cache it. */
+  {
+    const uint16_t mv = svk_batt_read_mv();
+    g_batt_mv = (mv >= SVK_BATT_VALID_MV) ? mv : 0u;
+  }
 
   /* Boot announcement packet immediately after RF init (send_uplink returns Si4463 to SLEEP). */
   (void)send_uplink(&counter, PKT_FLAG_BOOT, rst_cause, PKT_TYPE_SVK_POLL, 0u);

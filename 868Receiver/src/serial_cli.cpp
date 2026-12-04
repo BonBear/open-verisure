@@ -292,12 +292,18 @@ static void printStatus() {
         const uint8_t st = t.smokeStatus;
         const bool chamberOk = !(st & (SMOKE_STATUS_FAULT | SMOKE_STATUS_DIRTY | SMOKE_STATUS_TEST | SMOKE_STATUS_HUSHED));
         if (t.isSvk) {
-            Serial.printf("    - ID: %s | SVK: %s | Status: 0x%02X | Tamper: %s | Batt: %u mV (%u%%) | RSSI: %d dBm | Packets: %u\n",
+            char batt[24];
+            if (t.batteryMv == 0) {
+                snprintf(batt, sizeof(batt), "unknown");   // GW-SVK measures only at a cold power-on
+            } else {
+                snprintf(batt, sizeof(batt), "%u mV (%u%%)", (unsigned)t.batteryMv, (unsigned)t.batteryPct);
+            }
+            Serial.printf("    - ID: %s | SVK: %s | Status: 0x%02X | Tamper: %s | Batt: %s | RSSI: %d dBm | Packets: %u\n",
                           t.deviceId,
                           t.rawP0 == SVK_TYPE_POLL ? "poll" : "status",
                           (unsigned)t.rawP1,
                           rec->lastTelem.isButton ? "TAMPER!" : "Secured",
-                          rec->lastTelem.batteryMv, rec->lastTelem.batteryPct,
+                          batt,
                           rec->lastTelem.rssi, (unsigned)rec->packetCount);
             continue;
         }
