@@ -1,0 +1,147 @@
+/*
+ * Host tests for the MSP430FR2675 keypad protocol helpers (msp430_keypad.c, HOST_TEST build).
+ *
+ * Every vector below is a real frame: stock EFR32 <-> MSP430 I2C traffic from the Saleae capture
+ * 20261202_172631 and replies from the 2026-12-04 opcode scan on unit 2F48 ZCN4.
+ */
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+
+#include "msp430_keypad.h"
+
+typedef struct {
+  const uint8_t *data;
+  size_t len;
+} vec_t;
+
+#define VEC(...) { (const uint8_t[]){ __VA_ARGS__ }, sizeof((const uint8_t[]){ __VA_ARGS__ }) }
+
+/* Stock requests (EFR32 -> MSP430). */
+static const vec_t k_requests[] = {
+  VEC(0x01, 0x01, 0x16, 0xB8),
+  VEC(0x03, 0x01, 0x19, 0x26),
+  VEC(0x09, 0x01, 0x44, 0xFB),
+  VEC(0x0C, 0x01, 0x31, 0x1B),
+  VEC(0x11, 0x01, 0x05, 0x23),
+  VEC(0x15, 0x01, 0xAC, 0x02),
+  VEC(0x02, 0x02, 0xFF, 0xFF, 0xD1, 0xC8),
+  VEC(0x05, 0x02, 0x01, 0x00, 0x1B, 0x93),
+  VEC(0x05, 0x02, 0x00, 0x00, 0xC7, 0x52),
+  VEC(0x07, 0x02, 0x00, 0x00, 0x1E, 0x7A),
+  VEC(0x17, 0x02, 0x00, 0x00, 0xBD, 0x57),
+  VEC(0x18, 0x02, 0x00, 0x07, 0xD9, 0x61),
+  VEC(0x18, 0x02, 0x17, 0x07, 0xB0, 0x84),
+  VEC(0x1A, 0x02, 0x01, 0x00, 0xD9, 0xD8),
+  VEC(0x1B, 0x02, 0x01, 0x00, 0x6E, 0x42),
+  VEC(0x04, 0x10, 0x14, 0x00, 0x4D, 0x01, 0x20, 0x00, 0x00, 0x04, 0xFA, 0x00, 0xE0, 0x01,
+      0x28, 0x14, 0x05, 0x05, 0x08, 0x07, 0x0A, 0x64, 0x03, 0x02, 0x0A, 0x02, 0x03, 0x02,
+      0x03, 0xFE, 0x03, 0x03, 0x91, 0x6D),
+};
+
+/* Replies (MSP430 -> EFR32), including the opcodes first seen in the 2026-12-04 scan. */
+static const vec_t k_replies[] = {
+  VEC(0x02, 0x01, 0x00, 0x00, 0x25, 0x59),
+  VEC(0x02, 0x01, 0x40, 0x00, 0x69, 0x35),
+  VEC(0x02, 0x01, 0x00, 0x02, 0x4B, 0x62),
+  VEC(0x02, 0x01, 0x20, 0x00, 0x03, 0x6F),
+  VEC(0x04, 0x01, 0x01, 0x00, 0x25, 0xFC),
+  VEC(0x05, 0x00, 0x08, 0x84),
+  VEC(0x06, 0x01, 0x02, 0x01, 0x98, 0x96),
+  VEC(0x08, 0x00, 0x2F, 0x27),
+  VEC(0x09, 0x02, 0x01, 0x01, 0x01, 0x01, 0x8B, 0xFF),
+  VEC(0x0C, 0x02, 0x00, 0x01, 0x01, 0xAB, 0xCB),
+  VEC(0x0D, 0x00, 0x5A, 0xC7),
+  VEC(0x0F, 0x03, 0x02, 0x0E, 0xF9, 0x46, 0x00, 0xA1, 0xB2),
+  VEC(0x10, 0x00, 0x6E, 0xFF),
+  VEC(0x17, 0x00, 0x14, 0x81),
+  VEC(0x18, 0x03, 0x00, 0x00, 0x73, 0x2A, 0x34, 0x0A, 0x2E),
+  VEC(0x1E, 0x00, 0x9A, 0x03),
+  VEC(0x1F, 0x00, 0x46, 0xC2),
+  VEC(0x0B, 0x06, 0x00, 0x00, 0x00, 0x3F, 0x3F, 0xFF, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+      0x73, 0xFF),
+  VEC(0x01, 0x0C, 0x60, 0x01, 0x06, 0x00, 0x00, 0x02, 0x00, 0x00, 0x0E, 0x02, 0x01, 0x14,
+      0x08, 0x18, 0x74, 0x0A, 0x04, 0x00, 0x02, 0x02, 0x00, 0x05, 0x01, 0x00, 0x6A, 0x83),
+};
+
+static void test_real_frames_verify(void)
+{
+  for (size_t i = 0u; i < sizeof(k_requests) / sizeof(k_requests[0]); i++) {
+    assert(msp430_verify_frame(k_requests[i].data, k_requests[i].len));
+  }
+  for (size_t i = 0u; i < sizeof(k_replies) / sizeof(k_replies[0]); i++) {
+    assert(msp430_verify_frame(k_replies[i].data, k_replies[i].len));
+  }
+}
+
+static void test_corrupt_frames_rejected(void)
+{
+  for (size_t i = 0u; i < sizeof(k_replies) / sizeof(k_replies[0]); i++) {
+    uint8_t buf[64];
+    const size_t n = k_replies[i].len;
+    assert(n <= sizeof(buf));
+    for (size_t pos = 0u; pos < n; pos++) {
+      memcpy(buf, k_replies[i].data, n);
+      buf[pos] ^= 0x01u;
+      assert(!msp430_verify_frame(buf, n));
+    }
+  }
+  assert(!msp430_verify_frame(NULL, 6u));
+  assert(!msp430_verify_frame(k_replies[0].data, 3u));
+}
+
+static void test_build_frame_matches_capture(void)
+{
+  for (size_t i = 0u; i < sizeof(k_requests) / sizeof(k_requests[0]); i++) {
+    uint8_t out[64];
+    const size_t body = k_requests[i].len - 2u;
+    assert(msp430_build_frame(out, sizeof(out), k_requests[i].data, body) == k_requests[i].len);
+    assert(memcmp(out, k_requests[i].data, k_requests[i].len) == 0);
+  }
+}
+
+static void test_build_frame_bounds(void)
+{
+  const uint8_t body[4] = { 0x02u, 0x02u, 0xFFu, 0xFFu };
+  uint8_t out[6];
+
+  assert(msp430_build_frame(out, 6u, body, 4u) == 6u);
+  assert(msp430_build_frame(out, 5u, body, 4u) == 0u);  /* no room for the CRC */
+  assert(msp430_build_frame(out, 1u, body, 4u) == 0u);
+  assert(msp430_build_frame(NULL, 6u, body, 4u) == 0u);
+  assert(msp430_build_frame(out, 6u, NULL, 4u) == 0u);
+  assert(msp430_build_frame(out, 6u, body, 0u) == 0u);
+}
+
+static void test_parse_event_register(void)
+{
+  uint16_t mask = 0xFFFFu;
+
+  assert(msp430_parse_key_mask(k_replies[0].data, &mask) && mask == 0x0000u);
+  assert(msp430_parse_key_mask(k_replies[1].data, &mask) && mask == 0x0040u);
+  assert(msp430_parse_key_mask(k_replies[2].data, &mask) && mask == 0x0200u);
+  assert(msp430_parse_key_mask(k_replies[3].data, &mask) && mask == 0x0020u);
+
+  /* Wrong opcode, wrong length byte, bad CRC, NULL pointers. */
+  uint8_t bad[6];
+  memcpy(bad, k_replies[1].data, 6u);
+  bad[1] = 0x02u;
+  assert(!msp430_parse_key_mask(bad, &mask));
+  assert(!msp430_parse_key_mask(k_replies[4].data, &mask));
+  memcpy(bad, k_replies[1].data, 6u);
+  bad[5] ^= 0x80u;
+  assert(!msp430_parse_key_mask(bad, &mask));
+  assert(!msp430_parse_key_mask(NULL, &mask));
+  assert(!msp430_parse_key_mask(k_replies[1].data, NULL));
+}
+
+int main(void)
+{
+  test_real_frames_verify();
+  test_corrupt_frames_rejected();
+  test_build_frame_matches_capture();
+  test_build_frame_bounds();
+  test_parse_event_register();
+  puts("test_msp430: PASS");
+  return 0;
+}
