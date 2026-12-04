@@ -225,8 +225,16 @@ int main(void)
    * stays near 30 mV whatever PB15/PC9/PC6/PF6 do (bench 2026-12-04, enable not yet found), and the
    * very first readings after reset are still settling. Measure once here and cache it. */
   {
-    const uint16_t mv = svk_batt_read_mv();
-    g_batt_mv = (mv >= SVK_BATT_VALID_MV) ? mv : 0u;
+    /* Median of three 8-sample bursts ~5 ms apart, so one disturbed burst cannot stick for months. */
+    uint16_t m[3];
+    for (uint32_t i = 0u; i < 3u; i++) {
+      m[i] = svk_batt_read_mv();
+      delay_ms_approx(5u);
+    }
+    const uint16_t lo  = (m[0] < m[1]) ? m[0] : m[1];
+    const uint16_t hi  = (m[0] < m[1]) ? m[1] : m[0];
+    const uint16_t med = (m[2] < lo) ? lo : ((m[2] > hi) ? hi : m[2]);
+    g_batt_mv = (med >= SVK_BATT_VALID_MV) ? med : 0u;
   }
 
   /* Boot announcement packet immediately after RF init (send_uplink returns Si4463 to SLEEP). */
