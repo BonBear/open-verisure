@@ -39,7 +39,7 @@ assumption to verify on the bench.
 | Speaker | Large round `4 Ω` speaker in front housing, 2-pin top-entry JST | Siren / voice / keypad chime speaker (plug lifts straight up). | Confirmed (`4 Ω`) |
 | Microphone | MEMS mic on front edge + foam acoustic gasket on back (near `Si4463`) | Voice microphone. | Confirmed |
 | Tamper switch | Edge-mounted plunger switch (bottom-left of back side) | Wall / housing tamper switch. | Confirmed |
-| Debug footprints | 2× 10-pin **Tag-Connect TC2050** footprints (`TC-Left` mid-left edge, `TC-Top` upper-left) + 5-pin test pad row next to `MX25` | Standard factory programming/debug pads (`EFR32BG13` SWD, `MSP430FR2675` SBW, and shield module). | Map by continuity |
+| Debug footprints | 2× 10-pin **Tag-Connect TC2050** footprints (`TC-Left` mid-left edge, `TC-Top` upper-left) + 6-pad test row next to `MX25` | Standard factory programming/debug pads (`EFR32BG13` SWD, `MSP430FR2675` SBW, and shield module). | Map by continuity |
 
 ## Why start with `GW-SVK` before `GW-AUD-VB`
 
@@ -90,6 +90,7 @@ assumption to verify on the bench.
    - `MSP430FR2675` opcode scan (2026-12-04, `firmware/tools/msp430_scan.py`): all opcodes `00..1F` (hex) mapped (table in [`docs/re_worksheet.md`](docs/re_worksheet.md)); opcode `0E` silences the `MSP430` until a power cycle and is never sent; at rest no events arrive and all stock `18 02 x y` raw counts are `0`.
    - `GD25Q128EWIG` read-only dump (2026-12-04, `firmware/tools/ext_flash_dump.py`): `BNRF`/`BDEC` look like encrypted images, `FOTA`/`BEFR`/`REC0` are erased, and `FSP0` is a plain `ffs_v001` file system with 42 numbered files (probably voice/chime clips, not decoded yet). The `PAM8945` input appears to come from the DECT/ULE module (PCB trace), so speaker tests probably need the module awake (test plan in the worksheet, section 6).
    - SPI flash `FSP0` audio decoded (2026-12-04): 41 clips of uncompressed 16-bit LE PCM at 24 kHz — 12 tones/chimes and 29 Swedish voice prompts (arming, wrong code, alarms, faults/restores); catalogue in [`docs/re_worksheet.md`](docs/re_worksheet.md) section 6.2. Files are chained 4 KB sectors with 16-byte headers; `firmware/tools/fsp0_extract.py` extracts clean WAVs. Offline tests on `BNRF`/`BDEC` (2026-12-04) found no plaintext header or trailer and no CTR keystream reuse: consistent with a chained cipher mode such as AES-CBC with a fixed IV (worksheet section 6.1).
+   - `MX25` 1.8 V flash (DECT/ULE firmware): read-only dump plan in worksheet 6.3.1 (FT232H + `SN74LVC1T45` translators referenced to the board 1.8 V, `PC6` LOW; parts to buy first).
    - Next on bench: pad + tamper mapping (`firmware/tools/keypad_map.py` ran with an operator on 2026-12-04 but the replayed stock init never starts touch sensing; find the missing start command first; the unattended pin watch saw no MSP430-driven edge on any free pin, `PB11` is the only one held HIGH and the prime IRQ candidate), speaker chimes/siren (`PAM8945` on `PF7`), and software-only DECT/ULE sleep. Dedicated GW-SVK Home Assistant Discovery (`last_event`, `keypad_status`, tamper, battery, RSSI) and `/api/status` `"svk"` flag are implemented in `868Receiver`.
 
 ## Photos
@@ -109,7 +110,7 @@ Photos with GPS/EXIF metadata removed and downscaled to 3264 px live in [docs/im
 * [docs/images/svk_closeup_is31fl3235a_1.jpg](docs/images/svk_closeup_is31fl3235a_1.jpg), [docs/images/svk_closeup_is31fl3235a_2.jpg](docs/images/svk_closeup_is31fl3235a_2.jpg): the two `IS31FL3235A` (`Y3709 3235A`) I2C LED drivers.
 * [docs/images/svk_closeup_nxp_nfc.jpg](docs/images/svk_closeup_nxp_nfc.jpg): NXP `96403 / ZSD252` NFC/RFID frontend and `5RAE CMT 346` crystal.
 * [docs/images/svk_closeup_gd25q128e.jpg](docs/images/svk_closeup_gd25q128e.jpg): `GD25Q128EWIG` 16 MB (2.7–3.6 V) SPI NOR flash.
-* [docs/images/svk_closeup_mx25_flash.jpg](docs/images/svk_closeup_mx25_flash.jpg): `MX25` 2 MB SPI NOR flash and 5-pin test pad row next to the RF shield.
+* [docs/images/svk_closeup_mx25_flash.jpg](docs/images/svk_closeup_mx25_flash.jpg): `MX25` 2 MB SPI NOR flash and 6-pad test row next to the RF shield.
 * [docs/images/svk_closeup_rf_switch_s54.jpg](docs/images/svk_closeup_rf_switch_s54.jpg): `S54` RF switch and 2.4 GHz matching network next to `EFR32BG13`.
 * [docs/images/svk_closeup_tamper_switch.jpg](docs/images/svk_closeup_tamper_switch.jpg): wall/housing tamper switch.
 * [docs/images/svk_closeup_pam8945_amp.jpg](docs/images/svk_closeup_pam8945_amp.jpg): `PAM8945` (`P8945 CUA3q`) 4 W Class-G audio amplifier, `2R2` boost inductor, and differential AC-coupled input network into the RF shield.

@@ -79,7 +79,9 @@ Numbering convention (looking at the gold pads with the **2 alignment holes on t
 
 TC-Top looks like it is drawn out from a not populated pads for an IC
 
-#### 5-pin test pad row (next to `MX25` flash & RF shield, `images/svk_closeup_mx25_flash.jpg`, left → right)
+#### 6-pad test row (next to `MX25` flash & RF shield, `images/svk_closeup_mx25_flash.jpg`, left → right)
+
+The photo shows **6** plated pads (earlier counted as 5); recount and redo the continuity column before using it. Each pad has a short trace to a via next to the `MX25`, which fits a factory flash header (`VCC GND CS SCLK SI SO`, unconfirmed). The `1.826 V` reading in section 2 was taken at the `MX25` VCC (pin 8 / cap), not on a pad.
 
 | Pad | Continuity to GND? | Goes to (IC + pin / net) | Notes |
 | :--- | :--- | :--- | :--- |
@@ -87,7 +89,8 @@ TC-Top looks like it is drawn out from a not populated pads for an IC
 | 2 | N | | |
 | 3 | N | | |
 | 4 | N | | |
-| 5 (right) | N | | |
+| 5 | N | | |
+| 6 (right) | | | |
 
 ### 1.3 Battery terminals
 
@@ -298,5 +301,33 @@ Offline structure tests (2026-12-04, host analysis of the dumps):
 
 ### 6.3 DECT/ULE module (next steps)
 
-- Plaintext firmware needs the `MX25` 1.8 V flash next to the shield (5-pin pad row, pad 5 = `1.826 V` VCC): read it in circuit with a **1.8 V** SPI reader (`flashrom` + CH341A with a 1.8 V adapter, or a Pi Pico at 1.8 V I/O) while `PC6` is held LOW so the module does not drive the bus. Never use a 3.3 V programmer on it.
+- Plaintext firmware needs the `MX25` 1.8 V flash next to the shield (`1.826 V` at its VCC): read it in circuit at **1.8 V** I/O while `PC6` holds the module in reset. Never connect a 3.3 V programmer to it. Full spec in 6.3.1.
 - The EFR32 ↔ DECT host link has not been found by blind probing (`AT`/CMBS probes on the 10 safe pins gave nothing). With no stock EFR32 image left, the link must be traced on a second stock unit (Saleae across the shield's edge pads during boot and a keypad chime) or from the `MX25` code.
+
+#### 6.3.1 `MX25` 1.8 V flash read-only dump spec (2026-12-04, plan, not executed)
+
+**Part.** Visible label: `MX25` / `?163?` / `??25` / `200???X` (partly covered by a marker arc). Best fit **`MX25U1635F`** (alternatives `MX25U1633F`/`MX25U1632F`), 1.65–2.0 V, 16 Mbit, 8-WSON; an `R` series part would read `MX25R`. Clean the ink with IPA and re-image to confirm. Expected IDs (to be checked against the datasheet / SFDP `5A`): `9F` = `C2 25 35`, `AB` = `35` (R series: `C2 28 15`). Abs max (U series): VCC 2.5 V, any pin VCC + 0.5 V (about 2.3 V here); 3.3 V on any pin exceeds it and back-feeds the 1.8 V rail.
+
+**Allowed opcodes only:** `AB` (release from deep power-down, send first), `9F`, `90`, `05`, `15`, `5A`, `03` (24-bit address, 1–4 MHz). Never send write/erase/status-write opcodes (`06 01 02 20 52 D8 60 C7 B1 66 99`); same read-only policy as `probes/ext_flash_dump.c`.
+
+**WSON-8 pinout** (pin 1 = dot, top-left): 1 `CS#`, 2 `SO`, 3 `WP#`, 4 `GND`, 5 `SI`, 6 `SCLK`, 7 `HOLD#` (`RESET#` on some codes), 8 `VCC`. The pad toes stick out past the body, so needles or 30 AWG wire can reach them.
+
+**DECT/ULE SoC (assumption).** Most likely DSP Group/Synaptics `DHX91` (code in an external QSPI flash, built-in audio codec, own 1.8 V regulator), which fits the 1.8 V flash and the differential audio into `PAM8945`. No public data on pin states in reset, so the high-Z state of the SPI lines with `PC6` LOW must be tested. **Open question:** if the SoC's own regulator makes the 1.8 V rail, the rail may drop while `PC6` is LOW. The SOT-23 marked `KN` below the flash is unidentified (LDO, supervisor or load switch).
+
+**Reader (recommended): bench FT232H + fixed-direction dual-supply translator.** 4× `SN74LVC1T45` (or 2× `SN74LVC2T45`): VCCA = FT232H 3.3 V, VCCB = the board's own 1.8 V from `MX25` pin 8 (µA load, no back-feed); A->B for CS/SCK/MOSI (`AD3`/`AD0`/`AD1`), B->A for MISO (`AD2`); 100 Ω series resistors; read-only `pyftdi` script. Alternative: Tigard (FT2232H + `flashrom -p ft2232_spi`) with the level switch on **VTGT** (never `1V8` with the VTGT wire connected). Avoid TXS0108E/TXB0104/BSS138 auto-direction shifters (glitches, weak drive against pull-ups, marginal 1.8 V gate drive) and CH341A "1.8 V adapters" (their LDO back-feeds VCC). Pico, RPi Debug Probe, ESP32 flashers: 3.3 V I/O only, would need the same translator.
+
+**Shopping list:** 6× `SN74LVC1T45DBVR` + SOT-23-6 breakouts + 0.1 µF per supply (or one Tigard), 100 Ω and 10 kΩ resistors, 30 AWG Kynar or 0.1 mm magnet wire, Kapton tape; optional P75 pogo pins for a 3D-printed jig on the pad row (measure the pitch, about 2 mm).
+
+**Power.** Board-powered (Otii 4.5 V / 0.5 A) with firmware holding `PC6` LOW from boot (240 µA floor). Fallback only if the rail drops with `PC6` LOW: board otherwise unpowered, PS3005D 1.80 V / 30 mA into pin 8, abort above 10 mA (this powers the whole 1.8 V net, accepted only then).
+
+**Procedure**
+1. Unpowered: DMM continuity from each of the 6 row pads to `MX25` pins 1–8 and shield GND. If they map to CS/SCLK/SI/SO, contact the pads (PCBite or pogo jig); otherwise solder 30 AWG to the pin toes with strain relief (3 PCBite probes are not enough for 4 signals).
+2. Power on with the `PC6`-LOW image: Otii shows about 240 µA; pin 8 must read 1.75–1.90 V (else abort or fallback); pins 3/7 near VCC (else 10 kΩ to pin 8); `CS#` HIGH; log the `KN` pin voltages.
+3. High-Z test (`PC6` LOW): 10 kΩ from CS, SCLK, SI and SO to GND, then to VCC; each line must follow the resistor. A hard-driven line means abort (needs `CS#` lifted or the chip removed; no hot air on this bench).
+4. Connect GND -> VCCB reference -> FT232H USB -> signals. Otii must rise by < 0.5 mA; a jump to about 26 mA means the module woke: disconnect the signals.
+5. Optional: Saleae analog on CS/SCK, highs about 1.8 V, never 3.3 V.
+6. At 1 MHz: `AB`, `9F` (expect `C2 ..`), `05` (WIP = 0, note QE), `5A`. `FF FF FF` / `00 00 00` = check wiring and `HOLD#`.
+7. Read `000000`–`1FFFFF` with `03` twice at 1 MHz and once at 4 MHz; all SHA-256 must match; check it is not all FF/00 and does not repeat every 1 MiB. Dumps stay in `scratch/` (vendor data), record only the hashes.
+8. Disconnect in reverse order, then power off (Otii `main off`).
+
+**Abort if:** VCC out of range, any SPI line driven during reset, current step > 0.5 mA or module wake, ID not starting with `C2`, WIP = 1, or hashes still differ after 3 reads.
