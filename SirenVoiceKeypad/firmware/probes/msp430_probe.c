@@ -8,6 +8,8 @@
  *        (tools/msp430_gpio_watch.py; =2 / =3 add a pull-down / pull-up on the floating pins)
  *   make PROBE=msp430_probe BUILD=build_start1 EXTRA_CFLAGS=-DMSP430_START_TEST=1  # 1..7, see
  *        start_test_pre_boot() and main (tools/msp430_start_test.py runs them unattended)
+ *   make PROBE=msp430_probe BUILD=build_keymap2 EXTRA_CFLAGS="-DMSP430_START_TEST=8 -DMSP430_EVENT_LOG"
+ *        (tools/keypad_map.py v2: timestamped 02 events with 11/13/14/19/1C/1D snapshots)
  *
  * 1. Stock boot init: the stock EFR32 command sequence and bytes from Saleae 20261202_172631
  *    (01 polls, 03, 04, 09, 0C, 01, 07, 05, 02, 1B, 1A).
@@ -165,7 +167,8 @@ static void wait_ms(uint32_t ms)
 /* CapTIvate start experiments (worksheet section 3, item 2), run before the MSP430 boot wait:
  * 1 = PF6 aux rail HIGH, 2 = PC6 LOW for 200 ms then released (MSP430 boots after the EFR32),
  * 3 = PD14 HIGH, 4 = PF2 HIGH, 5 = PF3 HIGH. 6..9 change the loop (see main): 6 = no polling
- * for 3 s after the init, 7 = 15 and 17 before each sweep, 8 = 6 + 7, 9 = 8 + 11/03 and 0.33 s pace. */
+ * for 3 s after the init, 7 = 15 and 17 before each sweep, 8 = 6 + 7, 9 = 8 + 11/03 and 0.33 s pace,
+ * 10 = 6 + one 15/17/18 pass, then only 02 polls at 0.33 s (closest to the stock traffic). */
 static void start_test_pre_boot(void)
 {
 #if MSP430_START_TEST == 1
@@ -344,21 +347,66 @@ static void opcode_scan(void)
 }
 #endif
 
+#ifdef MSP430_EVENT_LOG
+/* Per-event snapshot of the reads that are zero at rest (tools/keypad_map.py v2 attributes the
+ * events to pads by the operator's Enter times read from g_now_ms). Snapshot layout (136 B):
+ * 11 (30 B) | 13 (30 B) | 14 (20 B) | 19 (16 B) | 1C (24 B) | 1D (16 B); 0xEE = read failed. */
+#define N_ELOG    64u
+#define SNAP_LEN  136u
+volatile uint32_t g_now_ms;
+volatile uint32_t g_elog_cnt;
+volatile uint32_t g_elog_ms[N_ELOG];
+volatile uint16_t g_elog_ev[N_ELOG];
+volatile uint8_t  g_elog_snap[N_ELOG][SNAP_LEN];
+
+static void log_event(uint16_t ev, uint32_t ms)
+{
+  static const uint8_t ops[6]  = { 0x11u, 0x13u, 0x14u, 0x19u, 0x1Cu, 0x1Du };
+  static const uint8_t plen[6] = { 30u, 30u, 20u, 16u, 24u, 16u };
+  const uint32_t slot = g_elog_cnt % N_ELOG;
+  uint32_t off = 0u;
+
+  g_elog_ms[slot] = ms;
+  g_elog_ev[slot] = ev;
+  for (uint32_t k = 0u; k < 6u; k++) {
+    const uint8_t body[2] = { ops[k], 0x01u };
+    uint8_t r[34];
+    const bool ok = msp_body(body, sizeof(body), r, (uint16_t)(plen[k] + 4u));
+    for (uint32_t i = 0u; i < plen[k]; i++) {
+      g_elog_snap[slot][off + i] = ok ? r[2u + i] : 0xEEu;
+    }
+    off += plen[k];
+  }
+  g_elog_cnt++;
+}
+#endif
+
 static void poll_events_and_state(uint32_t t_start)
 {
   static const uint8_t c02[4] = { 0x02u, 0x02u, 0xFFu, 0xFFu };
   static const uint8_t c11[2] = { 0x11u, 0x01u };
   uint8_t r[34];
 
+#ifdef MSP430_EVENT_LOG
+  g_now_ms = elapsed_ms(t_start);
+#endif
   if (msp_body(c02, sizeof(c02), r, 6u)) {
     const uint16_t ev = (uint16_t)((uint16_t)r[2] | ((uint16_t)r[3] << 8));
     if (ev != 0u) {
       g_evt_log[g_evt_cnt % N_EVT] = ev;
       g_evt_ms[g_evt_cnt % N_EVT]  = elapsed_ms(t_start);
       g_evt_cnt++;
+#ifdef MSP430_EVENT_LOG
+      log_event(ev, elapsed_ms(t_start));
+#endif
     }
   }
+#if defined(MSP430_START_TEST) && MSP430_START_TEST == 10
+  (void)c11;
+  if (false) {   /* stock reads 11 only after an event (log_event snapshot) */
+#else
   if (msp_body(c11, sizeof(c11), r, 34u)) {
+#endif
     bool diff = false;
     for (uint32_t i = 0u; i < 30u; i++) {
       diff = diff || (g_r11[i] != r[2u + i]);
@@ -479,6 +527,17 @@ int main(void)
 #endif
     if (g_abort_op == 0xFFu) {
       poll_events_and_state(t_start);
+#if defined(MSP430_START_TEST) && MSP430_START_TEST == 10
+      if (g_loops == 0u) {   /* stock-like: one 15/17/18 pass after the first event, then 02 only */
+        static const uint8_t c15[2] = { 0x15u, 0x01u };
+        static const uint8_t c17[4] = { 0x17u, 0x02u, 0x00u, 0x00u };
+        uint8_t r[30];
+        (void)msp_body(c15, sizeof(c15), r, 30u);
+        (void)msp_body(c17, sizeof(c17), r, 4u);
+        sweep_raw_counts();
+      }
+      wait_ms(310u);
+#else
 #if defined(MSP430_START_TEST) && (MSP430_START_TEST == 7 || MSP430_START_TEST >= 8)
       {   /* stock follow-up reads before each raw-data sweep */
         static const uint8_t c15[2] = { 0x15u, 0x01u };
@@ -489,6 +548,7 @@ int main(void)
       }
 #endif
       sweep_raw_counts();
+#endif
 #if defined(MSP430_START_TEST) && MSP430_START_TEST == 9
       {   /* stock: 11 and 03 after the sweep, then poll at about 0.33 s */
         static const uint8_t c11[2] = { 0x11u, 0x01u };
