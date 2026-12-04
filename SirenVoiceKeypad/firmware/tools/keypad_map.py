@@ -30,8 +30,8 @@ FW = os.path.dirname(HERE)
 # The 19 capacitive pads on the front PCB (svk_board_front.jpg), top to bottom.
 PADS = ["shield 1", "shield 2", "shield 3", "shield 4", "lock (left)", "lock (right)",
         "1", "2", "3", "4", "5", "6", "7", "8", "9", "<", "0", "triangle", "mic"]
-N_ELOG, SNAP_LEN = 64, 136
-SNAP_FIELDS = [("11", 30), ("13", 30), ("14", 20), ("19", 16), ("1C", 24), ("1D", 16)]
+N_ELOG, SNAP_LEN, N_R18 = 48, 162, 192   # must match probes/msp430_probe.c (MSP430_EVENT_LOG)
+SNAP_FIELDS = [("11", 30), ("13", 30), ("14", 20), ("19", 16), ("1C", 24), ("1D", 16), ("15", 26)]
 PRE_S, POST_S = 0.7, 1.2   # attribution margin around a step's hold window
 
 
@@ -86,6 +86,7 @@ class Board:
                     "ev": f"{t.read16(s['g_elog_ev'] + 2 * slot):04X}",
                     "snap": snap_fields(bytes(t.read_memory_block8(s["g_elog_snap"] + SNAP_LEN * slot,
                                                                    SNAP_LEN))),
+                    "r18": sb.read_u16_array(t, s["g_elog_r18"] + 2 * N_R18 * slot, N_R18),
                 })
             lost = max(0, cnt - N_ELOG - self.seen)
             self.seen = cnt

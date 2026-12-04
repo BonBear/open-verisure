@@ -9,7 +9,7 @@
  *   make PROBE=msp430_probe BUILD=build_start1 EXTRA_CFLAGS=-DMSP430_START_TEST=1  # 1..7, see
  *        start_test_pre_boot() and main (tools/msp430_start_test.py runs them unattended)
  *   make PROBE=msp430_probe BUILD=build_keymap2 EXTRA_CFLAGS="-DMSP430_START_TEST=8 -DMSP430_EVENT_LOG"
- *        (tools/keypad_map.py v2: timestamped 02 events with 11/13/14/19/1C/1D snapshots)
+ *        (tools/keypad_map.py: timestamped 02 events with 11/13/14/19/1C/1D/15 snapshots + 18 counts)
  *
  * 1. Stock boot init: the stock EFR32 command sequence and bytes from Saleae 20261202_172631
  *    (01 polls, 03, 04, 09, 0C, 01, 07, 05, 02, 1B, 1A).
@@ -349,27 +349,31 @@ static void opcode_scan(void)
 #endif
 
 #ifdef MSP430_EVENT_LOG
-/* Per-event snapshot of the reads that are zero at rest (tools/keypad_map.py v2 attributes the
- * events to pads by the operator's Enter times read from g_now_ms). Snapshot layout (136 B):
- * 11 (30 B) | 13 (30 B) | 14 (20 B) | 19 (16 B) | 1C (24 B) | 1D (16 B); 0xEE = read failed. */
-#define N_ELOG    64u
-#define SNAP_LEN  136u
+/* Per-event snapshot (tools/keypad_map.py attributes the events to pads by the operator's Enter
+ * times read from g_now_ms). Snapshot layout (162 B): 11 (30 B) | 13 (30 B) | 14 (20 B) |
+ * 19 (16 B) | 1C (24 B) | 1D (16 B) | 15 (26 B); 0xEE = read failed. For every event except the
+ * periodic 0020, 17 02 00 00 and the 18 sweep follow (as stock does after an event) and the 192
+ * 16-bit counts are kept in g_elog_r18 (index x * 8 + y; 0xFFFF = not read). */
+#define N_ELOG    48u
+#define SNAP_LEN  162u
 volatile uint32_t g_now_ms;
 volatile uint32_t g_elog_cnt;
 volatile uint32_t g_elog_ms[N_ELOG];
 volatile uint16_t g_elog_ev[N_ELOG];
 volatile uint8_t  g_elog_snap[N_ELOG][SNAP_LEN];
+volatile uint16_t g_elog_r18[N_ELOG][N_X * N_Y];
 
 static void log_event(uint16_t ev, uint32_t ms)
 {
-  static const uint8_t ops[6]  = { 0x11u, 0x13u, 0x14u, 0x19u, 0x1Cu, 0x1Du };
-  static const uint8_t plen[6] = { 30u, 30u, 20u, 16u, 24u, 16u };
+  static const uint8_t ops[7]  = { 0x11u, 0x13u, 0x14u, 0x19u, 0x1Cu, 0x1Du, 0x15u };
+  static const uint8_t plen[7] = { 30u, 30u, 20u, 16u, 24u, 16u, 26u };
+  static const uint8_t c17[4]  = { 0x17u, 0x02u, 0x00u, 0x00u };
   const uint32_t slot = g_elog_cnt % N_ELOG;
   uint32_t off = 0u;
 
   g_elog_ms[slot] = ms;
   g_elog_ev[slot] = ev;
-  for (uint32_t k = 0u; k < 6u; k++) {
+  for (uint32_t k = 0u; k < 7u; k++) {
     const uint8_t body[2] = { ops[k], 0x01u };
     uint8_t r[34];
     const bool ok = msp_body(body, sizeof(body), r, (uint16_t)(plen[k] + 4u));
@@ -377,6 +381,22 @@ static void log_event(uint16_t ev, uint32_t ms)
       g_elog_snap[slot][off + i] = ok ? r[2u + i] : 0xEEu;
     }
     off += plen[k];
+  }
+  for (uint32_t i = 0u; i < N_X * N_Y; i++) {
+    g_elog_r18[slot][i] = 0xFFFFu;
+  }
+  if (ev != 0x0020u) {
+    uint8_t r[4];
+    (void)msp_body(c17, sizeof(c17), r, 4u);
+    for (uint32_t x = 0u; x < N_X; x++) {
+      for (uint32_t y = 0u; y < N_Y; y++) {
+        const uint8_t body[4] = { 0x18u, 0x02u, (uint8_t)x, (uint8_t)y };
+        uint8_t rx[9];
+        if (msp_body(body, sizeof(body), rx, sizeof(rx)) && rx[0] == 0x18u) {
+          g_elog_r18[slot][x * N_Y + y] = (uint16_t)((uint16_t)rx[4] | ((uint16_t)rx[5] << 8));
+        }
+      }
+    }
   }
   g_elog_cnt++;
 }
