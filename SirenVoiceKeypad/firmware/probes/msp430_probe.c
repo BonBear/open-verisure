@@ -169,7 +169,7 @@ static void wait_ms(uint32_t ms)
  * 3 = PD14 HIGH, 4 = PF2 HIGH, 5 = PF3 HIGH. 6..9 change the loop (see main): 6 = no polling
  * for 3 s after the init, 7 = 15 and 17 before each sweep, 8 = 6 + 7, 9 = 8 + 11/03 and 0.33 s pace,
  * 10 = 6 + one 15/17/18 pass, then only 02 polls at 0.33 s, 11 = 6 + event-driven: every 0040
- * is answered with the stock wake sequence (stock_wake). */
+ * is answered with the stock wake sequence (stock_wake), 12 = 11 + 05 02 01 00 after each wake. */
 static void start_test_pre_boot(void)
 {
 #if MSP430_START_TEST == 1
@@ -458,7 +458,7 @@ static void backlight_on(void)
   g_led_ok = ok ? 1u : 0u;
 }
 
-#if defined(MSP430_START_TEST) && MSP430_START_TEST == 11
+#if defined(MSP430_START_TEST) && (MSP430_START_TEST == 11 || MSP430_START_TEST == 12)
 /* Start test 11: answer the MSP430 like the stock EFR32 (Saleae 20261202_172631). Poll 02 at about
  * 0.33 s; on a 0040 wake send 11, 15, 17 02 00 00, the 18 sweep (with a 02 poll after every row,
  * as stock polls 02 inside the sweep), 11 and 03. */
@@ -513,6 +513,12 @@ static void stock_wake(uint32_t t_start)
   }
   (void)msp_body(c11, sizeof(c11), r, 34u);
   (void)msp_body(c03, sizeof(c03), r, 34u);
+#if MSP430_START_TEST == 12
+  {   /* re-enable active scanning (stock init write; stock sends 05 02 00 00 to stop it) */
+    static const uint8_t c05[6] = { 0x05u, 0x02u, 0x01u, 0x00u, 0x1Bu, 0x93u };
+    (void)msp_cmd(c05, sizeof(c05), r, 4u);
+  }
+#endif
 }
 #endif
 
@@ -585,7 +591,7 @@ int main(void)
     }
 #endif
     if (g_abort_op == 0xFFu) {
-#if defined(MSP430_START_TEST) && MSP430_START_TEST == 11
+#if defined(MSP430_START_TEST) && (MSP430_START_TEST == 11 || MSP430_START_TEST == 12)
       (void)poll_events_and_state;   /* unused in this test build */
       (void)sweep_raw_counts;
       if ((poll02(t_start) & 0x0040u) != 0u) {
@@ -595,7 +601,7 @@ int main(void)
 #else
       poll_events_and_state(t_start);
 #endif
-#if defined(MSP430_START_TEST) && MSP430_START_TEST == 11
+#if defined(MSP430_START_TEST) && (MSP430_START_TEST == 11 || MSP430_START_TEST == 12)
       /* event-driven: nothing else per loop */
 #elif defined(MSP430_START_TEST) && MSP430_START_TEST == 10
       if (g_loops == 0u) {   /* stock-like: one 15/17/18 pass after the first event, then 02 only */
