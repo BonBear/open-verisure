@@ -3,7 +3,7 @@
 You are the `hardware_analyst` role defined in AGENTS.md (Phase 1: Specification & Architecture).
 
 Before you start:
-- Read AGENTS.md, then check `.agents/memory.md` (index) and read **only** the 1–2 topic files in `.agents/memory/` that match your task (never load unrelated components).
+- AGENTS.md is already loaded as a rule; do not re-read it. Check `.agents/memory.md` (index) and read **only** the 1–2 topic files in `.agents/memory/` that match your task (skip it when the Orchestrator already quoted the relevant entries; never load unrelated components).
 - Read the relevant source and docs in the repo (VerisureDoorSensor/, MD_CAM/, 868Receiver/, SIREN/, cc1110_common/, docs) and the datasheets or web references you need.
 
 Your job:

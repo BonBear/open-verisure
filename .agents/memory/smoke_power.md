@@ -1,0 +1,12 @@
+# Memory: Smoke Detector GW-SD3 — power, battery & current
+
+Other smoke topics: `smoke_hw.md`, `smoke_stock.md`, `smoke_rf_fw.md`.
+
+- [2026-11-26] [SMOKE/BATTERY_EM2]: ADC0 `posSel=adcPosSelAVDD` with `adcRef5V` (mV = code * 5000 / 4095) reads ~2965 mV at Otii 3.0 V. EM2 between packets (RTCC on LFXO via RAIL_Sleep/RAIL_Wake, TIMERSYNC disabled) keeps the period, and pyOCD still flashes while the target sleeps.
+- [2026-11-27] [SMOKE/BATTERY_READ]: An AVDD ADC read within ~1 ms of EM2 wake is 40-120 mV low (wake transient). Read the battery after TX and send it with the next packet: stable 3008 mV at 3.0 V.
+- [2026-11-29] [SMOKE/SLEEP_CURRENT]: With EMU_DCDCInit before the HFXO: ~4.8 mA EM0, ~2.0-2.4 µA EM2, ~25-36 mA TX peaks at 3.0 V (without DC-DC ~6.4 mA / ~8 µA / ~55 mA); stock idles at ~2-3 µA (5-16 µA average, ~221 mA load-test pulse). A sticky bad state (EM0 ~23 mA, EM2 ~1.8 mA) once survived short Otii off/on cycles: give a long power-off before trusting current numbers.
+- [2026-11-29] [SMOKE/LOW_VOLTAGE_RESET]: A board-side supervisor (most likely `IC301` pin 12 via diode) drives `RESETn` low: ~1 ms pulses at 2.55-2.65 V (EXTRST, `g_rst_raw` = `0x100`), held low at 2.3 V (+0.44 mA through the ~5 kΩ pull-up); normal at >= 2.70 V. With the pin reset disabled (`-DBENCH_PIN_RESET_OFF`) the EFR32 runs down to 2.2 V and the DC-DC bypass switches at the 2400 mV reading (EM2 in bypass ~8 µA at 2.35 V).
+- [2026-11-29] [SMOKE/EM2_PROBES]: Saleae clips add ~6 µA (EM2 floor 7.6 µA clipped vs 1.6 µA unclipped): remove them for current numbers. The ~0.27 mA / ~3.5 ms pulses ~360 ms apart are the DC-DC low-power refresh in EM2 (DC-DC still ~0.6 µA below bypass at 3.0 V). emlib already applies the lowest EM2 DC-DC bias; only lowering EM2 DVDD remains (BOD risk, not done). 1 h soak: no reset.
+- [2026-11-29] [SMOKE/WATCHDOG]: WDOG0 on ULFRCO with em2Run and the 256k period, fed every main-loop pass with sleeps capped at 60 s; an 8k-period hang test resets with WDOGRST (`0x800`) ~8 s after the hang.
+- [2026-12-01] [SMOKE/EM2_TAMPER_TEMP]: Production build (1 h heartbeat + 5 s `IC44` poll + RH `0x5F` + die temp `0x5E`) on `3EA8W6D6`, 3.0 V, no probes: `fast_wake` OFF = 5.72 µA mean / 1.74 µA p50 (`IC44` poll 5.5–5.75 ms, ~4.8 mA peak, 16.97 µC = 3.39 µA); `fast_wake` ON (~0.95 s WOR) = 13.29 µA mean (~12.9 yr theoretical on 1500 mAh `CR-2/3AZ`).
+- [2026-12-01] [SMOKE/TX_CURRENT]: At +14.0 dBm TX bursts are 6–7 ms, peak 37.0–51.4 mA (26.8–30.0 mA mean, 161–210 µC/packet); EM2 with `fast_wake` ON unchanged at ~13.3 µA.

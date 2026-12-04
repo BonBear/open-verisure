@@ -21,7 +21,11 @@ This is the persistent long-term memory of the agents and developers across sess
 | Camera image pipeline (`MD_CAM`) | [md_cam_image.md](memory/md_cam_image.md) | `OV7955`, PLL/PPI, AEC, JPEG, delta, IR flash |
 | Gateway (`868Receiver`) | [gateway.md](memory/gateway.md) | ESP32-S2 coexistence, FreeRTOS radio task, GuardedWebServer, OTA, MQTT/HA |
 | Siren (`SIREN`) | [siren.md](memory/siren.md) | MSP430F149, CC1101 26 MHz, `OKI L22901-707`, LPM3, `TH1`, BSL v1.10 |
-| Smoke Detector (`SMOKE_DETECTOR`) | [smoke.md](memory/smoke.md) | GW-SD3 by section: pads & pins, debug/flashing, power (EM2, DC-DC, RESETn supervisor, watchdog), RF, stock/IC301/chamber/CP92, firmware & host tests |
-| Siren Voice Keypad (`SirenVoiceKeypad`) | [svk.md](memory/svk.md) | GW-SVK EFR32BG13 clocks/power/SWD, Si4463 + AS179 RF switch, MSP430 keypad, IS31FL3235A `PB13` SDB, GD25Q128 flash, PAM8945 `PF7` |
+| Smoke: hardware & debug | [smoke_hw.md](memory/smoke_hw.md) | GW-SD3 pads, pin map, IC6/IC81/IC301 pins, LEDs, tamper `IC44`, SWD/AAP unlock, flashing |
+| Smoke: power | [smoke_power.md](memory/smoke_power.md) | Battery ADC, EM2/DC-DC currents, RESETn supervisor, watchdog, probe load |
+| Smoke: stock & chamber | [smoke_stock.md](memory/smoke_stock.md) | Stock captures, `IC301` UART/sound/language, `PB11` chamber trigger, smoke fast mode |
+| Smoke: RF & firmware | [smoke_rf_fw.md](memory/smoke_rf_fw.md) | PHY/sync, CTUNE, TX power, WOR downlink, AES decrypt key, packet types `0x5D..0x5F`, RH/die temp, host tests |
+| SVK: hardware | [svk_hw.md](memory/svk_hw.md) | GW-SVK EFR32BG13 power/battery/SWD/clock, Si4463 + AS179 RF/RX, EM2, LEDs `PB13`, NFC, PAM8945 `PF7`, GD25Q128 partitions, FSP0 audio |
+| SVK: keypad | [svk_keypad.md](memory/svk_keypad.md) | MSP430FR2675 CapTIvate I2C opcodes, sensing start, active mode, touch events, 8 channels |
 | Build, Toolchains & CI | [build_ci.md](memory/build_ci.md) | SDCC/PlatformIO/CI gotchas, scripts, repo |
 | Bench Tools | [bench_tools.md](memory/bench_tools.md) | Otii Arc, PSU, BSL/JTAG flashers, logic analysers |
