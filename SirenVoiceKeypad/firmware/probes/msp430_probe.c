@@ -169,7 +169,8 @@ static void wait_ms(uint32_t ms)
  * 3 = PD14 HIGH, 4 = PF2 HIGH, 5 = PF3 HIGH. 6..9 change the loop (see main): 6 = no polling
  * for 3 s after the init, 7 = 15 and 17 before each sweep, 8 = 6 + 7, 9 = 8 + 11/03 and 0.33 s pace,
  * 10 = 6 + one 15/17/18 pass, then only 02 polls at 0.33 s, 11 = 6 + event-driven: every 0040
- * is answered with the stock wake sequence (stock_wake), 12 = 11 + 05 02 01 00 after each wake. */
+ * is answered with the stock wake sequence (stock_wake), 12 = 11 + 05 02 01 00 after each wake,
+ * 13 = 12 + the stock end of an active session (04 rewrite, then 05 02 00 00, after each 0200). */
 static void start_test_pre_boot(void)
 {
 #if MSP430_START_TEST == 1
@@ -478,7 +479,7 @@ static void backlight_on(void)
   g_led_ok = ok ? 1u : 0u;
 }
 
-#if defined(MSP430_START_TEST) && (MSP430_START_TEST == 11 || MSP430_START_TEST == 12)
+#if defined(MSP430_START_TEST) && (MSP430_START_TEST >= 11 && MSP430_START_TEST <= 13)
 /* Start test 11: answer the MSP430 like the stock EFR32 (Saleae 20261202_172631). Poll 02 at about
  * 0.33 s; on a 0040 wake send 11, 15, 17 02 00 00, the 18 sweep (with a 02 poll after every row,
  * as stock polls 02 inside the sweep), 11 and 03. */
@@ -533,12 +534,44 @@ static void stock_wake(uint32_t t_start)
   }
   (void)msp_body(c11, sizeof(c11), r, 34u);
   (void)msp_body(c03, sizeof(c03), r, 34u);
-#if MSP430_START_TEST == 12
+#if MSP430_START_TEST >= 12
   {   /* re-enable active scanning (stock init write; stock sends 05 02 00 00 to stop it) */
     static const uint8_t c05[6] = { 0x05u, 0x02u, 0x01u, 0x00u, 0x1Bu, 0x93u };
     (void)msp_cmd(c05, sizeof(c05), r, 4u);
   }
 #endif
+}
+#endif
+
+#if defined(MSP430_START_TEST) && MSP430_START_TEST == 13
+/* Stock end of an active session (Saleae 20261202_172631): about 1 s after the touch event 0200
+ * the EFR32 rewrites the 04 config with bytes 8-9 = CB 03, about 2 s after it sends 05 02 00 00. */
+volatile uint32_t g_exit_cnt;
+
+static void stock_exit_step(uint16_t ev, uint32_t now)
+{
+  static const uint8_t c04[34] = {
+    0x04, 0x10, 0x14, 0x00, 0x4D, 0x01, 0x20, 0x00, 0xCB, 0x03, 0xFA, 0x00,
+    0xE0, 0x01, 0x28, 0x14, 0x05, 0x05, 0x08, 0x07, 0x0A, 0x64, 0x03, 0x02,
+    0x0A, 0x02, 0x03, 0x02, 0x03, 0xFE, 0x03, 0x03, 0x93, 0xB8
+  };
+  static const uint8_t c05_off[6] = { 0x05u, 0x02u, 0x00u, 0x00u, 0xC7u, 0x52u };
+  static uint32_t t_touch;
+  static uint8_t  phase;   /* 0 idle, 1 waiting for the 04 rewrite, 2 waiting for 05 off */
+  uint8_t r[6];
+
+  if ((ev & 0x0200u) != 0u) {
+    t_touch = now;
+    phase = 1u;
+  }
+  if (phase == 1u && now - t_touch >= 960u) {
+    (void)msp_cmd(c04, sizeof(c04), r, 6u);
+    phase = 2u;
+  } else if (phase == 2u && now - t_touch >= 1960u) {
+    (void)msp_cmd(c05_off, sizeof(c05_off), r, 4u);
+    phase = 0u;
+    g_exit_cnt++;
+  }
 }
 #endif
 
@@ -611,17 +644,23 @@ int main(void)
     }
 #endif
     if (g_abort_op == 0xFFu) {
-#if defined(MSP430_START_TEST) && (MSP430_START_TEST == 11 || MSP430_START_TEST == 12)
+#if defined(MSP430_START_TEST) && (MSP430_START_TEST >= 11 && MSP430_START_TEST <= 13)
       (void)poll_events_and_state;   /* unused in this test build */
       (void)sweep_raw_counts;
-      if ((poll02(t_start) & 0x0040u) != 0u) {
-        stock_wake(t_start);
+      {
+        const uint16_t ev = poll02(t_start);
+        if ((ev & 0x0040u) != 0u) {
+          stock_wake(t_start);
+        }
+#if MSP430_START_TEST == 13
+        stock_exit_step(ev, elapsed_ms(t_start));
+#endif
       }
       wait_ms(310u);
 #else
       poll_events_and_state(t_start);
 #endif
-#if defined(MSP430_START_TEST) && (MSP430_START_TEST == 11 || MSP430_START_TEST == 12)
+#if defined(MSP430_START_TEST) && (MSP430_START_TEST >= 11 && MSP430_START_TEST <= 13)
       /* event-driven: nothing else per loop */
 #elif defined(MSP430_START_TEST) && MSP430_START_TEST == 10
       if (g_loops == 0u) {   /* stock-like: one 15/17/18 pass after the first event, then 02 only */
