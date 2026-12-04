@@ -97,16 +97,20 @@ def main() -> int:
     ap.add_argument("--hold", type=float, default=3.0, help="seconds to hold each pad")
     ap.add_argument("--out", default="keypad_map.json")
     ap.add_argument("--no-otii", action="store_true", help="power the board by hand")
-    ap.add_argument("--otii-project", default=os.path.join(FW, "build_msp430_probe", "otii"))
     args = ap.parse_args()
 
     syms = sb.load_syms(os.path.join(args.build, "svk.elf"))
-    pwr = sb.ManualPower() if args.no_otii else sb.OtiiArc(args.otii_project)
+    for f in (os.path.join(args.build, "svk.hex"), args.prod_hex):
+        if not os.path.exists(f):
+            sys.exit(f"missing {f}: build it first (see --help)")
+    probe_flashed = False
+    pwr = sb.ManualPower() if args.no_otii else sb.OtiiArc()
     results = {"pads": {}, "tamper": {}}
     try:
         pwr.power(True)
         time.sleep(0.6)
         sb.flash(os.path.join(args.build, "svk.hex"))
+        probe_flashed = True
         pwr.cycle()
         with sb.swd_session() as s:
             t = s.target
@@ -137,9 +141,9 @@ def main() -> int:
         with open(args.out, "w") as f:
             json.dump(results, f, indent=1)
         print(f"\n[+] Saved {args.out}")
-        sb.flash(args.prod_hex)
-        print("[+] Production firmware restored")
     finally:
+        if probe_flashed:
+            sb.restore_production(args.prod_hex)
         pwr.close()
     return 0
 

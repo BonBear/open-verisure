@@ -231,7 +231,8 @@ jobs:
       - name: Build the MSP430 keypad bench probes (warnings are errors)
         run: |
           make -C SirenVoiceKeypad/firmware GECKO_SDK="$RUNNER_TEMP/gecko_sdk_svk" PROBE=msp430_probe all
-          make -C SirenVoiceKeypad/firmware GECKO_SDK="$RUNNER_TEMP/gecko_sdk_svk" PROBE=msp430_probe               BUILD=build_msp430_scan EXTRA_CFLAGS=-DMSP430_SCAN_OPCODES all
+          make -C SirenVoiceKeypad/firmware GECKO_SDK="$RUNNER_TEMP/gecko_sdk_svk" PROBE=msp430_probe \
+              BUILD=build_msp430_scan EXTRA_CFLAGS=-DMSP430_SCAN_OPCODES all
       - name: Fewer mmap random bits for AddressSanitizer
         # ASan of GCC 13 can crash at start-up with the kernel's 32 bits (Ubuntu 24.04 runners)
         run: sudo sysctl vm.mmap_rnd_bits=28

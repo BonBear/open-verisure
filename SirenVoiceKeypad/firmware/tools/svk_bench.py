@@ -13,6 +13,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 
 from pyocd.core.helpers import ConnectHelper
@@ -67,6 +68,15 @@ def flash(hex_path: str) -> None:
         s.target.reset()
 
 
+def restore_production(prod_hex: str) -> None:
+    """Best effort after an error or Ctrl+C: never leave a probe image on the board."""
+    try:
+        flash(prod_hex)
+        print("[+] Production firmware restored", flush=True)
+    except Exception as exc:  # noqa: BLE001 - report and keep going to the power-off
+        print(f"[!] Could not restore {prod_hex}: {exc} - flash it by hand", file=sys.stderr, flush=True)
+
+
 def read_u16_array(t, addr: int, count: int) -> list:
     raw = bytes(t.read_memory_block8(addr, count * 2))
     return [int.from_bytes(raw[i:i + 2], "little") for i in range(0, len(raw), 2)]
@@ -75,7 +85,7 @@ def read_u16_array(t, addr: int, count: int) -> list:
 class OtiiArc:
     """Minimal otii_core client: set voltage/OCP, switch the main output, always OFF on close."""
 
-    def __init__(self, project_dir: str, core: str = ""):
+    def __init__(self, core: str = ""):
         if sys.platform != "win32":
             raise RuntimeError("OtiiArc uses the Windows named pipe; use --no-otii elsewhere")
         from ctypes import wintypes
@@ -83,8 +93,8 @@ class OtiiArc:
         self._k32 = ctypes.windll.kernel32
         self._k32.CreateFileW.restype = wintypes.HANDLE
         core = core or os.environ.get("OTII_CORE", OTII_CORE_DEFAULT)
-        shutil.rmtree(project_dir, ignore_errors=True)
-        os.makedirs(project_dir, exist_ok=True)
+        self._project = tempfile.mkdtemp(prefix="svk_otii_")   # private, removed in close()
+        project_dir = self._project
         self._proc = subprocess.Popen(
             [core, "--init", "restore", "--project", os.path.join(project_dir, "data"),
              "--listen-socket", OTII_PIPE],
@@ -93,14 +103,15 @@ class OtiiArc:
         self.arc = None
         try:
             self._connect()
-        except Exception:
+        except BaseException:   # includes Ctrl+C: never leave otii_core running
             self.close()
             raise
 
-    def _send(self, cmd: str) -> None:
+    def _send(self, cmd: str) -> bool:
         raw = f"::{len(cmd)}:{cmd}".encode()
         n = self._wt.DWORD(0)
-        self._k32.WriteFile(self._h, raw, len(raw), ctypes.byref(n), None)
+        ok = self._k32.WriteFile(self._h, raw, len(raw), ctypes.byref(n), None)
+        return bool(ok) and n.value == len(raw)
 
     def _read(self, seconds: float) -> list:
         buf = bytearray()
@@ -156,7 +167,8 @@ class OtiiArc:
         self._send(f"device {self.arc} set_float maxcur {SVK_OCP_A}")
 
     def power(self, on: bool) -> None:
-        self._send(f"device {self.arc} set_bool main {'on' if on else 'off'}")
+        if not self._send(f"device {self.arc} set_bool main {'on' if on else 'off'}"):
+            raise RuntimeError("otii_core pipe write failed")
 
     def cycle(self, off_s: float = 1.5, settle_s: float = 1.0) -> None:
         self.power(False)
@@ -165,20 +177,29 @@ class OtiiArc:
         time.sleep(settle_s)
 
     def close(self) -> None:
+        off_sent = False
         try:
-            if self._h and self.arc:
-                self.power(False)
+            if self._h and self.arc and self._proc.poll() is None:
+                off_sent = self._send(f"device {self.arc} set_bool main off")
                 time.sleep(0.8)
         finally:
             if self._h:
                 self._k32.CloseHandle(self._h)
                 self._h = None
+            alive = self._proc.poll() is None
             self._proc.terminate()
             try:
                 self._proc.wait(timeout=3)
             except subprocess.TimeoutExpired:
                 self._proc.kill()
-            print("[+] Otii Arc output OFF", flush=True)
+            shutil.rmtree(self._project, ignore_errors=True)
+            if off_sent and alive:
+                print("[+] Otii Arc output OFF", flush=True)
+            elif self.arc is None:
+                print("[+] Otii Arc was never switched on", flush=True)
+            else:
+                print("[!] COULD NOT CONFIRM THE OTII ARC OUTPUT IS OFF - switch it off by hand "
+                      "(Otii app or scratch/otii_power_off.py)", file=sys.stderr, flush=True)
 
 
 class ManualPower:

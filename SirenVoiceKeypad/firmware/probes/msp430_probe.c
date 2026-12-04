@@ -3,13 +3,15 @@
  * tools/keypad_map.py). Not production firmware: it never sleeps and keeps the radio off.
  *
  *   make PROBE=msp430_probe                                   # keypad-map build (default)
- *   make PROBE=msp430_probe EXTRA_CFLAGS=-DMSP430_SCAN_OPCODES  # + one-shot opcode scan
+ *   make PROBE=msp430_probe BUILD=build_msp430_scan EXTRA_CFLAGS=-DMSP430_SCAN_OPCODES  # + scan
  *
- * 1. Stock boot init, byte-identical to the stock EFR32 firmware (Saleae 20261202_172631).
+ * 1. Stock boot init: the stock EFR32 command sequence and bytes from Saleae 20261202_172631
+ *    (01 polls, 03, 04, 09, 0C, 01, 07, 05, 02, 1B, 1A).
  * 2. (MSP430_SCAN_OPCODES only) send "<op> 01 <crc>" for op 0x00..0x1F, store the raw 64-byte
  *    reply, and check that "01 01" still answers after every opcode; abort on the first failure.
- *    Write-style opcodes (04 05 07 1A 1B) and 0x0E are never sent: 0x0E silenced the MSP430 until
- *    the next power cycle on 2026-12-04.
+ *    Write-style opcodes (04 05 07 1A 1B), the ACK-only action opcodes found by the first scan
+ *    (08 0D 10 17 1E 1F) and 0x0E are never sent: 0x0E silenced the MSP430 until the next power
+ *    cycle on 2026-12-04. The scan is skipped when the stock init did not get a ready reply.
  * 3. Loop: poll the 02 event register (log non-zero events), snapshot the 11 reply, and sweep the
  *    stock raw-data read "18 02 <x 0..23> <y 7..0>" with min/max tracking of the 16-bit count.
  */
@@ -121,7 +123,7 @@ static void i2c1_setup(void)
   I2C_Init(SVK_KEYPAD_I2C, &init);
 }
 
-/* Exact stock boot sequence (Saleae capture 20261202_172631, t = 3.41..3.66 s). */
+/* Stock boot sequence in capture order (Saleae 20261202_172631, t = 3.41..3.66 s). */
 static bool stock_init(void)
 {
   static const uint8_t cmd_01[4] = { 0x01, 0x01, 0x16, 0xB8 };
@@ -130,11 +132,15 @@ static bool stock_init(void)
     0xE0, 0x01, 0x28, 0x14, 0x05, 0x05, 0x08, 0x07, 0x0A, 0x64, 0x03, 0x02,
     0x0A, 0x02, 0x03, 0x02, 0x03, 0xFE, 0x03, 0x03, 0x91, 0x6D
   };
+  static const uint8_t cmd_03[4] = { 0x03, 0x01, 0x19, 0x26 };
+  static const uint8_t cmd_09[4] = { 0x09, 0x01, 0x44, 0xFB };
+  static const uint8_t cmd_0c[4] = { 0x0C, 0x01, 0x31, 0x1B };
   static const uint8_t cmd_07[6] = { 0x07, 0x02, 0x00, 0x00, 0x1E, 0x7A };
   static const uint8_t cmd_05[6] = { 0x05, 0x02, 0x01, 0x00, 0x1B, 0x93 };
+  static const uint8_t cmd_02[6] = { 0x02, 0x02, 0xFF, 0xFF, 0xD1, 0xC8 };
   static const uint8_t cmd_1b[6] = { 0x1B, 0x02, 0x01, 0x00, 0x6E, 0x42 };
   static const uint8_t cmd_1a[6] = { 0x1A, 0x02, 0x01, 0x00, 0xD9, 0xD8 };
-  uint8_t rx[28];
+  uint8_t rx[34];
   bool up = false;
 
   for (uint32_t tries = 0u; tries < 40u; tries++) {
@@ -144,9 +150,15 @@ static bool stock_init(void)
     }
     wait_ms(50u);
   }
+  (void)msp_cmd(cmd_03, sizeof(cmd_03), rx, 34u);
   (void)msp_cmd(cmd_04, sizeof(cmd_04), rx, 6u);
+  (void)msp_cmd(cmd_09, sizeof(cmd_09), rx, 8u);
+  (void)msp_cmd(cmd_0c, sizeof(cmd_0c), rx, 7u);
+  (void)msp_cmd(cmd_01, sizeof(cmd_01), rx, 28u);
   (void)msp_cmd(cmd_07, sizeof(cmd_07), rx, 4u);
   (void)msp_cmd(cmd_05, sizeof(cmd_05), rx, 4u);
+  (void)msp_cmd(cmd_02, sizeof(cmd_02), rx, 6u);
+  wait_ms(67u);   /* stock gap before 1B */
   (void)msp_cmd(cmd_1b, sizeof(cmd_1b), rx, 4u);
   (void)msp_cmd(cmd_1a, sizeof(cmd_1a), rx, 4u);
   return up;
@@ -168,7 +180,14 @@ static bool msp_alive(void)
 
 static bool never_send(uint8_t op)
 {
-  return op == 0x04u || op == 0x05u || op == 0x07u || op == 0x0Eu || op == 0x1Au || op == 0x1Bu;
+  switch (op) {
+    case 0x04u: case 0x05u: case 0x07u: case 0x1Au: case 0x1Bu:   /* stock writes */
+    case 0x08u: case 0x0Du: case 0x10u: case 0x17u: case 0x1Eu: case 0x1Fu:   /* ACK-only actions */
+    case 0x0Eu:                                                   /* silences the MSP430 */
+      return true;
+    default:
+      return false;
+  }
 }
 
 static void opcode_scan(void)
@@ -285,7 +304,11 @@ int main(void)
   g_stage = 1u;
 
 #ifdef MSP430_SCAN_OPCODES
-  opcode_scan();
+  if (g_init_ok != 0u) {
+    opcode_scan();
+  } else {
+    g_abort_op = 0xFEu;   /* no ready reply from the stock init: do not scan */
+  }
 #endif
   g_stage = 2u;
   g_done = 1u;

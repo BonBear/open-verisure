@@ -62,7 +62,6 @@ def main() -> int:
     ap.add_argument("--seconds", type=float, default=30.0, help="raw-count sampling time")
     ap.add_argument("--out", default="msp430_scan.json")
     ap.add_argument("--no-otii", action="store_true", help="power the board by hand")
-    ap.add_argument("--otii-project", default=os.path.join(FW, "build_msp430_scan", "otii"))
     args = ap.parse_args()
 
     elf = os.path.join(args.build, "svk.elf")
@@ -70,12 +69,13 @@ def main() -> int:
     for f in (os.path.join(args.build, "svk.hex"), args.prod_hex):
         if not os.path.exists(f):
             sys.exit(f"missing {f}: build it first (see --help)")
-
-    pwr = sb.ManualPower() if args.no_otii else sb.OtiiArc(args.otii_project)
+    probe_flashed = False
+    pwr = sb.ManualPower() if args.no_otii else sb.OtiiArc()
     try:
         pwr.power(True)
         time.sleep(0.6)
         sb.flash(os.path.join(args.build, "svk.hex"))
+        probe_flashed = True
         pwr.cycle()   # cold boot so the MSP430 runs its CapTIvate start-up from reset
         with sb.swd_session() as s:
             t = s.target
@@ -98,9 +98,9 @@ def main() -> int:
         c = result["counts"]
         print(f"raw sweeps={c['loops']} fails={c['fails']} events={c['events']} r11_changes={c['r11_changes']}")
         print(f"[+] Saved {args.out}")
-        sb.flash(args.prod_hex)
-        print("[+] Production firmware restored")
     finally:
+        if probe_flashed:
+            sb.restore_production(args.prod_hex)
         pwr.close()
     return 0
 
