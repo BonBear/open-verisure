@@ -6,6 +6,8 @@
  *   make PROBE=msp430_probe BUILD=build_msp430_scan EXTRA_CFLAGS=-DMSP430_SCAN_OPCODES  # + scan
  *   make PROBE=msp430_probe BUILD=build_gpio_watch EXTRA_CFLAGS=-DMSP430_GPIO_WATCH=1  # + pin watch
  *        (tools/msp430_gpio_watch.py; =2 / =3 add a pull-down / pull-up on the floating pins)
+ *   make PROBE=msp430_probe BUILD=build_start1 EXTRA_CFLAGS=-DMSP430_START_TEST=1  # 1..7, see
+ *        start_test_pre_boot() and main (tools/msp430_start_test.py runs them unattended)
  *
  * 1. Stock boot init: the stock EFR32 command sequence and bytes from Saleae 20261202_172631
  *    (01 polls, 03, 04, 09, 0C, 01, 07, 05, 02, 1B, 1A).
@@ -158,6 +160,29 @@ static void wait_ms(uint32_t ms)
     watch_sample();
   }
 }
+
+#ifdef MSP430_START_TEST
+/* CapTIvate start experiments (worksheet section 3, item 2), run before the MSP430 boot wait:
+ * 1 = PF6 aux rail HIGH, 2 = PC6 LOW for 200 ms then released (MSP430 boots after the EFR32),
+ * 3 = PD14 HIGH, 4 = PF2 HIGH, 5 = PF3 HIGH. 6..9 change the loop (see main): 6 = no polling
+ * for 3 s after the init, 7 = 15 and 17 before each sweep, 8 = 6 + 7, 9 = 8 + 11/03 and 0.33 s pace. */
+static void start_test_pre_boot(void)
+{
+#if MSP430_START_TEST == 1
+  GPIO_PinModeSet(SVK_AUX_RAIL_PORT, SVK_AUX_RAIL_PIN, gpioModePushPull, 1u);
+#elif MSP430_START_TEST == 2
+  GPIO_PinModeSet(gpioPortC, 6u, gpioModePushPull, 0u);
+  wait_ms(200u);
+  GPIO_PinModeSet(gpioPortC, 6u, gpioModeInput, 0u);   /* external pull-up releases reset */
+#elif MSP430_START_TEST == 3
+  GPIO_PinModeSet(gpioPortD, 14u, gpioModePushPull, 1u);
+#elif MSP430_START_TEST == 4
+  GPIO_PinModeSet(gpioPortF, 2u, gpioModePushPull, 1u);
+#elif MSP430_START_TEST == 5
+  GPIO_PinModeSet(gpioPortF, 3u, gpioModePushPull, 1u);
+#endif
+}
+#endif
 
 static uint32_t elapsed_ms(uint32_t t0)
 {
@@ -409,6 +434,9 @@ int main(void)
 #ifdef MSP430_GPIO_WATCH
   watch_setup();
 #endif
+#ifdef MSP430_START_TEST
+  start_test_pre_boot();
+#endif
   wait_ms(1600u);   /* MSP430 CapTIvate boot, as in the stock timing */
   i2c1_setup();
   watch_mark(1u);   /* stock init start */
@@ -424,6 +452,9 @@ int main(void)
   } else {
     g_abort_op = 0xFEu;   /* no ready reply from the stock init: do not scan */
   }
+#endif
+#if defined(MSP430_START_TEST) && (MSP430_START_TEST == 6 || MSP430_START_TEST >= 8)
+  wait_ms(3000u);   /* stock: first event 2.4 s after the init, no polling before it */
 #endif
   g_stage = 2u;
   g_done = 1u;
@@ -448,7 +479,26 @@ int main(void)
 #endif
     if (g_abort_op == 0xFFu) {
       poll_events_and_state(t_start);
+#if defined(MSP430_START_TEST) && (MSP430_START_TEST == 7 || MSP430_START_TEST >= 8)
+      {   /* stock follow-up reads before each raw-data sweep */
+        static const uint8_t c15[2] = { 0x15u, 0x01u };
+        static const uint8_t c17[4] = { 0x17u, 0x02u, 0x00u, 0x00u };
+        uint8_t r[30];
+        (void)msp_body(c15, sizeof(c15), r, 30u);
+        (void)msp_body(c17, sizeof(c17), r, 4u);
+      }
+#endif
       sweep_raw_counts();
+#if defined(MSP430_START_TEST) && MSP430_START_TEST == 9
+      {   /* stock: 11 and 03 after the sweep, then poll at about 0.33 s */
+        static const uint8_t c11[2] = { 0x11u, 0x01u };
+        static const uint8_t c03[2] = { 0x03u, 0x01u };
+        uint8_t r[34];
+        (void)msp_body(c11, sizeof(c11), r, 34u);
+        (void)msp_body(c03, sizeof(c03), r, 34u);
+        wait_ms(310u);
+      }
+#endif
       g_loops++;
     }
     wait_ms(20u);
