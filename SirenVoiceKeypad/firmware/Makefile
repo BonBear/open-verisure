@@ -2,6 +2,8 @@
 #
 #   make GECKO_SDK=/path/to/gecko_sdk          # build build/svk.{elf,hex,bin}
 #   make GECKO_SDK=... flash                   # flash with pyOCD (CMSIS-DAP probe)
+#   make PROBE=msp430_probe                    # bench probe probes/<name>.c instead of src/main.c,
+#                                              # built into build_<name>/ (see tools/msp430_scan.py)
 #
 # GECKO_SDK must point at SiliconLabs/gecko_sdk v4.4.6 with EFR32BG13P device files, CMSIS and
 # emlib (no RAIL library is needed because 868 MHz RF runs on the external Si4463 over USART0 SPI).
@@ -18,10 +20,17 @@ SIZE    := $(CROSS)size
 
 DEV_DIR := $(GECKO_SDK)/platform/Device/SiliconLabs/EFR32BG13P
 EMLIB   := $(GECKO_SDK)/platform/emlib
-BUILD   := build
+PROBE   ?=
+ifeq ($(PROBE),)
+BUILD    := build
+MAIN_SRC := src/main.c
+else
+BUILD    := build_$(PROBE)
+MAIN_SRC := probes/$(PROBE).c
+endif
 TARGET  := $(BUILD)/svk
 
-SRCS := src/main.c src/packet.c src/ctr_log.c src/si4463.c src/msp430_keypad.c src/is31fl3235a.c src/power.c src/ext_flash.c src/batt.c src/nfc.c \
+SRCS := $(MAIN_SRC) src/packet.c src/ctr_log.c src/si4463.c src/msp430_keypad.c src/is31fl3235a.c src/power.c src/ext_flash.c src/batt.c src/nfc.c \
         $(DEV_DIR)/Source/startup_efr32bg13p.c \
         $(DEV_DIR)/Source/system_efr32bg13p.c \
         $(addprefix $(EMLIB)/src/,em_adc.c em_cmu.c em_emu.c em_system.c em_core.c em_msc.c \
@@ -47,7 +56,7 @@ $(BUILD):
 	mkdir -p $@
 
 # SDK sources are compiled without -Werror/-Wextra (vendor code).
-PROJECT_SRC = $(filter src/%,$<)
+PROJECT_SRC = $(filter src/% probes/%,$<)
 $(BUILD)/%.o: %.c | $(BUILD)
 	$(CC) $(if $(PROJECT_SRC),$(CFLAGS),$(filter-out -Werror -Wextra,$(CFLAGS)) -Wno-unused-const-variable) -c $< -o $@
 

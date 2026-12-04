@@ -131,8 +131,38 @@ with DMM (black probe on metal RF shield = `GND`). Numbers **1–7** match
      * **I2C** on `MSP430FR2675` **Pin 9 (`P1.2 / UCB0SDA`)** and **Pin 10 (`P1.3 / UCB0SCL`)**, 7-bit slave address **`0x0A`** (`859` transactions).
      * Framing: `[CMD] [SUB/LEN] [PAYLOAD...] [CRC16_LO] [CRC16_HI]`.
      * **Checksum (verified 361/361 unique TX & RX frames, 2026-12-03):** Low 16 bits (little-endian) of **CRC-32/MPEG-2** (`poly = 0x04C11DB7`, `init = 0xFFFFFFFF`, MSB-first, `xorout = 0x00000000`) computed over all bytes before the 2-byte trailer.
-     * Boot init (`t=+3.41–3.66 s`, updated 2026-12-04): polls `01 01 16 B8` (28 B read until `rx[11] != 0xFF`), reads/writes 30-byte CapTIvate config (`03 01` / `04 10`), queries `09 01` & `0C 01`, sends `07 02 00 00`, enables sensing (`05 02 01 00 1B 93`), then sends `1B 02 01 00` and `1A 02 01 00`.
-     * Event & data commands (2026-12-04): `02 02 FF FF D1 C8` returns a 16-bit clear-on-read event/status register (`0x0040`, `0x0200`, `0x0020`, `0x0004`, `0x0002`, `0x0001`), followed in stock firmware by `11 01` (30 B), `15 01` (26 B, byte 20 = `0xFC`), `17 02 00 00`, and `18 02 <00..17> <07..00>` (24 channels). Front PCB (`svk_board_front.jpg`, `keypad_front.jpg`) has **19** capacitive gold touch pads (4 top alarm-mode shields, 2 lock icons, `1–9`, `<`, `0`, triangle, mic; `SOS` and bottom-right dot are LED-only). Live bench test with 64-entry ring buffer + stock init through plastic (1805 polls) saw 0 events in `02 02 FF FF` — next: software-only opcode scan (`0x00..0x1F`) to identify the full 19-pad read command.
+     * Boot init (`t=+3.41–3.66 s`, updated 2026-12-04, exact capture order): `01 01 16 B8` polls (28 B read until `rx[11] != 0xFF`), `03 01` (30-byte CapTIvate config read), `04 10` (config write), `09 01`, `0C 01`, `01 01`, `07 02 00 00`, `05 02 01 00 1B 93` (enable sensing), `02 02 FF FF`, a 67 ms gap, then `1B 02 01 00` and `1A 02 01 00`. `probes/msp430_probe.c` replays exactly this sequence.
+     * Event & data commands (2026-12-04): `02 02 FF FF D1 C8` returns a 16-bit clear-on-read event/status register (`0x0040`, `0x0200`, `0x0020`, `0x0004`, `0x0002`, `0x0001`), followed in stock firmware by `11 01` (30 B), `15 01` (26 B, byte 20 = `0xFC`), `17 02 00 00`, and `18 02 <00..17> <07..00>` (24 channels). Front PCB (`svk_board_front.jpg`, `keypad_front.jpg`) has **19** capacitive gold touch pads (4 top alarm-mode shields, 2 lock icons, `1–9`, `<`, `0`, triangle, mic; `SOS` and bottom-right dot are LED-only). Live bench test with 64-entry ring buffer + stock init through plastic (1805 polls) saw 0 events in `02 02 FF FF` (opcode scan results below).
+     * **Stock raw-data sweep (decoded 2026-12-04 from capture 20261202_172631):** after an event the stock firmware reads `11 01`, `15 01`, `17 02 00 00`, then sweeps `18 02 <x> <y>` for `x = 00..17` hex (inner loop) and `y = 7..0` (outer loop), 192 reads. Each reply is `18 03 <b0> <b1> <count_lo> <count_hi> <tag> <crc>`; `x = 0..4` and `x = 10..` (hex) carry 16-bit counts around hex `2A73` / `2776`, `x = 5..9` return the constant `01 00 03 0F`. In the same capture the `11 01` reply gained non-zero bytes after events `0200` / `0020` (likely the touch/proximity state).
+     * **Reply length rule:** byte 1 of a reply is the payload length in 16-bit words, rounded up (`01 0C` = 24 B, `03 0F` = 30 B, `0C 02` = 3 B, `18 03` = 5 B); the CRC follows the payload. The tools find the frame end by the CRC (`svk_bench.frame_len()`).
+   - **Software-only opcode scan (2026-12-04, unit `2F48 ZCN4`, `tools/msp430_scan.py`, reproduced 3×):** each opcode `00..1F` (hex) was sent as `<op> 01 <crc>` (write-style `04 05 07 1A 1B` skipped, `02` sent as its stock `02 02 FF FF` poll; later builds also skip the ACK-only opcodes `08 0D 10 17 1E 1F`) after the stock init, with a `01 01` liveness check after every opcode.
+
+     | Opcode | Reply (CRC-valid frame) | Notes |
+     | :--- | :--- | :--- |
+     | `00` | no CRC-valid frame (`00 00 55 00 25 FC …`) | unknown / not a read |
+     | `01` | `01 0C` + 24 B | status block, byte 10..11 = `0E 02` once ready (`00 FF` while booting) |
+     | `02` | `02 01 <evt_lo> <evt_hi>` | clear-on-read event register (`0040`, `0200`, `0020`, …) |
+     | `03` | `03 0F` + 30 B | CapTIvate config read (mirror of the `04 10` write) |
+     | `06` | `06 01 02 01` | new: 2-byte value |
+     | `08`, `0D`, `10`, `1E`, `1F` | `<op> 00` | short ACK like the stock write commands `05`/`07`/`1A`/`1B` — treat as actions, not reads |
+     | `09` | `09 02 01 01 01 01` | stock boot query |
+     | `0A` | `0A 0C` + 24 B | new: `00 00 01 00 14 00 … 01 00 … 01 00` |
+     | `0B` | `0B 06` + 12 B | new: `00 00 00 3F 3F FF 00 …` |
+     | `0C` | `0C 02 00 01 01` | stock boot query |
+     | `0E` | **no reply; MSP430 stops answering until the next power cycle** | never send (both the scan and production code skip it) |
+     | `0F` | `0F 03 02 0E F9 46 00` | new: 5-byte value |
+     | `11` | `11 0F` + 30 B (all zero at rest) | stock data read, likely touch/proximity state |
+     | `12` | `12 0C 27 00 08 07 00 00 00 00 01 00 FF 00 FF 00 …` | new: 24-byte block |
+     | `13` | `13 0F` + 30 B (zero at rest) | new: same size as `11` |
+     | `14` | `14 0A` + 20 B (zero at rest) | new |
+     | `15` | `15 0D` + 26 B (byte 20 = `FC`) | stock data read |
+     | `16` | no CRC-valid frame | unknown |
+     | `17` | `17 00` | stock |
+     | `18` | `18 03 00 00 00 00 74` | stock raw-data read; the scan sent it without the `x y` arguments |
+     | `19`, `1D` | `<op> 08` + 16 B (zero at rest) | new |
+     | `1C` | `1C 0C` + 24 B (zero at rest) | new |
+
+     **Raw counts at rest are zero:** with the full stock boot sequence (also without any opcode scan, keypad-map build) and nobody touching the keypad, no `02` event ever arrived and every `18 02 x y` count was `0` — first in three scan-build runs with the shorter early init (30–90 s each, 192 entries × about 80 sweeps), then re-checked with the keypad-map build and the full sequence above (one cold boot, 5 s baseline plus about 50 s of sampling, 0/192 non-zero), while the stock capture shows counts of about hex `2A73` right after event `0040`. Working hypothesis (not yet confirmed): the MSP430 stays in a low-power proximity/wake-on-touch mode and only fills the element data after a touch, which a person at the bench must trigger — `tools/keypad_map.py` records both events, `11` byte changes and channels that wake up.
      * Note (2026-12-04): `PB12` (watched as Hi-Z input) tracks the switched LED/NFC rail active-LOW (`1 -> 0` when `is31_init()` turns the rail ON, `0 -> 1` when `is31_set_rail(false)` turns it OFF).
 3. **2× `IS31FL3235A` LED driver I2C bus:**
    - **CONFIRMED (2026-12-03, Saleae Logic 4 @ 12 MS/s, Otii `4.5 V / 0.8 A`, 10 s boot capture):**
