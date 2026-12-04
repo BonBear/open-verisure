@@ -124,13 +124,17 @@ def attribute(steps: list, events: list) -> None:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--build", default=os.path.join(FW, "build_keymap2"))
+    ap.add_argument("--build", default=os.path.join(FW, "build_keymap2"),
+                    help="probe build (build_keymap11 = start test 11, stock-like wake handling)")
     ap.add_argument("--prod-hex", default=os.path.join(FW, "build", "svk.hex"))
     ap.add_argument("--hold", type=float, default=3.0, help="seconds to hold each pad")
     ap.add_argument("--rest", type=float, default=10.0, help="hands-off seconds before the first pad")
     ap.add_argument("--out", default="keypad_map.json")
     ap.add_argument("--no-otii", action="store_true", help="power the board by hand")
     ap.add_argument("--auto", action="store_true", help="no prompts (unattended check of the tool chain)")
+    ap.add_argument("--pads", nargs="+", default=PADS,
+                    help="steps to run in order; 'none' = hands-off step (default: all 19 pads)")
+    ap.add_argument("--no-tamper", action="store_true", help="skip the tamper press/release steps")
     args = ap.parse_args()
 
     syms = sb.load_syms(os.path.join(args.build, "svk.elf"))
@@ -162,9 +166,11 @@ def main() -> int:
             results["steps"].append({"step": "rest", "t_on": rest_on, "t_off": board.now_ms()})
             results["events"] += board.new_events()
             print(f"  {len(results['events'])} events at rest")
-            todo = [(p, f"Touch and HOLD pad '{p}'") for p in PADS] + [
-                ("tamper press", "PRESS and hold the tamper switch"),
-                ("tamper release", "RELEASE the tamper switch (hold it released)")]
+            todo = [(p, "Hands OFF the keypad" if p == "none" else f"Touch and HOLD pad '{p}'")
+                    for p in args.pads]
+            if not args.no_tamper:
+                todo += [("tamper press", "PRESS and hold the tamper switch"),
+                         ("tamper release", "RELEASE the tamper switch (hold it released)")]
             for label, prompt in todo:
                 st = run_step(board, label, prompt, args.hold, args.auto)
                 new = board.new_events()

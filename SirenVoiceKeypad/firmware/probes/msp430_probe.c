@@ -168,7 +168,8 @@ static void wait_ms(uint32_t ms)
  * 1 = PF6 aux rail HIGH, 2 = PC6 LOW for 200 ms then released (MSP430 boots after the EFR32),
  * 3 = PD14 HIGH, 4 = PF2 HIGH, 5 = PF3 HIGH. 6..9 change the loop (see main): 6 = no polling
  * for 3 s after the init, 7 = 15 and 17 before each sweep, 8 = 6 + 7, 9 = 8 + 11/03 and 0.33 s pace,
- * 10 = 6 + one 15/17/18 pass, then only 02 polls at 0.33 s (closest to the stock traffic). */
+ * 10 = 6 + one 15/17/18 pass, then only 02 polls at 0.33 s, 11 = 6 + event-driven: every 0040
+ * is answered with the stock wake sequence (stock_wake). */
 static void start_test_pre_boot(void)
 {
 #if MSP430_START_TEST == 1
@@ -457,6 +458,64 @@ static void backlight_on(void)
   g_led_ok = ok ? 1u : 0u;
 }
 
+#if defined(MSP430_START_TEST) && MSP430_START_TEST == 11
+/* Start test 11: answer the MSP430 like the stock EFR32 (Saleae 20261202_172631). Poll 02 at about
+ * 0.33 s; on a 0040 wake send 11, 15, 17 02 00 00, the 18 sweep (with a 02 poll after every row,
+ * as stock polls 02 inside the sweep), 11 and 03. */
+static uint16_t poll02(uint32_t t_start)
+{
+  static const uint8_t c02[4] = { 0x02u, 0x02u, 0xFFu, 0xFFu };
+  uint8_t r[6];
+  uint16_t ev = 0u;
+
+#ifdef MSP430_EVENT_LOG
+  g_now_ms = elapsed_ms(t_start);
+#endif
+  if (msp_body(c02, sizeof(c02), r, 6u)) {
+    ev = (uint16_t)((uint16_t)r[2] | ((uint16_t)r[3] << 8));
+    if (ev != 0u) {
+      g_evt_log[g_evt_cnt % N_EVT] = ev;
+      g_evt_ms[g_evt_cnt % N_EVT]  = elapsed_ms(t_start);
+      g_evt_cnt++;
+#ifdef MSP430_EVENT_LOG
+      log_event(ev, elapsed_ms(t_start));
+#endif
+    }
+  }
+  return ev;
+}
+
+static void stock_wake(uint32_t t_start)
+{
+  static const uint8_t c11[2] = { 0x11u, 0x01u };
+  static const uint8_t c15[2] = { 0x15u, 0x01u };
+  static const uint8_t c17[4] = { 0x17u, 0x02u, 0x00u, 0x00u };
+  static const uint8_t c03[2] = { 0x03u, 0x01u };
+  uint8_t r[34];
+
+  (void)msp_body(c11, sizeof(c11), r, 34u);
+  (void)msp_body(c15, sizeof(c15), r, 30u);
+  (void)msp_body(c17, sizeof(c17), r, 4u);
+  for (int32_t y = (int32_t)N_Y - 1; y >= 0; y--) {
+    for (uint32_t x = 0u; x < N_X; x++) {
+      const uint8_t body[4] = { 0x18u, 0x02u, (uint8_t)x, (uint8_t)y };
+      uint8_t rx[9];
+      if (msp_body(body, sizeof(body), rx, sizeof(rx)) && rx[0] == 0x18u) {
+        for (uint32_t i = 0u; i < 6u; i++) {
+          g_r18[x][y][i] = rx[2u + i];
+        }
+        g_r18_ok[x][y] = 1u;
+      } else {
+        g_r18_fail++;
+      }
+    }
+    (void)poll02(t_start);
+  }
+  (void)msp_body(c11, sizeof(c11), r, 34u);
+  (void)msp_body(c03, sizeof(c03), r, 34u);
+}
+#endif
+
 int main(void)
 {
   CHIP_Init();
@@ -526,8 +585,19 @@ int main(void)
     }
 #endif
     if (g_abort_op == 0xFFu) {
+#if defined(MSP430_START_TEST) && MSP430_START_TEST == 11
+      (void)poll_events_and_state;   /* unused in this test build */
+      (void)sweep_raw_counts;
+      if ((poll02(t_start) & 0x0040u) != 0u) {
+        stock_wake(t_start);
+      }
+      wait_ms(310u);
+#else
       poll_events_and_state(t_start);
-#if defined(MSP430_START_TEST) && MSP430_START_TEST == 10
+#endif
+#if defined(MSP430_START_TEST) && MSP430_START_TEST == 11
+      /* event-driven: nothing else per loop */
+#elif defined(MSP430_START_TEST) && MSP430_START_TEST == 10
       if (g_loops == 0u) {   /* stock-like: one 15/17/18 pass after the first event, then 02 only */
         static const uint8_t c15[2] = { 0x15u, 0x01u };
         static const uint8_t c17[4] = { 0x17u, 0x02u, 0x00u, 0x00u };
