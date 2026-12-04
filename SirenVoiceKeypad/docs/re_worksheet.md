@@ -225,3 +225,36 @@ Verified by unpowered DMM continuity against `EFR32BG13P532HG` (QFN-48, Pin 1 = 
 | **LED/aux latched rail OFF / ON** | `IS31FL3235A` + `CLRC66303` rail latch | **46 / 23** | **`PC9`** (OFF) / **`PB15`** (ON) | 20 ms LOW pulse on `PC9` latches rail OFF (`-723 µA`, `led: 1 -> 0`, `MSP430` stays alive); 20 ms HIGH pulse on `PB15` latches rail back ON (`77 mA` cap inrush, `led: 0 -> 1`) |
 | **`NXP 96403` NFC I2C** | `CLRC66303` (`reg 0x7F = 0x1A`) | **5 / 6** | `PF4` / `PF5` (**`I2C0` `0x28`**) | Shares `I2C0` bus and `PB13`/`PC9`/`PB15` rail with the two `IS31FL3235A` LED drivers |
 | **Battery ADC (`VBAT+ / 2`)** | `VBAT+` resistor divider | **22 (D)** | **`PD13`** (`ADC0 APORT4XCH5`) | Bench-verified `2250 mV ± 2 mV` at `4.50 V` (`batt_mv = 2 * V_PD13`, `4500–4510 mV` live on `COM9`) |
+
+## 6. Phase 3 — External flash contents, audio path & DECT/ULE module
+
+### 6.1 `GD25Q128EWIG` contents (read-only SWD dump, 2026-12-04, unit `2F48 ZCN4`)
+
+Dumped with `firmware/tools/ext_flash_dump.py` (`probes/ext_flash_dump.c` sends only `9F`/`AB`/`03`; every partition read twice with identical SHA-256, about `51 KB/s` over SWD at 1 MHz). Dumps stay outside the repository (vendor firmware/audio).
+
+| Partition | Offset | Size | Content on this unit |
+| :--- | :--- | :--- | :--- |
+| table | `000000` | 7 × 16 B | `<name:4> <offset:BE32> <size:BE32> <reserved:4>` |
+| `GATO` | `001000` | 4 KB | 4 bytes used (`00 00 70 64`), rest erased |
+| `FOTA` | `002000` | 1.75 MB | erased (no staged update) |
+| `BEFR` | `1C2000` | 512 KB | erased (no EFR32 backup image) |
+| `BNRF` | `242000` | 256 KB | 128 688 B used, entropy 7.999 bit/B |
+| `BDEC` | `282000` | 1 MB | 385 808 B used, entropy 7.999 bit/B |
+| `FSP0` | `382000` | 12.4 MB | 5.76 MB used: plain `ffs_v001` file system (not encrypted) |
+| `REC0` | `FE0000` | 128 KB | erased |
+
+`BNRF` and `BDEC` look like encrypted images (inference, not proven): entropy 7.999 bit/B, both lengths are multiples of 16, no repeated 16-byte block (which argues against AES-ECB only if the plaintext had repeats), and both start with the same 16-byte block — consistent with one key and IV over images that share a first plaintext block, or with a stored IV/plaintext header. The stock EFR32 firmware was destroyed by the AAP device erase and `BEFR` is empty, so no plaintext DECT/ULE or stock EFR32 code was identified on this board's SPI flash. The key is not known; no decryption was attempted.
+
+### 6.2 Speaker path (`PAM8945`)
+
+- `PAM8945` `IN+`/`IN-` are AC-coupled from inside the DECT/ULE shield (visual PCB trace, `images/svk_closeup_pam8945_amp.jpg`; confirm with a continuity check); the EFR32 only drives `EN` (`PF7`). If that holds, the EFR32 has no audio route of its own to the amplifier, so chimes, siren and voice need the DECT/ULE module awake (`PC6` HIGH, about `26.5 mA`) and a yet unknown command on its host interface.
+- `FSP0` most likely holds the voice/chime clips (hypothesis: nothing decoded or played yet): header `ffs_v001`, then a directory of 16-byte records `<name:8, NUL-padded ASCII> <size:LE32> <offset:LE32>` (offsets relative to the partition) with **42 numbered clips `1`..`42`** plus a 4-byte `ver` file, 5.65 MB of payload (largest clip 359 228 B). Each clip starts with 16 bytes of header (`FF FF FF FF 00 FF FF FF <LE32> FF FF FF FF`) and a `DOTA <LE32 length>` chunk; clip data has 6.7–7.8 bit/B entropy (probably compressed audio; codec not identified). Because only the EFR32 can read this flash, the EFR32 most likely streams the clips to the DECT/ULE module, which drives the amplifier (hypothesis).
+- **Bench test plan (operator present, ear protection, speaker in housing):**
+  1. Otii `4.5 V / 0.8 A`, production image with the radio idle; Saleae on `PAM8945` `IN+` (AC), `EN` (`PF7`) and the DECT host candidates listed in 6.3.
+  2. Release `PC6` (DECT awake), wait for the `t = 9.25 s` wake, then pulse `PF7` HIGH for 200 ms only: record Otii current (amp quiescent) and whether `IN+` carries any signal (expect silence: nobody has told the module to play).
+  3. Only once a host command that plays audio is known: repeat with `PF7` HIGH for the length of the clip; start at the lowest level the command allows. Keep `PF7` LOW otherwise (it is held LOW in all images today).
+
+### 6.3 DECT/ULE module (next steps)
+
+- Plaintext firmware needs the `MX25` 1.8 V flash next to the shield (5-pin pad row, pad 5 = `1.826 V` VCC): read it in circuit with a **1.8 V** SPI reader (`flashrom` + CH341A with a 1.8 V adapter, or a Pi Pico at 1.8 V I/O) while `PC6` is held LOW so the module does not drive the bus. Never use a 3.3 V programmer on it.
+- The EFR32 ↔ DECT host link has not been found by blind probing (`AT`/CMBS probes on the 10 safe pins gave nothing). With no stock EFR32 image left, the link must be traced on a second stock unit (Saleae across the shield's edge pads during boot and a keypad chime) or from the `MX25` code.
