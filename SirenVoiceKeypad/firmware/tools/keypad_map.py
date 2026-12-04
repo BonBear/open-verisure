@@ -109,8 +109,8 @@ def main() -> int:
     try:
         pwr.power(True)
         time.sleep(0.6)
+        probe_flashed = True   # set first: a failed flash may have erased sectors
         sb.flash(os.path.join(args.build, "svk.hex"))
-        probe_flashed = True
         pwr.cycle()
         with sb.swd_session() as s:
             t = s.target
@@ -142,9 +142,11 @@ def main() -> int:
             json.dump(results, f, indent=1)
         print(f"\n[+] Saved {args.out}")
     finally:
-        if probe_flashed:
-            sb.restore_production(args.prod_hex)
-        pwr.close()
+        try:
+            if probe_flashed:
+                sb.restore_production(args.prod_hex)
+        finally:
+            pwr.close()   # runs even if the restore is interrupted
     return 0
 
 

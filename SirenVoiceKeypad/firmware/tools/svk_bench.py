@@ -199,7 +199,7 @@ class OtiiArc:
                 print("[+] Otii Arc was never switched on", flush=True)
             else:
                 print("[!] COULD NOT CONFIRM THE OTII ARC OUTPUT IS OFF - switch it off by hand "
-                      "(Otii app or scratch/otii_power_off.py)", file=sys.stderr, flush=True)
+                      "(Otii desktop app: Arc main output OFF)", file=sys.stderr, flush=True)
 
 
 class ManualPower:

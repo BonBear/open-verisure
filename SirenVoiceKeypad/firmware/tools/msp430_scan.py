@@ -74,8 +74,8 @@ def main() -> int:
     try:
         pwr.power(True)
         time.sleep(0.6)
+        probe_flashed = True   # set first: a failed flash may have erased sectors
         sb.flash(os.path.join(args.build, "svk.hex"))
-        probe_flashed = True
         pwr.cycle()   # cold boot so the MSP430 runs its CapTIvate start-up from reset
         with sb.swd_session() as s:
             t = s.target
@@ -99,9 +99,11 @@ def main() -> int:
         print(f"raw sweeps={c['loops']} fails={c['fails']} events={c['events']} r11_changes={c['r11_changes']}")
         print(f"[+] Saved {args.out}")
     finally:
-        if probe_flashed:
-            sb.restore_production(args.prod_hex)
-        pwr.close()
+        try:
+            if probe_flashed:
+                sb.restore_production(args.prod_hex)
+        finally:
+            pwr.close()   # runs even if the restore is interrupted
     return 0
 
 
