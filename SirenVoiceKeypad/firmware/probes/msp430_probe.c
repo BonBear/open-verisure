@@ -170,7 +170,9 @@ static void wait_ms(uint32_t ms)
  * for 3 s after the init, 7 = 15 and 17 before each sweep, 8 = 6 + 7, 9 = 8 + 11/03 and 0.33 s pace,
  * 10 = 6 + one 15/17/18 pass, then only 02 polls at 0.33 s, 11 = 6 + event-driven: every 0040
  * is answered with the stock wake sequence (stock_wake), 12 = 11 + 05 02 01 00 after each wake,
- * 13 = 12 + the stock end of an active session (04 rewrite, then 05 02 00 00, after each 0200). */
+ * 13 = 12 + the stock end of an active session (04 rewrite, then 05 02 00 00, after each 0200),
+ * 14 = 11 + unattended re-arm test (rearm_test: which command restarts active mode after 05 off),
+ * 15 = 11 + keep_active: re-send 05 02 01 00 whenever the 0020 stream stops for 1.5 s. */
 static void start_test_pre_boot(void)
 {
 #if MSP430_START_TEST == 1
@@ -479,7 +481,7 @@ static void backlight_on(void)
   g_led_ok = ok ? 1u : 0u;
 }
 
-#if defined(MSP430_START_TEST) && (MSP430_START_TEST >= 11 && MSP430_START_TEST <= 13)
+#if defined(MSP430_START_TEST) && (MSP430_START_TEST >= 11 && MSP430_START_TEST <= 15)
 /* Start test 11: answer the MSP430 like the stock EFR32 (Saleae 20261202_172631). Poll 02 at about
  * 0.33 s; on a 0040 wake send 11, 15, 17 02 00 00, the 18 sweep (with a 02 poll after every row,
  * as stock polls 02 inside the sweep), 11 and 03. */
@@ -534,7 +536,7 @@ static void stock_wake(uint32_t t_start)
   }
   (void)msp_body(c11, sizeof(c11), r, 34u);
   (void)msp_body(c03, sizeof(c03), r, 34u);
-#if MSP430_START_TEST >= 12
+#if MSP430_START_TEST == 12 || MSP430_START_TEST == 13
   {   /* re-enable active scanning (stock init write; stock sends 05 02 00 00 to stop it) */
     static const uint8_t c05[6] = { 0x05u, 0x02u, 0x01u, 0x00u, 0x1Bu, 0x93u };
     (void)msp_cmd(c05, sizeof(c05), r, 4u);
@@ -571,6 +573,116 @@ static void stock_exit_step(uint16_t ev, uint32_t now)
     (void)msp_cmd(c05_off, sizeof(c05_off), r, 4u);
     phase = 0u;
     g_exit_cnt++;
+  }
+}
+#endif
+
+#if defined(MSP430_START_TEST) && MSP430_START_TEST == 14
+/* Start test 14 (unattended): which command brings the MSP430 back into active mode (the 0020
+ * stream) after 05 02 00 00 stopped it? Per candidate: 05 off, count 0020 for 3 s (g_c_off20),
+ * send the candidate, count 0020 for 5 s (g_c_on20), OR of all events (g_c_evor), 01 liveness. */
+#define N_CAND 13u
+volatile uint32_t g_boot20;
+volatile uint32_t g_c_done;
+volatile uint32_t g_c_off20[N_CAND];
+volatile uint32_t g_c_on20[N_CAND];
+volatile uint16_t g_c_evor[N_CAND];
+volatile uint8_t  g_c_alive[N_CAND];
+
+static uint32_t count20(uint32_t t_start, uint32_t ms, uint16_t *evor)
+{
+  const uint32_t t0 = elapsed_ms(t_start);
+  uint32_t n = 0u;
+  while (elapsed_ms(t_start) - t0 < ms) {
+    const uint16_t ev = poll02(t_start);
+    if ((ev & 0x0020u) != 0u) {
+      n++;
+    }
+    if ((ev & 0x0040u) != 0u) {
+      stock_wake(t_start);
+    }
+    *evor |= ev;
+    wait_ms(310u);
+  }
+  return n;
+}
+
+static void body(uint8_t a, uint8_t b, uint8_t c, uint8_t d, size_t len)
+{
+  const uint8_t bd[4] = { a, b, c, d };
+  uint8_t r[34];
+  (void)msp_body(bd, len, r, (a == 0x01u) ? 28u : 4u);
+}
+
+static void send_cand(uint32_t k)
+{
+  static const uint8_t c04[34] = {
+    0x04, 0x10, 0x14, 0x00, 0x4D, 0x01, 0x20, 0x00, 0x00, 0x04, 0xFA, 0x00,
+    0xE0, 0x01, 0x28, 0x14, 0x05, 0x05, 0x08, 0x07, 0x0A, 0x64, 0x03, 0x02,
+    0x0A, 0x02, 0x03, 0x02, 0x03, 0xFE, 0x03, 0x03, 0x91, 0x6D
+  };
+  uint8_t r[6];
+  switch (k) {
+    case 1u:  body(0x05u, 0x02u, 0x01u, 0x00u, 4u); break;
+    case 2u:  (void)msp_cmd(c04, sizeof(c04), r, 6u); body(0x05u, 0x02u, 0x01u, 0x00u, 4u); break;
+    case 3u:  body(0x07u, 0x02u, 0x00u, 0x00u, 4u); body(0x05u, 0x02u, 0x01u, 0x00u, 4u); break;
+    case 4u:  body(0x1Bu, 0x02u, 0x01u, 0x00u, 4u); body(0x1Au, 0x02u, 0x01u, 0x00u, 4u); break;
+    case 5u:  body(0x1Bu, 0x02u, 0x01u, 0x00u, 4u); body(0x1Au, 0x02u, 0x01u, 0x00u, 4u);
+              body(0x05u, 0x02u, 0x01u, 0x00u, 4u); break;
+    case 6u:  body(0x17u, 0x02u, 0x00u, 0x00u, 4u); break;
+    case 7u:  (void)stock_init(); break;
+    case 8u:  body(0x08u, 0x01u, 0u, 0u, 2u); break;   /* ACK-only actions from the opcode scan */
+    case 9u:  body(0x0Du, 0x01u, 0u, 0u, 2u); break;
+    case 10u: body(0x10u, 0x01u, 0u, 0u, 2u); break;
+    case 11u: body(0x1Eu, 0x01u, 0u, 0u, 2u); break;
+    case 12u: body(0x1Fu, 0x01u, 0u, 0u, 2u); break;
+    default:  break;   /* 0 = control: nothing */
+  }
+}
+
+static void rearm_test(uint32_t t_start)
+{
+  static const uint8_t c05_off[6] = { 0x05u, 0x02u, 0x00u, 0x00u, 0xC7u, 0x52u };
+  static const uint8_t c01[2] = { 0x01u, 0x01u };
+  uint16_t evor = 0u;
+  uint8_t r[28];
+
+  g_boot20 = count20(t_start, 15000u, &evor);
+  for (uint32_t k = 0u; k < N_CAND; k++) {
+    uint16_t e = 0u;
+    (void)msp_cmd(c05_off, sizeof(c05_off), r, 4u);
+    g_c_off20[k] = count20(t_start, 3000u, &e);
+    send_cand(k);
+    g_c_on20[k] = count20(t_start, 5000u, &e);
+    g_c_evor[k] = e;
+    g_c_alive[k] = msp_body(c01, sizeof(c01), r, 28u) ? 1u : 0u;
+    if (g_c_alive[k] == 0u) {
+      break;   /* the MSP430 stopped answering: do not go on */
+    }
+  }
+  g_c_done = 1u;
+}
+#endif
+
+#if defined(MSP430_START_TEST) && MSP430_START_TEST == 15
+/* Start test 15: keep the MSP430 in active mode (05 02 01 00 restarts the 0020 stream, start
+ * test 14) by sending 05 off, then 05 on, whenever no 0020 arrived for 1.5 s. */
+volatile uint32_t g_rearm_cnt;
+
+static void keep_active(uint16_t ev, uint32_t now)
+{
+  static uint32_t t_last20;
+  if ((ev & 0x0020u) != 0u) {
+    t_last20 = now;
+  } else if (now - t_last20 > 1500u) {
+    const uint8_t off[4] = { 0x05u, 0x02u, 0x00u, 0x00u };
+    const uint8_t on[4]  = { 0x05u, 0x02u, 0x01u, 0x00u };
+    uint8_t r[4];
+    (void)msp_body(off, sizeof(off), r, 4u);   /* 05 on alone did not restart it; off first */
+    wait_ms(300u);
+    (void)msp_body(on, sizeof(on), r, 4u);
+    t_last20 = now;
+    g_rearm_cnt++;
   }
 }
 #endif
@@ -644,7 +756,7 @@ int main(void)
     }
 #endif
     if (g_abort_op == 0xFFu) {
-#if defined(MSP430_START_TEST) && (MSP430_START_TEST >= 11 && MSP430_START_TEST <= 13)
+#if defined(MSP430_START_TEST) && (MSP430_START_TEST >= 11 && MSP430_START_TEST <= 15)
       (void)poll_events_and_state;   /* unused in this test build */
       (void)sweep_raw_counts;
       {
@@ -654,13 +766,21 @@ int main(void)
         }
 #if MSP430_START_TEST == 13
         stock_exit_step(ev, elapsed_ms(t_start));
+#elif MSP430_START_TEST == 15
+        keep_active(ev, elapsed_ms(t_start));
+#elif MSP430_START_TEST == 14
+        static bool ran;
+        if (!ran) {
+          ran = true;
+          rearm_test(t_start);
+        }
 #endif
       }
       wait_ms(310u);
 #else
       poll_events_and_state(t_start);
 #endif
-#if defined(MSP430_START_TEST) && (MSP430_START_TEST >= 11 && MSP430_START_TEST <= 13)
+#if defined(MSP430_START_TEST) && (MSP430_START_TEST >= 11 && MSP430_START_TEST <= 15)
       /* event-driven: nothing else per loop */
 #elif defined(MSP430_START_TEST) && MSP430_START_TEST == 10
       if (g_loops == 0u) {   /* stock-like: one 15/17/18 pass after the first event, then 02 only */
