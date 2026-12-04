@@ -246,28 +246,49 @@ Dumped with `firmware/tools/ext_flash_dump.py` (`probes/ext_flash_dump.c` sends 
 
 `BNRF` and `BDEC` look like encrypted images (inference, not proven): entropy 7.999 bit/B, both lengths are multiples of 16, no repeated 16-byte block (which argues against AES-ECB only if the plaintext had repeats), and both start with the same 16-byte block — consistent with one key and IV over images that share a first plaintext block, or with a stored IV/plaintext header. The stock EFR32 firmware was destroyed by the AAP device erase and `BEFR` is empty, so no plaintext DECT/ULE or stock EFR32 code was identified on this board's SPI flash. The key is not known; no decryption was attempted.
 
+Offline structure tests (2026-12-04, host analysis of the dumps):
+- Both images look like uniform random data: byte χ² 244 (`BNRF`) and 301 (`BDEC`) at 255 degrees of freedom, `zlib -9` gains nothing (ratio 1.0004), and no 4 KB window drops below 7.9 bit/B. Every byte after the used length is `FF`. There is no plaintext header or trailer: no length field in the first 64 bytes (LE or BE), and the last 64 bytes are random too, so any signature or MAC is encrypted or stored elsewhere.
+- No keystream reuse: `BNRF XOR BDEC` (from block 1 on) has 7.998 bit/B and 530 zero bytes in 128 672 (about 1/256, as for random data). If both were AES-CTR/OFB under one key and nonce, the XOR would equal the XOR of two plaintexts and show code structure. So the shared first block plus otherwise unrelated blocks is consistent with AES-CBC (or another chained mode) with a fixed IV over images whose first 16 plaintext bytes are equal (for example a common header), or with a 16-byte IV/header stored in front of each image. No other 16-byte block is shared between or inside the images.
+- Unlike `FSP0`, neither image uses the ffs 4 KB sector chain (no sector headers at 4 KB boundaries).
+- `GATO` (`00 00 70 64`) is still unexplained: it matches neither used length (`BNRF` `0x1F6B0`, `BDEC` `0x5E310`) in either byte order.
+
 ### 6.2 Speaker path (`PAM8945`)
 
 - `PAM8945` `IN+`/`IN-` are AC-coupled from inside the DECT/ULE shield (visual PCB trace, `images/svk_closeup_pam8945_amp.jpg`; confirm with a continuity check); the EFR32 only drives `EN` (`PF7`). If that holds, the EFR32 has no audio route of its own to the amplifier, so chimes, siren and voice need the DECT/ULE module awake (`PC6` HIGH, about `26.5 mA`) and a yet unknown command on its host interface.
-- **`FSP0` audio clips decoded (2026-12-04, host analysis of the dump):** header `ffs_v001`, then a directory of 16-byte records `<name:8, NUL-padded ASCII> <size:LE32> <offset:LE32>` (offsets relative to the partition): 41 numbered clips `1`..`42` (`17` is absent) plus a 4-byte `ver` file, 5.65 MB of payload. Each clip = 16-byte header (`FF FF FF FF 00 FF FF FF <LE32> FF FF FF FF`), then a `DOTA` chunk: `'DOTA' <LE32 = clip file size> 01 01 <clip id:8> 00 14 00 <rate:LE16 = 0x5DC0 = 24000> 00 00 00 00`, then **uncompressed signed 16-bit little-endian mono PCM at 24 kHz** (no codec: adjacent-sample correlation 0.90–0.99 for LE vs about 0.05 for BE; the high entropy is just 16-bit PCM). Clips are 0.03–7.5 s. Content (Whisper large-v3 language ID 0.94–1.00 Swedish on every voice clip; meanings paraphrased in English):
+- **`FSP0` audio clips decoded (2026-12-04, host analysis of the dump):** header `ffs_v001`, then a directory of 16-byte records `<name:8, NUL-padded ASCII> <size:LE32> <offset:LE32>` (offsets relative to the partition): 41 numbered clips `1`..`42` (`17` is absent) plus a 4-byte `ver` file (`01 01 06 00`, probably version 1.1.6), 5.65 MB of payload. Files are stored in a **chain of 4 KB sectors**: every sector starts with a 16-byte header `FF FF FF FF <00 = in use> FF FF FF <next sector offset:LE32, FFFFFFFF = last> FF FF FF FF` and holds 4080 payload bytes; the directory `size` is the logical (payload) size, and each file takes `ceil(size / 4080)` consecutive sectors on this unit. The first extraction (before the chain was found) read each file as one contiguous block, so its WAVs had 8 garbage samples every 4080 bytes and lost the last 16 bytes per sector; `firmware/tools/fsp0_extract.py` follows the chain (synthetic host test `tests/test_svk_fsp0.py`). The file payload is a `DOTA` chunk: `'DOTA' <LE32 = clip file size> 01 01 <clip id:8> 00 14 00 <rate:LE16 = 0x5DC0 = 24000> 00 00 00 00`, then **uncompressed signed 16-bit little-endian mono PCM at 24 kHz** (no codec: adjacent-sample correlation 0.90–0.99 for LE vs about 0.05 for BE; the high entropy is just 16-bit PCM). Clips are 0.03–7.5 s. Content (Whisper large-v3 on the chain-correct WAVs: every voice clip is detected as Swedish, probability 0.96–1.00 except clip `29` at 0.66 with a correct Swedish transcript; on the tone clips Whisper only hallucinates filler text, as expected without speech). Spoken text below is the Whisper transcript with obvious mishearings corrected in brackets (the brand name, "har [löst] ut", "[återställd]"); `P(sv)` = Whisper language probability:
 
-  | Clips | Content |
-  | :--- | :--- |
-  | `1`–`10` | tones/chimes: key click (`1`, 33 ms), beeps and jingles around 1 kHz (`2`, `3`, `9`, `10`), 440 Hz (`4`), 293 Hz (`5`), 3.1 kHz (`6`), 2.5 kHz (`7`), 740 Hz (`8`) |
-  | `11`, `12` | please identify yourself / identify yourself now |
-  | `13`, `14` | wrong code, please try again (identical clips) |
-  | `15`, `16`, `18` | arming: armed / armed perimeter (shell protection) / arming in ten seconds |
-  | `19` | system disarmed |
-  | `20` | water detector alarm |
-  | `21` | to arm anyway, choose which alarm mode to continue with |
-  | `22` | warning: door or window open |
-  | `23`–`28` | faults: mains power lost on a device, supervision fault, tamper alarm, no / limited communication with the alarm receiving centre, low battery on a device |
-  | `29`–`33` | restored: mains power, supervision fault, tamper alarm, communication, battery warning |
-  | `34`–`36` | intrusion alarm triggered / fire alarm, evacuate / water alarm confirmed |
-  | `37`, `38` | alarm sent to the alarm receiving centre / see the app or web pages for more information |
-  | `39` | press the arrow key to acknowledge the fault message and clear the yellow indicator |
-  | `40`, `41` | two-tone alarm signal (521 / 779 Hz) |
-  | `42` | this key has no function yet |
+  | Clip | Spoken text (Swedish) | English | P(sv) |
+  | :--- | :--- | :--- | :--- |
+  | `1–10` | — | tones/chimes: key click (`1`, 33 ms), beeps and jingles around 1 kHz (`2`, `3`, `9`, `10`), 440 Hz (`4`), 293 Hz (`5`), 3.1 kHz (`6`), 2.5 kHz (`7`), 740 Hz (`8`) | — |
+  | `11` | "Vänligen identifiera dig." | Please identify yourself. | 0.96 |
+  | `12` | "Identifiera dig nu." | Identify yourself now. | 0.99 |
+  | `13, 14` | "Fel kod, vänligen försök igen." | Wrong code, please try again. (identical clips) | 0.98 |
+  | `15` | "Larmar på." | Arming. | 1.00 |
+  | `16` | "Larmar på skalskydd." | Arming perimeter (shell protection). | 1.00 |
+  | `18` | "Larmar på om 10 sekunder." | Arming in 10 seconds. | 1.00 |
+  | `19` | "Systemet är avlarmat." | The system is disarmed. | 1.00 |
+  | `20` | "Vattendetektor larmar." | Water detector alarm. | 1.00 |
+  | `21` | "För att larma på ändå måste du välja vilket larmläge du vill fortsätta med." | To arm anyway, you must choose which alarm mode to continue with. | 1.00 |
+  | `22` | "Varning! Dörr eller fönster är öppet." | Warning! Door or window is open. | 1.00 |
+  | `23` | "Strömtillförseln är förlorad på någon av systemets enheter." | Mains power is lost on one of the system's devices. | 0.99 |
+  | `24` | "Systemet har ett övervakningsfel." | The system has a supervision fault. | 0.98 |
+  | `25` | "Systemet larmar för sabotage." | The system reports a tamper alarm. | 1.00 |
+  | `26` | "Ingen kommunikation med [Verisure] larmcentral, se mina sidor för mer information." | No communication with the [Verisure] alarm receiving centre, see My Pages for more information. | 0.99 |
+  | `27` | "Begränsad kommunikation med [Verisure] larmcentral, se mina sidor för mer information." | Limited communication with the [Verisure] alarm receiving centre, see My Pages for more information. | 1.00 |
+  | `28` | "Lågt batteri på någon av systemets enheter." | Low battery on one of the system's devices. | 0.99 |
+  | `29` | "Strömtillförseln är återställd." | Mains power is restored. | 0.66 |
+  | `30` | "Övervakningsfelet är återställt." | The supervision fault is restored. | 0.97 |
+  | `31` | "Sabotagelarmet är återställt." | The tamper alarm is restored. | 0.97 |
+  | `32` | "Kommunikationen med [Verisure] är återställd." | Communication with [Verisure] is restored. | 0.98 |
+  | `33` | "Batterivarning [återställd]." | Battery warning restored. | 0.96 |
+  | `34` | "Ett inbrottslarm har [löst] ut." | An intrusion alarm has been triggered. | 0.97 |
+  | `35` | "Brandlarm. Utrym den här vägen." | Fire alarm. Evacuate this way. | 0.97 |
+  | `36` | "Vattenlarm bekräftat." | Water alarm confirmed. | 0.98 |
+  | `37` | "Kontaktlarm skickat till [Verisure] larmcentral." | Contact alarm sent to the [Verisure] alarm receiving centre. | 0.98 |
+  | `38` | "Besök [Verisure]-appen eller mina sidor för mer information." | Visit the [Verisure] app or My Pages for more information. | 1.00 |
+  | `39` | "Tryck pil för att kvittera felmeddelandet och släcka den gula ljusindikationen." | Press the arrow to acknowledge the fault message and turn off the yellow indicator. | 1.00 |
+  | `40, 41` | — | two-tone alarm signal (521 / 779 Hz) | — |
+  | `42` | "Denna knapp har ännu inte någon funktion. Du kan läsa mer om larmpanel med röst under manualer på mina sidor." | This key has no function yet. You can read more about the voice alarm panel under manuals on My Pages. | 1.00 |
 
   So the unit is a Swedish-only voice panel: 41 fixed prompts, no language table (unlike the GW-SD3 smoke detector, whose `IC6` holds 16 languages of IMA-like ADPCM at 16 kHz). The clips are vendor content: decoded WAVs stay in the git-ignored `scratch/`. Because only the EFR32 can read this flash, it most likely streams the PCM to the DECT/ULE module, which drives the amplifier (hypothesis); a replacement firmware could stream the same clips if the audio path (6.2) is found.
 - **Bench test plan (operator present, ear protection, speaker in housing):**
