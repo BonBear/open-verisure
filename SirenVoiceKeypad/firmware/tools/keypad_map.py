@@ -22,6 +22,7 @@ import sys
 import time
 
 import svk_bench as sb
+from pyocd.core.exceptions import TransferError
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 FW = os.path.dirname(HERE)
@@ -130,11 +131,24 @@ def main() -> int:
             smp = Sampler(t, syms)
             smp.window(0.5)
             for pad in PADS:
-                input(f"\nTouch and HOLD pad '{pad}', then press Enter (sampling {args.hold:.0f} s)... ")
-                r = smp.window(args.hold, baseline)
+                for _attempt in range(3):
+                    input(f"\nTouch and HOLD pad '{pad}', then press Enter (sampling {args.hold:.0f} s)... ")
+                    try:
+                        r = smp.window(args.hold, baseline)
+                        break
+                    except TransferError as exc:   # a hand near the SWD wires can drop a transfer
+                        print(f"  SWD transfer failed ({exc}); release the pad, retrying...")
+                        time.sleep(1.0)
+                else:
+                    raise RuntimeError(f"SWD lost on pad '{pad}' three times (board reset or loose wire?)")
                 results["pads"][pad] = r
                 print(f"  {pad}: events={r['events']} r11={r['r11_bytes']} counts={r['top_counts']} woke={len(r['woke'])}")
-                smp.window(1.0)   # release
+                with open(args.out, "w") as f:   # keep partial results if a later pad fails
+                    json.dump(results, f, indent=1)
+                try:
+                    smp.window(1.0)   # release
+                except TransferError:
+                    time.sleep(1.0)
             for step in ("PRESS and hold the tamper switch", "RELEASE the tamper switch"):
                 input(f"\n{step}, then press Enter... ")
                 r = smp.window(args.hold)
