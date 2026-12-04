@@ -1,6 +1,6 @@
 /*
  * Test button: GND to EFR32 PA0 (pin 25, also the back SW pad) through 22 Ohm, external pull-up,
- * so the button is active low (see .agents/memory/smoke.md [SMOKE/TEST_BUTTON]). Both edges
+ * so the button is active low (see .agents/memory/smoke_hw.md [SMOKE/TEST_BUTTON]). Both edges
  * raise an EM2-capable GPIO interrupt that ends the current wakeable power_sleep_until() early.
  */
 #ifndef BUTTON_H
