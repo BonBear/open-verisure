@@ -98,7 +98,10 @@ class OtiiArc:
         self._proc = subprocess.Popen(
             [core, "--init", "restore", "--project", os.path.join(project_dir, "data"),
              "--listen-socket", OTII_PIPE],
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            # Own process group: Ctrl+C in the console must not kill otii_core before close()
+            # has sent "main off" (killing otii_core leaves the Arc output ON).
+            creationflags=subprocess.CREATE_NEW_PROCESS_GROUP)
         self._h = None
         self.arc = None
         try:
