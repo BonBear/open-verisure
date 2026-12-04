@@ -39,7 +39,7 @@ class Reader:
 
     def read(self, addr: int, length: int) -> bytes:
         t, s = self.t, self.syms
-        out = bytearray()
+        data = bytearray()
         while length > 0:
             n = min(BLOCK, length)
             seq = (t.read32(s["g_req_seq"]) + 1) & 0xFFFFFFFF
@@ -50,10 +50,12 @@ class Reader:
             while t.read32(s["g_ack_seq"]) != seq:
                 if time.time() - t0 > 5:
                     raise TimeoutError(f"no ack for 0x{addr:06X}")
-            out += bytes(t.read_memory_block8(s["g_buf"], n))
+            if t.read32(s["g_ack_len"]) != n:
+                raise RuntimeError(f"probe served {t.read32(s['g_ack_len'])} B instead of {n} B")
+            data += bytes(t.read_memory_block8(s["g_buf"], n))
             addr += n
             length -= n
-        return bytes(out)
+        return bytes(data)
 
 
 def parse_table(raw: bytes) -> dict:
@@ -81,6 +83,10 @@ def main() -> int:
     ap.add_argument("--no-otii", action="store_true", help="power the board by hand")
     args = ap.parse_args()
 
+    repo = os.path.realpath(os.path.join(FW, "..", ".."))
+    out = os.path.realpath(args.out_dir)
+    if os.path.commonpath([repo, out]) == repo and not out.startswith(os.path.join(repo, "scratch")):
+        sys.exit(f"refusing --out-dir inside the repository ({out}): dumps hold vendor firmware/audio")
     syms = sb.load_syms(os.path.join(args.build, "svk.elf"))
     os.makedirs(args.out_dir, exist_ok=True)
     report = {"parts": {}}

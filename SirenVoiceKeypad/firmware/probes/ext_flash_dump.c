@@ -31,6 +31,7 @@ volatile uint32_t g_req_addr;
 volatile uint32_t g_req_len;
 volatile uint32_t g_req_seq;
 volatile uint32_t g_ack_seq;
+volatile uint32_t g_ack_len;    /* bytes actually read for g_ack_seq (request clamped to the buffer) */
 volatile uint8_t  g_buf[DUMP_BUF_LEN];
 
 int main(void)
@@ -66,6 +67,7 @@ int main(void)
         len = DUMP_BUF_LEN;
       }
       ext_flash_read(g_req_addr, (uint8_t *)(uintptr_t)g_buf, len);
+      g_ack_len = len;
       g_ack_seq = seq;
     }
   }
