@@ -367,3 +367,40 @@ Offline structure tests (2026-12-04, host analysis of the dumps):
 8. Disconnect in reverse order, then power off (Otii `main off`).
 
 **Abort if:** VCC out of range, any SPI line driven during reset, current step > 0.5 mA or module wake, ID not starting with `C2`, WIP = 1, or hashes still differ after 3 reads.
+
+---
+
+## 7. Phase 3 — `MSP430FR2675` read-only Spy-Bi-Wire dump (plan, not executed)
+
+Goal: the CapTIvate keypad firmware (pad map from the CapTIvate element structures, the I2C slave handler at `0x0A` and its opcode table, the IRQ/attention pin). Tools: `firmware/tools/msp430_sbw_dump.py` (mspdebug, read-only) and `firmware/tools/ghidra_msp430_svk.py`.
+
+**Memory map** (datasheet SLASEO5D, table 9-31; regions read by the tool):
+
+| Region | Range | Size |
+| :--- | :--- | :--- |
+| `bsl1` BSL1 ROM | `01000h`–`017FFh` | 2 KB |
+| `info` information FRAM | `01800h`–`019FFh` | 512 B |
+| `tlv` device descriptors | `01A00h`–`01AFFh` | 256 B (listed to `1A31h`, CRC to `1AF7h`) |
+| `main` main FRAM (vectors + signatures `FF80h`–`FFFFh`) | `08000h`–`0FFFFh` | 32 KB |
+| `rom_lib` CapTIvate + driver library ROM | `C0000h`–`C3FFFh` | 16 KB |
+| `bsl2` BSL2 ROM | `FFC00h`–`FFFFFh` | 1 KB |
+
+RAM `02000h`–`037FFh` (6 KB) is not dumped (volatile).
+
+**Lock check.** The tool reads only the JTAG signatures at `FF80h`/`FF82h` first. `5555h`/`5555h` = locked, `AAAAh` in signature 1 = password protected (family guide SLAU445, confirm on the bench); anything else = open. If locked or password protected, or if mspdebug cannot connect because the device is secured, **stop: the user decides**. Never accept an unlock, mass-erase or "erase and retry" prompt from mspdebug, UniFlash or CCS, and never touch the BSL (no UART BSL entry sequence on `RST`/`TEST`).
+
+**Probe.** `MSP-EXP430FR2433` LaunchPad (eZ-FET; `MSP-EXP430FR4133` as a spare). Remove all isolation jumpers (`GND` can stay) and wire from the **eZ-FET side** of the jumper block: `GND`, `SBWTCK` -> MSP430 pin 2 `TEST/SBWTCK`, `SBWTDIO` -> pin 1 `RST/NMI/SBWTDIO` (VQFN-32 RHB, datasheet table 7-1). Never connect the eZ-FET `3V3` or `5V`: the board powers itself, and the MSP430 rail is `3.3 V` (section 2, row 3), which matches the eZ-FET's 3.3 V logic. Do not let mspdebug or UniFlash update the eZ-FET firmware unless the operator agrees (the tool never passes `--allow-fw-update`).
+
+**Host software.** `mspdebug` with the `tilib` driver (MSP Debug Stack `MSP430.dll` / `libmsp430.so`), on Windows or in WSL with the LaunchPad attached through `usbipd`. Check with `python tools/msp430_sbw_dump.py --dry-run`: it prints the exact commands, only `md` and `hexout`.
+
+**Procedure**
+1. Unpowered: DMM continuity from MSP430 pin 1 and pin 2 to the `TC-Top`/`TC-Left` pads (section 1.2) to find a contact point; otherwise solder 30 AWG to the pin toes. Note the capacitor on `RST`: SBW needs ≤ 2.2 nF (a larger one gives connect errors; do not remove parts without asking).
+2. Rehearse on the LaunchPad's own target (`MSP430FR2433`, jumpers fitted): `python tools/msp430_sbw_dump.py --regions tlv info main --out-dir scratch/fr2433_rehearsal`. Expect `lock = open`, matching hashes, and `main` partly vacant (`3FFFh`), since the FR2433 FRAM starts at `C400h`.
+3. Board: production image, Otii `4.5 V / 0.8 A` (`svk_bench.py`). Measure MSP430 `DVCC` = 3.3 V before connecting. Connect `GND` first, then `SBWTCK` and `SBWTDIO`.
+4. Run `python tools/msp430_sbw_dump.py` (default: all six regions into `~/svk_msp430_dump`). The SBW connect resets the MSP430 (the keypad restarts; harmless). Expect `lock = open`, `match = True` for every region, `reset vector` inside `8000h`–`FFFEh`, `rom_lib` not blank.
+5. Disconnect the probe (signals first, `GND` last), then switch off the Otii (`main off`).
+6. Record only the lock state, the reset vector and the SHA-256 values here. The `.bin` files are vendor firmware: never commit them.
+
+**Abort if:** the lock is not `open`, any tool asks to unlock, erase or update the FET, `DVCC` is outside 3.0–3.6 V, the board current jumps by more than 5 mA when the probe is connected, or the hashes still differ after a second run.
+
+**Ghidra.** Import `main_08000.bin` as Raw Binary, language `TI_MSP430X:LE:32:default`, base `0x8000`, then run `tools/ghidra_msp430_svk.py` (it adds the other regions, RAM and peripherals, labels the signatures and the reset vector, and disassembles from reset). Then look for: calls into `rom_lib` (CapTIvate `CAPT_*` library), the `eUSCI_B0` slave ISR and its opcode dispatch (compare with the opcode table in section 3), the element/sensor structures (8 self-capacitance channels), and the GPIO the firmware toggles before an `02` event (attention line; `PB11` on the EFR32 side is the candidate).
