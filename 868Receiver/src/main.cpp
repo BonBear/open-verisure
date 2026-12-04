@@ -654,7 +654,12 @@ static void handleRadioFrame(const RadioFrame& item) {
                 Serial.printf("    Shock   : %s\n", telem.isShock ? "SHOCK / VIBRATION DETECTED!" : "Clear");
             }
             Serial.printf("    Tamper  : %s\n", telem.isButton ? "TAMPER (Cover removed!)" : "Secure (Cover closed)");
-            Serial.printf("    Battery : %u mV (%u%%)%s", telem.batteryMv, telem.batteryPct, telem.isLowBatt ? " [LOW BATTERY!]" : "");
+            if (telem.isSvk && telem.batteryMv == 0) {
+                Serial.print("    Battery : unknown");   // GW-SVK measures only at a cold power-on
+            } else {
+                Serial.printf("    Battery : %u mV (%u%%)%s", telem.batteryMv, telem.batteryPct,
+                              telem.isLowBatt ? " [LOW BATTERY!]" : "");
+            }
             if (telem.batteryLoadMv) Serial.printf(" | under load %u mV", telem.batteryLoadMv);
             Serial.println();
             Serial.printf("    Signal  : RSSI %d dBm | LQI %u | Freq. error %+.1f kHz | CRC: OK\n",

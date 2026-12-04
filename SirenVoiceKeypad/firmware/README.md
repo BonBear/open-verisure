@@ -52,10 +52,12 @@ make -C test_host
 ```bash
 make PROBE=msp430_probe                                                        # keypad-map image
 make PROBE=msp430_probe BUILD=build_msp430_scan EXTRA_CFLAGS=-DMSP430_SCAN_OPCODES  # + opcode scan
+make PROBE=msp430_probe BUILD=build_gpio_watch1 EXTRA_CFLAGS=-DMSP430_GPIO_WATCH=1   # + pin watch (=2 pull-down, =3 pull-up)
 make                                                                           # production image to restore
 ```
 
 - `tools/msp430_scan.py` — unattended: flashes the scan image, cold-boots, reads the opcode table (opcodes `00..1F`; write-style and ACK-only action opcodes and `0E` are never sent; skipped if the init gets no ready reply) and raw counts, saves JSON, restores `build/svk.hex` (also after an error or Ctrl+C) and switches the Otii OFF. Results are in [`docs/re_worksheet.md`](../docs/re_worksheet.md).
 - `tools/keypad_map.py` — interactive (operator touches each of the 19 pads and the tamper switch): records `02` events, changed `11` bytes, the raw-count channels that move or wake up, and toggling EFR32 input pins.
+- `tools/msp430_gpio_watch.py` — unattended: runs one or more pin-watch builds in turn (cold boot each), reads the firmware edge log of the free pins `PB11 PB12 PB14 PC6 PC7 PC8 PD14 PF2 PF3` with stage markers (stock init, backlight, one `PC6` MSP430 reboot), restores `build/svk.hex` and switches the Otii OFF. Comparing the pull builds separates driven from floating pins.
 - `tools/svk_bench.py` — shared helpers: Otii Arc control over the `otii_core` named pipe (`OTII_CORE` env var; 4.5 V / 0.8 A; private temporary project; output switched OFF on exit, with a loud warning if that cannot be confirmed) and pyOCD SWD access. Use `--no-otii` with a bench PSU.
 - `tools/ext_flash_dump.py` + `probes/ext_flash_dump.c` (`make PROBE=ext_flash_dump`) — read-only dump of the `GD25Q128EWIG` partition table and partitions (`--parts`, or `--all` for 16 MB; about 51 KB/s). The probe only sends `9F`, `AB` and `03`; every partition is read twice and compared by SHA-256. Dumps hold vendor firmware/audio and are written outside the repository (default `~/svk_flash_dump`; inside the repository only the git-ignored `scratch/` is accepted) — never commit them. Findings: [`docs/re_worksheet.md`](../docs/re_worksheet.md) section 6.

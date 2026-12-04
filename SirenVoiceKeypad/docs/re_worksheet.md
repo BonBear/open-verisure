@@ -164,6 +164,7 @@ with DMM (black probe on metal RF shield = `GND`). Numbers **1–7** match
 
      **Raw counts at rest are zero:** with the full stock boot sequence (also without any opcode scan, keypad-map build) and nobody touching the keypad, no `02` event ever arrived and every `18 02 x y` count was `0` — first in three scan-build runs with the shorter early init (30–90 s each, 192 entries × about 80 sweeps), then re-checked with the keypad-map build and the full sequence above (one cold boot, 5 s baseline plus about 50 s of sampling, 0/192 non-zero), while the stock capture shows counts of about hex `2A73` right after event `0040`. Working hypothesis (not yet confirmed): the MSP430 stays in a low-power proximity/wake-on-touch mode and only fills the element data after a touch, which a person at the bench must trigger — `tools/keypad_map.py` records both events, `11` byte changes and channels that wake up. **Operator run 2026-12-04 (refutes the touch-wake idea for this init):** with the keypad backlight on (probe now lights both `IS31FL3235A` drivers after the boot wait), touching and holding shields 1–4 and the left lock for 3 s each gave no `02` event, no `11` byte change, no raw count above 0 and no woken channel. The replayed stock init therefore does not start sensing on its own; the stock firmware must send something else (or react to an MSP430 interrupt line) before event `0040` and the counts appear. Next: find an MSP430 -> EFR32 IRQ pin, or Saleae-capture `I2C1` on a stock unit while touching a pad.
      * Note (2026-12-04): `PB12` (watched as Hi-Z input) tracks the switched LED/NFC rail active-LOW (`1 -> 0` when `is31_init()` turns the rail ON, `0 -> 1` when `is31_set_rail(false)` turns it OFF).
+     * **Pin watch (2026-12-04, `-DMSP430_GPIO_WATCH`, `tools/msp430_gpio_watch.py`, no operator):** firmware edge log on the free pins `PB11 PB12 PB14 PC6 PC7 PC8 PD14 PF2 PF3` over a cold boot, the stock init, the DECT wake at ~9.25 s and one `PC6` MSP430 reboot plus second init (3 runs, 45 s each): no MSP430-driven edge on any of them. Pull test (none / internal pull-down / pull-up): `PB11` reads `1` even with the pull-down (external pull-up or driven HIGH: the only free pin that idles HIGH, so the prime candidate for an open-drain MSP430 attention line, unconfirmed); `PB14`, `PC7`, `PC8` follow the internal pull (floating, probably unconnected); `PD14`, `PF2`, `PF3` stay `0` (external pull-down); `PB12` follows the LED rail. An IRQ, if any, must therefore only assert once sensing is active, which the replayed init does not start.
 3. **2× `IS31FL3235A` LED driver I2C bus:**
    - **CONFIRMED (2026-12-03, Saleae Logic 4 @ 12 MS/s, Otii `4.5 V / 0.8 A`, 10 s boot capture):**
      * `2,230` I2C transactions on `PF4` (`SDA`) / `PF5` (`SCL`), **100 % ACK (`0` NACKs)**.
@@ -248,7 +249,27 @@ Dumped with `firmware/tools/ext_flash_dump.py` (`probes/ext_flash_dump.c` sends 
 ### 6.2 Speaker path (`PAM8945`)
 
 - `PAM8945` `IN+`/`IN-` are AC-coupled from inside the DECT/ULE shield (visual PCB trace, `images/svk_closeup_pam8945_amp.jpg`; confirm with a continuity check); the EFR32 only drives `EN` (`PF7`). If that holds, the EFR32 has no audio route of its own to the amplifier, so chimes, siren and voice need the DECT/ULE module awake (`PC6` HIGH, about `26.5 mA`) and a yet unknown command on its host interface.
-- `FSP0` most likely holds the voice/chime clips (hypothesis: nothing decoded or played yet): header `ffs_v001`, then a directory of 16-byte records `<name:8, NUL-padded ASCII> <size:LE32> <offset:LE32>` (offsets relative to the partition) with **42 numbered clips `1`..`42`** plus a 4-byte `ver` file, 5.65 MB of payload (largest clip 359 228 B). Each clip starts with 16 bytes of header (`FF FF FF FF 00 FF FF FF <LE32> FF FF FF FF`) and a `DOTA <LE32 length>` chunk; clip data has 6.7–7.8 bit/B entropy (probably compressed audio; codec not identified). Because only the EFR32 can read this flash, the EFR32 most likely streams the clips to the DECT/ULE module, which drives the amplifier (hypothesis).
+- **`FSP0` audio clips decoded (2026-12-04, host analysis of the dump):** header `ffs_v001`, then a directory of 16-byte records `<name:8, NUL-padded ASCII> <size:LE32> <offset:LE32>` (offsets relative to the partition): 41 numbered clips `1`..`42` (`17` is absent) plus a 4-byte `ver` file, 5.65 MB of payload. Each clip = 16-byte header (`FF FF FF FF 00 FF FF FF <LE32> FF FF FF FF`), then a `DOTA` chunk: `'DOTA' <LE32 = clip file size> 01 01 <clip id:8> 00 14 00 <rate:LE16 = 0x5DC0 = 24000> 00 00 00 00`, then **uncompressed signed 16-bit little-endian mono PCM at 24 kHz** (no codec: adjacent-sample correlation 0.90–0.99 for LE vs about 0.05 for BE; the high entropy is just 16-bit PCM). Clips are 0.03–7.5 s. Content (Whisper large-v3 language ID 0.94–1.00 Swedish on every voice clip; meanings paraphrased in English):
+
+  | Clips | Content |
+  | :--- | :--- |
+  | `1`–`10` | tones/chimes: key click (`1`, 33 ms), beeps and jingles around 1 kHz (`2`, `3`, `9`, `10`), 440 Hz (`4`), 293 Hz (`5`), 3.1 kHz (`6`), 2.5 kHz (`7`), 740 Hz (`8`) |
+  | `11`, `12` | please identify yourself / identify yourself now |
+  | `13`, `14` | wrong code, please try again (identical clips) |
+  | `15`, `16`, `18` | arming: armed / armed perimeter (shell protection) / arming in ten seconds |
+  | `19` | system disarmed |
+  | `20` | water detector alarm |
+  | `21` | to arm anyway, choose which alarm mode to continue with |
+  | `22` | warning: door or window open |
+  | `23`–`28` | faults: mains power lost on a device, supervision fault, tamper alarm, no / limited communication with the alarm receiving centre, low battery on a device |
+  | `29`–`33` | restored: mains power, supervision fault, tamper alarm, communication, battery warning |
+  | `34`–`36` | intrusion alarm triggered / fire alarm, evacuate / water alarm confirmed |
+  | `37`, `38` | alarm sent to the alarm receiving centre / see the app or web pages for more information |
+  | `39` | press the arrow key to acknowledge the fault message and clear the yellow indicator |
+  | `40`, `41` | two-tone alarm signal (521 / 779 Hz) |
+  | `42` | this key has no function yet |
+
+  So the unit is a Swedish-only voice panel: 41 fixed prompts, no language table (unlike the GW-SD3 smoke detector, whose `IC6` holds 16 languages of IMA-like ADPCM at 16 kHz). The clips are vendor content: decoded WAVs stay in the git-ignored `scratch/`. Because only the EFR32 can read this flash, it most likely streams the PCM to the DECT/ULE module, which drives the amplifier (hypothesis); a replacement firmware could stream the same clips if the audio path (6.2) is found.
 - **Bench test plan (operator present, ear protection, speaker in housing):**
   1. Otii `4.5 V / 0.8 A`, production image with the radio idle; Saleae on `PAM8945` `IN+` (AC), `EN` (`PF7`) and the DECT host candidates listed in 6.3.
   2. Release `PC6` (DECT awake), wait for the `t = 9.25 s` wake, then pulse `PF7` HIGH for 200 ms only: record Otii current (amp quiescent) and whether `IN+` carries any signal (expect silence: nobody has told the module to play).
