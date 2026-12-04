@@ -417,8 +417,12 @@ static void handleApiStatus() {
         json += "\"button\":" + String(rec->lastTelem.isButton ? "true" : "false") + ",";
         json += "\"power_on\":" + String(rec->lastTelem.isPowerOn ? "true" : "false") + ",";
         json += "\"low_battery\":" + String(rec->lastTelem.isLowBatt ? "true" : "false") + ",";
-        json += "\"battery_mv\":" + String(rec->lastTelem.batteryMv) + ",";
-        json += "\"battery_pct\":" + String(rec->lastTelem.batteryPct) + ",";
+        if (rec->lastTelem.isSvk && rec->lastTelem.batteryMv == 0) {
+            json += "\"battery_mv\":null,\"battery_pct\":null,";   // GW-SVK: unknown after a warm reset
+        } else {
+            json += "\"battery_mv\":" + String(rec->lastTelem.batteryMv) + ",";
+            json += "\"battery_pct\":" + String(rec->lastTelem.batteryPct) + ",";
+        }
         json += "\"rssi\":" + String(rec->lastTelem.rssi) + ",";
         json += "\"lqi\":" + String(rec->lastTelem.lqi) + ",";
         json += "\"p0\":" + String(rec->lastTelem.rawP0) + ",";

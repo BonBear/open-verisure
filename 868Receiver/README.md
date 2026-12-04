@@ -125,7 +125,9 @@ The web page has the same upload (Firmware Update card).
   and buttons "Take 640x480 picture" and "Take flash picture" for the camera; siren entity, fast-wake
   switch and thermistor for the siren; smoke, chamber fault/dirty, test, tamper, battery and climate
   entities for the smoke detector; `last_event`, `keypad_status`, tamper, battery and RSSI entities
-  for `GW-SVK` Siren Voice Keypads), an alarm switch, and availability (LWT).
+  for `GW-SVK` Siren Voice Keypads), an alarm switch, and availability (LWT). The `GW-SVK` battery
+  is measured once at a cold power-on (not live); after a warm reset the keypad sends 0 mV, which the
+  gateway publishes as `null` (HA "unknown", portal "unknown", CLI `Batt: unknown`) without low battery.
 * **Camera downlink:** answers each camera poll within ~0.1 s with the alarm state and a queued
   picture command (one per camera); the answer echoes the poll's 32-bit counter.
 * **Pictures:** chunks are placed by number; a picture ends with its last chunk, the next

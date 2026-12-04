@@ -639,6 +639,12 @@ TEST(web_api_status_lists_the_sensors) {
     CHECK(r.bodyHas("\"sensors\":[{\"id\":\"2NCE0001\",\"camera\":true,\"siren\":false,\"smoke\":false,\"svk\":false,\"temperature_c\":21.5,\"seq\":77,\"magnet\":true,"));
     CHECK(r.bodyHas("\"battery_mv\":3010,"));
     CHECK(r.bodyHas("\"rssi\":-71,"));
+    g_rec.lastTelem.isSvk = true;                                         // GW-SVK with an unknown battery (0 mV)
+    g_rec.lastTelem.batteryMv = 0;
+    r = get("/api/status");
+    CHECK(r.bodyHas("\"battery_mv\":null,\"battery_pct\":null,"));
+    g_rec.lastTelem.isSvk = false;
+    g_rec.lastTelem.batteryMv = 3010;
     CHECK(r.bodyHas("\"last_seen_sec\":5,\"packets\":9}]}"));
     strcpy(g_rec.lastTelem.deviceId, SIR);                                // a siren; a last-seen time in the future counts as 0
     g_rec.hasTemp = false;

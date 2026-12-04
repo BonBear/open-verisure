@@ -104,6 +104,8 @@ static void clocks_init(void)
   g_hf_clock = SystemCoreClock;
 }
 
+#define SVK_BATT_VALID_MV 1500u   /* below this PD13 is not powered (reads ~30 mV) */
+
 static bool send_uplink(uint32_t *counter, uint8_t flags, uint8_t rst_cause,
                         uint8_t pkt_type, uint8_t status_byte)
 {
@@ -112,14 +114,10 @@ static bool send_uplink(uint32_t *counter, uint8_t flags, uint8_t rst_cause,
     return false;
   }
 
-  uint16_t batt_mv = svk_batt_read_mv();
-  if (batt_mv >= 1500u) {
-    g_batt_mv = batt_mv;
-  } else if (g_batt_mv >= 1500u) {
-    /* PD13 VBAT/2 divider sits on the switched PC9/PB15 rail; reuse last valid reading when rail is off. */
-    batt_mv = g_batt_mv;
-  }
-  if (batt_mv < SVK_BATT_LOW_MV) {
+  /* g_batt_mv is measured once at boot (see main()); 0 = unknown, e.g. after a warm reset:
+   * send 0 mV and never flag low battery on an unknown value. */
+  const uint16_t batt_mv = g_batt_mv;
+  if (batt_mv >= SVK_BATT_VALID_MV && batt_mv < SVK_BATT_LOW_MV) {
     flags |= PKT_FLAG_LOW_BATT;
   }
 
@@ -223,6 +221,22 @@ int main(void)
   g_flash_jedec = ext_flash_read_jedec();
   ext_flash_sleep();
 
+  /* PD13 (VBAT/2) only reads valid during the first ~0.9 s after a cold power-on; afterwards it
+   * stays near 30 mV whatever PB15/PC9/PC6/PF6 do (bench 2026-12-04, enable not yet found), and the
+   * very first readings after reset are still settling. Measure once here and cache it. */
+  {
+    /* Median of three 8-sample bursts ~5 ms apart, so one disturbed burst cannot stick for months. */
+    uint16_t m[3];
+    for (uint32_t i = 0u; i < 3u; i++) {
+      m[i] = svk_batt_read_mv();
+      delay_ms_approx(5u);
+    }
+    const uint16_t lo  = (m[0] < m[1]) ? m[0] : m[1];
+    const uint16_t hi  = (m[0] < m[1]) ? m[1] : m[0];
+    const uint16_t med = (m[2] < lo) ? lo : ((m[2] > hi) ? hi : m[2]);
+    g_batt_mv = (med >= SVK_BATT_VALID_MV) ? med : 0u;
+  }
+
   /* Boot announcement packet immediately after RF init (send_uplink returns Si4463 to SLEEP). */
   (void)send_uplink(&counter, PKT_FLAG_BOOT, rst_cause, PKT_TYPE_SVK_POLL, 0u);
 
@@ -302,11 +316,6 @@ int main(void)
           uint8_t uid_xor = 0u;
           for (uint8_t i = 0u; i < tag.uid_len; i++) {
             uid_xor ^= tag.uid[i];
-          }
-          /* Refresh PD13 battery reading while the switched rail is still ON. */
-          const uint16_t live_mv = svk_batt_read_mv();
-          if (live_mv >= 1500u) {
-            g_batt_mv = live_mv;
           }
           is31_set_rail(false);
           nfc_rail_active = false;

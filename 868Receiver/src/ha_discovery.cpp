@@ -1113,8 +1113,14 @@ String haStateBuildPayload(const VerisureTelemetry& telem, uint8_t smokeLang) {
     }
     p += "\"button\":\"" + String(telem.isButton ? "ON" : "OFF") + "\",";
     p += "\"power_on\":\"" + String(telem.isPowerOn ? "ON" : "OFF") + "\",";
-    p += "\"battery_pct\":" + String(telem.batteryPct) + ",";
-    p += "\"battery_mv\":" + String(telem.batteryMv) + ",";
+    if (svk && telem.batteryMv == 0) {
+        // GW-SVK measures PD13 only at a cold power-on; 0 mV = unknown (e.g. after a warm reset).
+        // HA MQTT sensors turn a rendered "None" into the unknown state.
+        p += "\"battery_pct\":null,\"battery_mv\":null,";
+    } else {
+        p += "\"battery_pct\":" + String(telem.batteryPct) + ",";
+        p += "\"battery_mv\":" + String(telem.batteryMv) + ",";
+    }
     p += "\"low_battery\":\"" + String(telem.isLowBatt ? "ON" : "OFF") + "\",";
     if (haIsSirenSensor(telem.deviceId)) {
         p += "\"siren\":\"" + String(telem.isOpen ? "ON" : "OFF") + "\",";

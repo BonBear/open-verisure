@@ -852,7 +852,9 @@ function renderSensorTable(sensors) {
       : (s.power_on ? '<span class="badge badge-warn">Power-On</span>' : '<span class="muted">Normal</span>');
 
     const battColor = s.low_battery ? ' style="color:var(--danger); font-weight:600;"' : '';
-    const battCell = '<span' + battColor + '>' + Number(s.battery_mv) + ' mV</span> <span class="muted">(' + Number(s.battery_pct) + '%)</span>';
+    const battCell = (s.battery_mv === null)
+      ? '<span class="muted">unknown</span>'
+      : '<span' + battColor + '>' + Number(s.battery_mv) + ' mV</span> <span class="muted">(' + Number(s.battery_pct) + '%)</span>';
 
     const tempParts = [];
     if (s.temperature_c !== undefined) tempParts.push(Number(s.temperature_c).toFixed(1) + ' &deg;C');
