@@ -56,5 +56,6 @@ For focused, unambiguous changes (`< ~30` lines outside RF framing, crypto/repla
 
 The memory bank is split by topic under `.agents/memory/` with a small index at [memory.md](.agents/memory.md):
 - **Selective read:** Before hardware/protocol/build work, check `.agents/memory.md` (index) and read **only the 1–2 matching topic files** — never load unrelated components.
+- **Share, do not re-read:** When one task runs several subagents, the Orchestrator quotes the relevant memory entries in each prompt; a subagent then reads a topic file only if it needs more than what was quoted.
 - **Format:** `- [YYYY-MM-DD] [AREA/COMPONENT]: Concrete rule, limitation or lesson learned.` Confirmed facts only; no code blocks or raw logs; rewrite superseded entries.
 - **Updating:** Orchestrator (or `embedded_coder`) updates the matching topic file after `qa_tester` verifies the fix.

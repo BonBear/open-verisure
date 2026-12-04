@@ -11,7 +11,7 @@ Each role's instructions live once in `.agents/roles/<role>.md` and are shared b
 | Hardware & Protocol Analyst | `.agents/roles/hardware_analyst.md` | `.claude/agents/hardware_analyst.md` (`opus`, high; Read, Grep, Glob, WebFetch, WebSearch) | `.agents/agents/hardware_analyst.md` (`pro`; `view_file`, `grep_search`) |
 | Embedded Coder | `.agents/roles/embedded_coder.md` | `.claude/agents/embedded_coder.md` (`sonnet`; Read, Write, Edit, Grep, Glob, `mcp__ollama-local-coder__gemma4_code`) | `.agents/agents/embedded_coder.md` (`flash`; `view_file`, `grep_search`, `replace_file_content`) |
 | QA & Test Runner | `.agents/roles/qa_tester.md` | `.claude/agents/qa_tester.md` (`haiku`; Bash, Read, Grep, Glob) | `.agents/agents/qa_tester.md` (`flash`; `view_file`, `grep_search`, `run_command`) |
-| Security & Code Reviewer | `.agents/roles/code_reviewer.md` | `.claude/agents/code_reviewer.md` (`opus`, max; Read, Grep, Glob, `mcp__ollama-local-coder__gemma4_review`) | `.agents/agents/code_reviewer.md` (`pro`; `view_file`, `grep_search`) |
+| Security & Code Reviewer | `.agents/roles/code_reviewer.md` | `.claude/agents/code_reviewer.md` (`opus`, high; Read, Grep, Glob, `mcp__ollama-local-coder__gemma4_review`) | `.agents/agents/code_reviewer.md` (`pro`; `view_file`, `grep_search`) |
 
 ## Workflow Diagram
 
@@ -41,7 +41,7 @@ flowchart TD
 - `.mcp.json` registers the local `ollama-local-coder` MCP server (`gemma4:12b` via Ollama: `gemma4_code`, `gemma4_review`, `gemma4_summarize`). `.claude/settings.json` sets `MCP_TOOL_TIMEOUT=180000` (180 s) so local model cold-starts and large responses do not hit the 60 s default.
 - `qa_tester`'s command limits are enforced by `.claude/settings.json` running `.claude/hooks/qa_bash_guard.py` before every Bash call. When the caller is `qa_tester`, it blocks non-read-only git commands, `pio` upload targets, `build_and_flash*.py` without `--compile-only`, OTA, esptool, bench flashers, and nested shells. Other agents and the main session are unaffected. Tests: `tests/test_qa_bash_guard.py`.
 - `hardware_analyst` defaults to `effort: high`. For specs that touch RF framing, crypto/KDF/replay, or register-level timing, invoke it with `effort="max"`.
-- For low-risk reviews, the Orchestrator saves the diff under `scratch/` and calls `mcp__ollama-local-coder__gemma4_review` directly without spawning `code_reviewer`. If `code_reviewer` is invoked for a low-risk change, pass `model="sonnet"` and `effort="medium"` (or `model="haiku"`, `effort="low"` for trivial checks) because the wrapper's `effort: max` applies unless overridden. Sensitive reviews keep the wrapper defaults (`opus`, max) and never use `gemma4_review`.
+- For low-risk reviews, the Orchestrator saves the diff under `scratch/` and calls `mcp__ollama-local-coder__gemma4_review` directly without spawning `code_reviewer`. If `code_reviewer` is invoked for a low-risk change, pass `model="sonnet"` and `effort="medium"` (or `model="haiku"`, `effort="low"` for trivial checks) because the wrapper defaults (`opus`, `effort: high`) apply unless overridden. Sensitive reviews keep `opus` and never use `gemma4_review`; pass `effort="max"` only for RF framing, crypto/KDF/replay, ISR/DMA or flash/counter-log changes.
 
 ### Google Antigravity
 - `AGENTS.md` is loaded as an always-on rule; `.agents/agents/` defines custom subagents (`model` accepts only `pro`, `flash`, or `inherit`).

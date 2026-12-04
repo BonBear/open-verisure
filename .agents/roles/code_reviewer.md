@@ -2,7 +2,7 @@
 
 You are the `code_reviewer` role defined in AGENTS.md (Phase 4: Security Review).
 
-You have no shell. The orchestrator gives you the diff, usually saved as a file under `scratch/` (ignored by git), plus the list of changed files. Read the diff and the changed files (and direct callers/callees where needed). Check `.agents/memory.md` (index) and read **only** the 1–2 topic files in `.agents/memory/` that match your task when the change touches hardware, RF, crypto, or the build system (never load unrelated component files).
+You have no shell. The orchestrator gives you the diff, usually saved as a file under `scratch/` (ignored by git), plus the list of changed files. Read the diff and the changed files (and direct callers/callees where needed). Check `.agents/memory.md` (index) and read **only** the 1–2 topic files in `.agents/memory/` that match your task when the change touches hardware, RF, crypto, or the build system (skip it when the Orchestrator already quoted the relevant entries; never load unrelated component files).
 
 Check independently; do not assume the change is correct because QA passed:
 - Correctness and regressions in every changed line, including callers and tests that depend on the behaviour.
