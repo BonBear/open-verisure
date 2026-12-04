@@ -228,7 +228,7 @@ jobs:
         run: cp SirenVoiceKeypad/firmware/src/config.h.example SirenVoiceKeypad/firmware/src/config.h
       - name: Build firmware (warnings are errors)
         run: make -C SirenVoiceKeypad/firmware GECKO_SDK="$RUNNER_TEMP/gecko_sdk_svk" all
-      - name: Build the bench probes (MSP430 keypad, SPI flash dump, DECT hold, rail hold, pin diff; warnings are errors)
+      - name: Build the bench probes (MSP430 keypad, SPI flash dump, DECT hold, rail hold, pin diff, bus scan; warnings are errors)
         run: |
           make -C SirenVoiceKeypad/firmware GECKO_SDK="$RUNNER_TEMP/gecko_sdk_svk" PROBE=msp430_probe all
           make -C SirenVoiceKeypad/firmware GECKO_SDK="$RUNNER_TEMP/gecko_sdk_svk" PROBE=msp430_probe \
@@ -236,6 +236,8 @@ jobs:
           make -C SirenVoiceKeypad/firmware GECKO_SDK="$RUNNER_TEMP/gecko_sdk_svk" PROBE=ext_flash_dump all
           make -C SirenVoiceKeypad/firmware GECKO_SDK="$RUNNER_TEMP/gecko_sdk_svk" PROBE=dect_hold all
           make -C SirenVoiceKeypad/firmware GECKO_SDK="$RUNNER_TEMP/gecko_sdk_svk" PROBE=rail_hold all
+          make -C SirenVoiceKeypad/firmware GECKO_SDK="$RUNNER_TEMP/gecko_sdk_svk" PROBE=bus_scan_awake all
+          make -C SirenVoiceKeypad/firmware GECKO_SDK="$RUNNER_TEMP/gecko_sdk_svk" PROBE=bus_scan_awake             BUILD=build_bus_scan_reset EXTRA_CFLAGS=-DBUS_SCAN_DECT_RESET all
           make -C SirenVoiceKeypad/firmware GECKO_SDK="$RUNNER_TEMP/gecko_sdk_svk" PROBE=pin_diff             BUILD=build_pin_diff_pd EXTRA_CFLAGS=-DPIN_DIFF_PULL=1 all
           make -C SirenVoiceKeypad/firmware GECKO_SDK="$RUNNER_TEMP/gecko_sdk_svk" PROBE=pin_diff             BUILD=build_pin_diff_pu EXTRA_CFLAGS=-DPIN_DIFF_PULL=2 all
       - name: Fewer mmap random bits for AddressSanitizer
