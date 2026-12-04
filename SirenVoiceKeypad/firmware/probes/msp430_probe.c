@@ -4,6 +4,8 @@
  *
  *   make PROBE=msp430_probe                                   # keypad-map build (default)
  *   make PROBE=msp430_probe BUILD=build_msp430_scan EXTRA_CFLAGS=-DMSP430_SCAN_OPCODES  # + scan
+ *   make PROBE=msp430_probe BUILD=build_gpio_watch EXTRA_CFLAGS=-DMSP430_GPIO_WATCH=1  # + pin watch
+ *        (tools/msp430_gpio_watch.py; =2 / =3 add a pull-down / pull-up on the floating pins)
  *
  * 1. Stock boot init: the stock EFR32 command sequence and bytes from Saleae 20261202_172631
  *    (01 polls, 03, 04, 09, 0C, 01, 07, 05, 02, 1B, 1A).
@@ -60,11 +62,100 @@ volatile uint32_t g_evt_ms[N_EVT];
 volatile uint8_t  g_r11[30];
 volatile uint32_t g_r11_changes;
 
+#ifdef MSP430_GPIO_WATCH
+/* Free QFN-48 pins watched for an MSP430 -> EFR32 attention/IRQ line. MSP430_GPIO_WATCH selects the
+ * pull on the pins with no known external pull (PB11 PB14 PC7 PC8): 1 = none, 2 = down, 3 = up.
+ * PC6 (shared RESETn), PB12, PD14, PF2 and PF3 always stay plain inputs. */
+#define N_WATCH   9u
+#define N_WLOG    256u
+#define WMARK     0x8000u   /* g_wlog_pins entry is a stage marker (low byte = stage) */
+static const uint8_t k_wport[N_WATCH] = { gpioPortB, gpioPortB, gpioPortB, gpioPortC, gpioPortC,
+                                          gpioPortC, gpioPortD, gpioPortF, gpioPortF };
+static const uint8_t k_wpin[N_WATCH]  = { 11u, 12u, 14u, 6u, 7u, 8u, 14u, 2u, 3u };
+static const uint8_t k_wpull[N_WATCH] = { 1u, 0u, 1u, 0u, 1u, 1u, 0u, 0u, 0u };
+volatile uint16_t g_wlog_pins[N_WLOG];
+volatile uint32_t g_wlog_ms[N_WLOG];
+volatile uint32_t g_wlog_cnt;
+volatile uint16_t g_wedges[N_WATCH];
+volatile uint16_t g_wlast;
+static uint32_t s_wt0;
+static bool s_wready;
+
+static uint16_t watch_read(void)
+{
+  uint16_t v = 0u;
+  for (uint32_t i = 0u; i < N_WATCH; i++) {
+    v |= (uint16_t)(GPIO_PinInGet((GPIO_Port_TypeDef)k_wport[i], k_wpin[i]) << i);
+  }
+  return v;
+}
+
+static void watch_log(uint16_t pins)
+{
+  const uint32_t ms = (uint32_t)(((uint64_t)(svk_power_now_ticks() - s_wt0) * 1000u) / SVK_RTCC_HZ);
+  g_wlog_pins[g_wlog_cnt % N_WLOG] = pins;
+  g_wlog_ms[g_wlog_cnt % N_WLOG]   = ms;
+  g_wlog_cnt++;
+}
+
+static void watch_sample(void)
+{
+  if (!s_wready) {
+    return;
+  }
+  const uint16_t v = watch_read();
+  const uint16_t d = (uint16_t)(v ^ g_wlast);
+  if (d != 0u) {
+    for (uint32_t i = 0u; i < N_WATCH; i++) {
+      if (((d >> i) & 1u) != 0u && g_wedges[i] != 0xFFFFu) {
+        g_wedges[i]++;
+      }
+    }
+    g_wlast = v;
+    watch_log(v);
+  }
+}
+
+static void watch_mark(uint8_t stage)
+{
+  if (s_wready) {
+    watch_log((uint16_t)(WMARK | stage));
+  }
+}
+
+static void watch_setup(void)
+{
+  for (uint32_t i = 0u; i < N_WATCH; i++) {
+    const bool pull = (k_wpull[i] != 0u) && (MSP430_GPIO_WATCH >= 2);
+    GPIO_PinModeSet((GPIO_Port_TypeDef)k_wport[i], k_wpin[i], pull ? gpioModeInputPull : gpioModeInput,
+                    (MSP430_GPIO_WATCH == 3) ? 1u : 0u);
+  }
+  s_wt0 = svk_power_now_ticks();
+  g_wlast = watch_read();
+  s_wready = true;
+  watch_log(g_wlast);   /* initial state */
+}
+
+/* Pulse the shared RESETn (PC6, DECT/ULE + MSP430) LOW for 20 ms, then release it to the external pull-up. */
+static void watch_reset_msp430(void)
+{
+  GPIO_PinModeSet(gpioPortC, 6u, gpioModePushPull, 0u);
+  const uint32_t t0 = svk_power_now_ticks();
+  while ((svk_power_now_ticks() - t0) < (uint32_t)((20u * SVK_RTCC_HZ) / 1000u + 1u)) {
+  }
+  GPIO_PinModeSet(gpioPortC, 6u, gpioModeInput, 0u);
+}
+#else
+static inline void watch_sample(void) {}
+static inline void watch_mark(uint8_t stage) { (void)stage; }
+#endif
+
 static void wait_ms(uint32_t ms)
 {
   const uint32_t t0 = svk_power_now_ticks();
   const uint32_t ticks = (uint32_t)(((uint64_t)ms * SVK_RTCC_HZ + 999u) / 1000u) + 1u;
   while ((svk_power_now_ticks() - t0) < ticks) {
+    watch_sample();
   }
 }
 
@@ -91,6 +182,7 @@ static bool i2c1_xfer(const uint8_t *tx, uint16_t tx_len, uint8_t *rx, uint16_t 
   uint32_t guard = 50000u;
   while (st == i2cTransferInProgress && guard-- > 0u) {
     st = I2C_Transfer(SVK_KEYPAD_I2C);
+    watch_sample();
   }
   if (st == i2cTransferInProgress) {
     SVK_KEYPAD_I2C->CMD = I2C_CMD_ABORT;
@@ -314,10 +406,16 @@ int main(void)
     }
   }
   svk_power_init();
+#ifdef MSP430_GPIO_WATCH
+  watch_setup();
+#endif
   wait_ms(1600u);   /* MSP430 CapTIvate boot, as in the stock timing */
   i2c1_setup();
+  watch_mark(1u);   /* stock init start */
   g_init_ok = stock_init() ? 1u : 0u;
+  watch_mark(2u);   /* stock init done */
   backlight_on();   /* after the 1.6 s wait: I2C0 / LED rail needs it after a cold POR */
+  watch_mark(3u);   /* backlight on */
   g_stage = 1u;
 
 #ifdef MSP430_SCAN_OPCODES
@@ -332,7 +430,22 @@ int main(void)
 
   const uint32_t t_start = svk_power_now_ticks();
   g_stage = 3u;
+#ifdef MSP430_GPIO_WATCH
+  bool reset_done = false;
+#endif
   for (;;) {
+#ifdef MSP430_GPIO_WATCH
+    /* One MSP430 reboot ~20 s into the loop, to see its boot on the watched pins a second time. */
+    if (!reset_done && elapsed_ms(t_start) > 20000u) {
+      reset_done = true;
+      watch_mark(4u);   /* PC6 reset pulse */
+      watch_reset_msp430();
+      wait_ms(1600u);
+      watch_mark(5u);   /* second stock init start */
+      (void)stock_init();
+      watch_mark(6u);   /* second stock init done */
+    }
+#endif
     if (g_abort_op == 0xFFu) {
       poll_events_and_state(t_start);
       sweep_raw_counts();
