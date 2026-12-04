@@ -87,4 +87,9 @@
 #define SVK_AMP_EN_PORT        gpioPortF
 #define SVK_AMP_EN_PIN         7u
 
+/* PC6 (pin 43, external pull-up): LOW holds the DECT/ULE module AND the MSP430FR2675 in reset
+ * (240 uA floor); any LOW pulse reboots the MSP430. Only bench images drive it. */
+#define SVK_DECT_RST_PORT      gpioPortC
+#define SVK_DECT_RST_PIN       6u
+
 #endif /* SVK_BOARD_H */

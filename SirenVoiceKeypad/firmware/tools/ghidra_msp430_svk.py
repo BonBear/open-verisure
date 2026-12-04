@@ -10,6 +10,7 @@
 #    (0xC0000..0xC3FFF), the eUSCI_B I2C slave handler (address 0x0A) and the opcode table.
 #
 # Jython 2.7 and PyGhidra compatible: no f-strings. Never commit dumps or Ghidra projects.
+# ruff: noqa: UP031
 import json
 import os
 

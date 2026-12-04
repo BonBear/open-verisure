@@ -342,9 +342,11 @@ Offline structure tests (2026-12-04, host analysis of the dumps):
 
 #### 6.3.1 `MX25` 1.8 V flash read-only dump spec (2026-12-04, plan, not executed)
 
+Tools (2026-12-04, host-tested only): `firmware/probes/dect_hold.c` (`make PROBE=dect_hold`, holds `PC6` LOW from reset) and `firmware/tools/mx25_spi_dump.py` (FT232H + translator, `pyftdi`, read-only opcode allowlist).
+
 **Part.** Visible label: `MX25` / `?163?` / `??25` / `200???X` (partly covered by a marker arc). Best fit **`MX25U1635F`** (alternatives `MX25U1633F`/`MX25U1632F`), 1.65–2.0 V, 16 Mbit, 8-WSON; an `R` series part would read `MX25R`. Clean the ink with IPA and re-image to confirm. Expected IDs (to be checked against the datasheet / SFDP `5A`): `9F` = `C2 25 35`, `AB` = `35` (R series: `C2 28 15`). Abs max (U series): VCC 2.5 V, any pin VCC + 0.5 V (about 2.3 V here); 3.3 V on any pin exceeds it and back-feeds the 1.8 V rail.
 
-**Allowed opcodes only:** `AB` (release from deep power-down, send first), `9F`, `90`, `05`, `15`, `5A`, `03` (24-bit address, 1–4 MHz). Never send write/erase/status-write opcodes (`06 01 02 20 52 D8 60 C7 B1 66 99`); same read-only policy as `probes/ext_flash_dump.c`.
+**Allowed opcodes only:** `AB` (release from deep power-down, send first), `9F`, `90`, `05`, `15`, `5A`, `03` (24-bit address, 1–4 MHz). Never send write/erase/status-write opcodes (`06 01 02 20 52 D8 60 C7 B1 66 99`); same read-only policy as `probes/ext_flash_dump.c`. `mx25_spi_dump.py` refuses every other opcode before it reaches the bus. Expected `9F` capacity byte `35` (U series, 2 MiB) or `15` (R series); the tool takes the size from it.
 
 **WSON-8 pinout** (pin 1 = dot, top-left): 1 `CS#`, 2 `SO`, 3 `WP#`, 4 `GND`, 5 `SI`, 6 `SCLK`, 7 `HOLD#` (`RESET#` on some codes), 8 `VCC`. The pad toes stick out past the body, so needles or 30 AWG wire can reach them.
 
@@ -354,7 +356,7 @@ Offline structure tests (2026-12-04, host analysis of the dumps):
 
 **Shopping list:** 6× `SN74LVC1T45DBVR` + SOT-23-6 breakouts + 0.1 µF per supply (or one Tigard), 100 Ω and 10 kΩ resistors, 30 AWG Kynar or 0.1 mm magnet wire, Kapton tape; optional P75 pogo pins for a 3D-printed jig on the pad row (measure the pitch, about 2 mm).
 
-**Power.** Board-powered (Otii 4.5 V / 0.5 A) with firmware holding `PC6` LOW from boot (240 µA floor). Fallback only if the rail drops with `PC6` LOW: board otherwise unpowered, PS3005D 1.80 V / 30 mA into pin 8, abort above 10 mA (this powers the whole 1.8 V net, accepted only then).
+**Power.** Board-powered (Otii 4.5 V / 0.5 A) running `build_dect_hold/svk.hex` (`probes/dect_hold.c`: `PC6` LOW as the first action after reset, Si4463 asleep, `GD25Q128` in deep power-down, LED/aux rail OFF, EM2; SWD `g_status = 1`, `g_pc6_in = 0`). Expected floor about 240 µA (the earlier `PC6`-LOW measurement; not yet measured with this image). Fallback only if the rail drops with `PC6` LOW: board otherwise unpowered, PS3005D 1.80 V / 30 mA into pin 8, abort above 10 mA (this powers the whole 1.8 V net, accepted only then).
 
 **Procedure**
 1. Unpowered: DMM continuity from each of the 6 row pads to `MX25` pins 1–8 and shield GND. If they map to CS/SCLK/SI/SO, contact the pads (PCBite or pogo jig); otherwise solder 30 AWG to the pin toes with strain relief (3 PCBite probes are not enough for 4 signals).
@@ -362,8 +364,8 @@ Offline structure tests (2026-12-04, host analysis of the dumps):
 3. High-Z test (`PC6` LOW): 10 kΩ from CS, SCLK, SI and SO to GND, then to VCC; each line must follow the resistor. A hard-driven line means abort (needs `CS#` lifted or the chip removed; no hot air on this bench).
 4. Connect GND -> VCCB reference -> FT232H USB -> signals. Otii must rise by < 0.5 mA; a jump to about 26 mA means the module woke: disconnect the signals.
 5. Optional: Saleae analog on CS/SCK, highs about 1.8 V, never 3.3 V.
-6. At 1 MHz: `AB`, `9F` (expect `C2 ..`), `05` (WIP = 0, note QE), `5A`. `FF FF FF` / `00 00 00` = check wiring and `HOLD#`.
-7. Read `000000`–`1FFFFF` with `03` twice at 1 MHz and once at 4 MHz; all SHA-256 must match; check it is not all FF/00 and does not repeat every 1 MiB. Dumps stay in `scratch/` (vendor data), record only the hashes.
+6. `python tools/mx25_spi_dump.py --vcc-checked` (1 MHz): `AB`, `9F` (expect `C2 ..`), `90`, `05` (WIP = 0, note QE), `15`, `5A`. The tool aborts on `FF FF FF` / `00 00 00` (check wiring and `HOLD#`), a non-`C2` ID or WIP = 1.
+7. `python tools/mx25_spi_dump.py --vcc-checked --full`: reads the whole array with `03` twice at 1 MHz and once at 4 MHz; all SHA-256 must match, and the image must not be all FF/00 or mirror its first half. Only then it writes the `.bin` (default `~/svk_mx25_dump`, vendor data); record only the hashes here.
 8. Disconnect in reverse order, then power off (Otii `main off`).
 
 **Abort if:** VCC out of range, any SPI line driven during reset, current step > 0.5 mA or module wake, ID not starting with `C2`, WIP = 1, or hashes still differ after 3 reads.
