@@ -43,6 +43,18 @@
 #ifndef SVK_HEARTBEAT_S
 #define SVK_HEARTBEAT_S     60u    /* bring-up heartbeat interval in seconds */
 #endif
+#ifndef SVK_BACKLIGHT_PWM
+#define SVK_BACKLIGHT_PWM   0x40u  /* key backlight level during the touch session (0 = off) */
+#endif
+#ifndef SVK_REPEAT_POLLS
+#define SVK_REPEAT_POLLS    4u     /* repeated identical key events: at most one uplink per 4 polls */
+#endif
+#ifndef SVK_DEEP_IDLE_ARM_MS
+#define SVK_DEEP_IDLE_ARM_MS  60000u /* after keypad init: polls with the scan stream left on */
+#endif
+#ifndef SVK_DEEP_IDLE_HOLD_MS
+#define SVK_DEEP_IDLE_HOLD_MS 25000u /* then stream off and no I2C, so the next event stays unread */
+#endif
 #ifndef SVK_NFC_SESSION_MS
 #define SVK_NFC_SESSION_MS  5000u  /* active NFC poll window after keypad wake or SWD request */
 #endif
@@ -175,6 +187,40 @@ static bool send_uplink(uint32_t *counter, uint8_t flags, uint8_t rst_cause,
   return ok;
 }
 
+/* Light the numeric key backlight (IS31FL3235A 0x3F); the rail must be ON and is31_init() done.
+ * It goes dark again with the rail (is31_set_rail(false)) at the end of the touch session. */
+static void backlight_keys_on(void)
+{
+  bool ok = true;
+  for (uint8_t ch = 1u; ch <= IS31_NUM_CHANNELS; ch++) {
+    ok = is31_set_pwm(SVK_LED_ADDR_KEYS, ch, SVK_BACKLIGHT_PWM) && ok;
+  }
+  ok = is31_update(SVK_LED_ADDR_KEYS) && ok;
+  g_led_ok = ok ? 1u : 0u;
+}
+
+/* Deep idle entry, once after every successful keypad init (bench 2026-12-05, 7/7 cold boots:
+ * idle 1.44 mA -> 0.38-0.41 mA mean). Poll 02 every 500 ms with the scan stream left on for
+ * SVK_DEEP_IDLE_ARM_MS (the pending events keep a ~17 mA load on), then stop the stream and do no
+ * I2C for SVK_DEEP_IDLE_HOLD_MS (~26 mA load), and the read that follows drops the board into a
+ * flat deep idle state. Events are discarded meanwhile: reacting to them (uplinks, NFC/LED rail
+ * sessions) during this minute left the board at 1.44 mA on one of two cold boots, and stopping
+ * the stream at the first 0020 instead stays at 1.44 mA. */
+static void keypad_deep_idle_entry(void)
+{
+  const uint32_t t0 = svk_power_now_ticks();
+  const uint32_t arm_ticks = (uint32_t)(((uint64_t)SVK_DEEP_IDLE_ARM_MS * SVK_RTCC_HZ) / 1000u);
+  while ((svk_power_now_ticks() - t0) < arm_ticks) {
+    uint16_t discard = 0u;
+    (void)msp430_keypad_poll(&discard);
+    svk_power_sleep_ms(SVK_POLL_MS);
+  }
+  (void)msp430_keypad_scan_stream_off();
+  svk_power_sleep_ms(SVK_DEEP_IDLE_HOLD_MS);
+  uint16_t discard = 0u;
+  (void)msp430_keypad_poll(&discard);
+}
+
 static void delay_ms_approx(uint32_t ms)
 {
   /* Simple EM0 bring-up delay at 38 MHz (~11 cycles/iter with volatile loop). */
@@ -258,27 +304,53 @@ int main(void)
 
   /* Remainder of the 3 s EM0 SWD attach window. */
   delay_ms_approx(SVK_DEBUG_WINDOW_MS / 2u);
+  if (g_keypad_ok) {
+    keypad_deep_idle_entry();   /* ~85 s, keys are not reported meanwhile */
+  }
 
   uint16_t prev_mask = 0u;
   uint32_t hb_ticks  = 0u;
   uint32_t nfc_session_polls = 0u;
   bool     nfc_rail_active   = false;
+  bool     backlight_req     = false;
+  uint32_t repeat_polls      = 0u;
   const uint32_t hb_limit = (SVK_HEARTBEAT_S * 1000u) / SVK_POLL_MS;
   const uint32_t nfc_session_limit = (SVK_NFC_SESSION_MS + SVK_POLL_MS - 1u) / SVK_POLL_MS;
   for (;;) {
-    if (!g_keypad_ok) {
+    if (!g_keypad_ok && hb_ticks == 0u) {   /* retry once per heartbeat: init busy-waits ~3.5 s */
       g_keypad_ok = msp430_keypad_init() ? 1u : 0u;
+      if (g_keypad_ok) {
+        keypad_deep_idle_entry();
+      }
     }
     uint16_t mask = 0u;
     if (g_keypad_ok && msp430_keypad_poll(&mask)) {
+      if ((mask & MSP430_EVT_SCAN_READY) != 0u) {
+        /* The MSP430 enters active scanning by itself (~29 s after init, 0020 every ~0.36 s):
+         * stop it, an event that waits for the next poll keeps a ~25 mA load on. */
+        (void)msp430_keypad_scan_stream_off();
+        mask &= (uint16_t)~MSP430_EVT_SCAN_READY;
+      }
       g_key_mask = mask;
-      if (mask != prev_mask) {
+      /* 02 is clear-on-read: a non-zero mask is always a new event. Report changes at once and
+       * repeated identical events at most once per SVK_REPEAT_POLLS (868 MHz duty cycle). */
+      if (mask != prev_mask || (mask != 0u && repeat_polls == 0u)) {
         prev_mask = mask;
+        repeat_polls = SVK_REPEAT_POLLS;
         (void)send_uplink(&counter, 0u, rst_cause, PKT_TYPE_SVK_STATUS, (uint8_t)(mask & 0xFFu));
       }
       if (mask != 0u) {
         nfc_session_polls = nfc_session_limit;
+        if ((mask & (MSP430_EVT_TOUCH | MSP430_EVT_WAKE)) != 0u) {
+          backlight_req = true;
+          if (nfc_rail_active && SVK_BACKLIGHT_PWM != 0u) {
+            backlight_keys_on();   /* session already running (e.g. SWD NFC request) */
+          }
+        }
       }
+    }
+    if (repeat_polls > 0u) {
+      repeat_polls--;
     }
 
     if (g_nfc_poll_req != 0u) {
@@ -294,9 +366,13 @@ int main(void)
           g_nfc_ver = ver;
           (void)nfc_standby();
           nfc_rail_active = true;
+          if (backlight_req && g_led_ok != 0u && SVK_BACKLIGHT_PWM != 0u) {
+            backlight_keys_on();
+          }
         } else {
           is31_set_rail(false);
           nfc_session_polls = 0u;
+          backlight_req = false;
         }
       }
       if (nfc_rail_active) {
@@ -320,12 +396,14 @@ int main(void)
           is31_set_rail(false);
           nfc_rail_active = false;
           nfc_session_polls = 0u;
+          backlight_req = false;
           (void)send_uplink(&counter, 0u, rst_cause, PKT_TYPE_SVK_STATUS, uid_xor);
         } else {
           nfc_session_polls--;
           if (nfc_session_polls == 0u) {
             is31_set_rail(false);
             nfc_rail_active = false;
+            backlight_req = false;
           }
         }
       }
