@@ -43,6 +43,12 @@
 #ifndef SVK_HEARTBEAT_S
 #define SVK_HEARTBEAT_S     60u    /* bring-up heartbeat interval in seconds */
 #endif
+#ifndef SVK_BACKLIGHT_PWM
+#define SVK_BACKLIGHT_PWM   0x40u  /* key backlight level during the touch session (0 = off) */
+#endif
+#ifndef SVK_REPEAT_POLLS
+#define SVK_REPEAT_POLLS    4u     /* repeated identical key events: at most one uplink per 4 polls */
+#endif
 #ifndef SVK_NFC_SESSION_MS
 #define SVK_NFC_SESSION_MS  5000u  /* active NFC poll window after keypad wake or SWD request */
 #endif
@@ -175,6 +181,18 @@ static bool send_uplink(uint32_t *counter, uint8_t flags, uint8_t rst_cause,
   return ok;
 }
 
+/* Light the numeric key backlight (IS31FL3235A 0x3F); the rail must be ON and is31_init() done.
+ * It goes dark again with the rail (is31_set_rail(false)) at the end of the touch session. */
+static void backlight_keys_on(void)
+{
+  bool ok = true;
+  for (uint8_t ch = 1u; ch <= IS31_NUM_CHANNELS; ch++) {
+    ok = is31_set_pwm(SVK_LED_ADDR_KEYS, ch, SVK_BACKLIGHT_PWM) && ok;
+  }
+  ok = is31_update(SVK_LED_ADDR_KEYS) && ok;
+  g_led_ok = ok ? 1u : 0u;
+}
+
 static void delay_ms_approx(uint32_t ms)
 {
   /* Simple EM0 bring-up delay at 38 MHz (~11 cycles/iter with volatile loop). */
@@ -263,6 +281,8 @@ int main(void)
   uint32_t hb_ticks  = 0u;
   uint32_t nfc_session_polls = 0u;
   bool     nfc_rail_active   = false;
+  bool     backlight_req     = false;
+  uint32_t repeat_polls      = 0u;
   const uint32_t hb_limit = (SVK_HEARTBEAT_S * 1000u) / SVK_POLL_MS;
   const uint32_t nfc_session_limit = (SVK_NFC_SESSION_MS + SVK_POLL_MS - 1u) / SVK_POLL_MS;
   for (;;) {
@@ -278,13 +298,25 @@ int main(void)
         mask &= (uint16_t)~MSP430_EVT_SCAN_READY;
       }
       g_key_mask = mask;
-      if (mask != prev_mask) {
+      /* 02 is clear-on-read: a non-zero mask is always a new event. Report changes at once and
+       * repeated identical events at most once per SVK_REPEAT_POLLS (868 MHz duty cycle). */
+      if (mask != prev_mask || (mask != 0u && repeat_polls == 0u)) {
         prev_mask = mask;
+        repeat_polls = SVK_REPEAT_POLLS;
         (void)send_uplink(&counter, 0u, rst_cause, PKT_TYPE_SVK_STATUS, (uint8_t)(mask & 0xFFu));
       }
       if (mask != 0u) {
         nfc_session_polls = nfc_session_limit;
+        if ((mask & (MSP430_EVT_TOUCH | MSP430_EVT_WAKE)) != 0u) {
+          backlight_req = true;
+          if (nfc_rail_active && SVK_BACKLIGHT_PWM != 0u) {
+            backlight_keys_on();   /* session already running (e.g. SWD NFC request) */
+          }
+        }
       }
+    }
+    if (repeat_polls > 0u) {
+      repeat_polls--;
     }
 
     if (g_nfc_poll_req != 0u) {
@@ -300,9 +332,13 @@ int main(void)
           g_nfc_ver = ver;
           (void)nfc_standby();
           nfc_rail_active = true;
+          if (backlight_req && g_led_ok != 0u && SVK_BACKLIGHT_PWM != 0u) {
+            backlight_keys_on();
+          }
         } else {
           is31_set_rail(false);
           nfc_session_polls = 0u;
+          backlight_req = false;
         }
       }
       if (nfc_rail_active) {
@@ -326,12 +362,14 @@ int main(void)
           is31_set_rail(false);
           nfc_rail_active = false;
           nfc_session_polls = 0u;
+          backlight_req = false;
           (void)send_uplink(&counter, 0u, rst_cause, PKT_TYPE_SVK_STATUS, uid_xor);
         } else {
           nfc_session_polls--;
           if (nfc_session_polls == 0u) {
             is31_set_rail(false);
             nfc_rail_active = false;
+            backlight_req = false;
           }
         }
       }

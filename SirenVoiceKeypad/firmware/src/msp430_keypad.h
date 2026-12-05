@@ -14,6 +14,8 @@
 
 /* 02 event bits (clear-on-read). 0020 = periodic scan data ready (active mode), not a touch. */
 #define MSP430_EVT_SCAN_READY 0x0020u
+#define MSP430_EVT_TOUCH      0x0008u   /* finger lands (0010 = release) */
+#define MSP430_EVT_WAKE       0x0040u   /* wake from touch while the scan stream is off */
 
 /* Pure protocol helpers (also built in host tests). */
 uint16_t msp430_crc16(const uint8_t *data, size_t len);
