@@ -14,6 +14,8 @@
  *   25 s without I2C, one 02 read (logged), 10 s more.
  * Every 50 ms (EM2 in between) the watched port bits are read; every change is logged with its
  * time (ms since go) in g_log*, and the 02 reads in g_ev*. No radio TX, no flash write.
+ * With -DMSP_IRQ_POLL_SWEEP the cycles are followed by 30 min without I2C and 5 min each of 02
+ * polls every 5 s, 2 s, 1 s and 0.5 s (BUILD=build_msp_irq_sweep).
  */
 #include <stdbool.h>
 #include <stdint.h>
@@ -303,6 +305,21 @@ int main(void)
     (void)poll02(t_go);
     watch_for(t_go, 10000u, last);
   }
+#ifdef MSP_IRQ_POLL_SWEEP
+  /* Does the post-read level hold without I2C, and what does a periodic 02 poll cost?
+   * 30 min without any I2C, then 5 min each of 02 polls every 5 s, 2 s, 1 s and 0.5 s. */
+  g_status = 4u;
+  watch_for(t_go, 30u * 60u * 1000u, last);
+  static const uint32_t k_poll_ms[4] = { 5000u, 2000u, 1000u, 500u };
+  for (uint32_t k = 0u; k < 4u; k++) {
+    g_status = 5u + k;
+    const uint32_t t_k = svk_power_now_ticks();
+    while (ms_since(t_k) < 5u * 60u * 1000u) {
+      (void)poll02(t_go);
+      svk_power_sleep_ms(k_poll_ms[k]);
+    }
+  }
+#endif
   g_status = 3u;
   for (;;) {
     (void)poll02(0u);
