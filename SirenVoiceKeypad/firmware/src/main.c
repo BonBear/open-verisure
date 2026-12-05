@@ -266,11 +266,17 @@ int main(void)
   const uint32_t hb_limit = (SVK_HEARTBEAT_S * 1000u) / SVK_POLL_MS;
   const uint32_t nfc_session_limit = (SVK_NFC_SESSION_MS + SVK_POLL_MS - 1u) / SVK_POLL_MS;
   for (;;) {
-    if (!g_keypad_ok) {
+    if (!g_keypad_ok && hb_ticks == 0u) {   /* retry once per heartbeat: init busy-waits ~3.5 s */
       g_keypad_ok = msp430_keypad_init() ? 1u : 0u;
     }
     uint16_t mask = 0u;
     if (g_keypad_ok && msp430_keypad_poll(&mask)) {
+      if ((mask & MSP430_EVT_SCAN_READY) != 0u) {
+        /* The MSP430 enters active scanning by itself (~29 s after init, 0020 every ~0.36 s):
+         * stop it, an event that waits for the next poll keeps a ~25 mA load on. */
+        (void)msp430_keypad_scan_stream_off();
+        mask &= (uint16_t)~MSP430_EVT_SCAN_READY;
+      }
       g_key_mask = mask;
       if (mask != prev_mask) {
         prev_mask = mask;

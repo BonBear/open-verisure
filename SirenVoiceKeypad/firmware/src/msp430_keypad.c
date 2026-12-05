@@ -57,6 +57,7 @@ bool msp430_parse_key_mask(const uint8_t rx[6], uint16_t *mask_out)
 #ifndef HOST_TEST
 
 #include "board.h"
+#include "power.h"
 #include "em_cmu.h"
 #include "em_gpio.h"
 #include "em_i2c.h"
@@ -99,6 +100,24 @@ static bool i2c1_xfer(uint8_t *tx, uint16_t tx_len, uint8_t *rx, uint16_t rx_len
   return st == i2cTransferDone;
 }
 
+/* Write a framed command, read rx_len bytes back and verify the reply CRC. */
+static bool msp_body(const uint8_t *body, size_t body_len, uint8_t *rx, uint16_t rx_len)
+{
+  uint8_t frame[8];
+  const size_t n = msp430_build_frame(frame, sizeof(frame), body, body_len);
+  return n != 0u && i2c1_xfer(frame, (uint16_t)n, NULL, 0u) && i2c1_xfer(NULL, 0u, rx, rx_len) &&
+         msp430_verify_frame(rx, rx_len);
+}
+
+/* Busy wait on the RTCC (EM0; boot only). */
+static void wait_ms(uint32_t ms)
+{
+  const uint32_t t0 = svk_power_now_ticks();
+  const uint32_t ticks = (uint32_t)(((uint64_t)ms * SVK_RTCC_HZ + 999u) / 1000u) + 1u;
+  while ((svk_power_now_ticks() - t0) < ticks) {
+  }
+}
+
 bool msp430_keypad_init(void)
 {
   CMU_ClockEnable(cmuClock_GPIO, true);
@@ -114,21 +133,74 @@ bool msp430_keypad_init(void)
   init.freq = I2C_FREQ_STANDARD_MAX;
   I2C_Init(SVK_KEYPAD_I2C, &init);
 
-  /* Enable touch sensing: stock init writes 05 02 01 00 1B 93 and reads 4-byte ack. */
-  static const uint8_t body_enable[4] = { 0x05u, 0x02u, 0x01u, 0x00u };
-  uint8_t cmd[6];
+  /* Stock boot sequence (Saleae 20261202_172631): 01 until ready, 03 04 09 0C 01 07 05 02 1B 1A. */
+  static const uint8_t b01[2] = { 0x01u, 0x01u };
+  static const uint8_t b03[2] = { 0x03u, 0x01u };
+  static const uint8_t b04[32] = {
+    0x04u, 0x10u, 0x14u, 0x00u, 0x4Du, 0x01u, 0x20u, 0x00u, 0x00u, 0x04u, 0xFAu, 0x00u,
+    0xE0u, 0x01u, 0x28u, 0x14u, 0x05u, 0x05u, 0x08u, 0x07u, 0x0Au, 0x64u, 0x03u, 0x02u,
+    0x0Au, 0x02u, 0x03u, 0x02u, 0x03u, 0xFEu, 0x03u, 0x03u
+  };
+  static const uint8_t b09[2] = { 0x09u, 0x01u };
+  static const uint8_t b0c[2] = { 0x0Cu, 0x01u };
+  static const uint8_t b07[4] = { 0x07u, 0x02u, 0x00u, 0x00u };
+  static const uint8_t b05[4] = { 0x05u, 0x02u, 0x01u, 0x00u };
+  static const uint8_t b02[4] = { 0x02u, 0x02u, 0xFFu, 0xFFu };
+  static const uint8_t b1b[4] = { 0x1Bu, 0x02u, 0x01u, 0x00u };
+  static const uint8_t b1a[4] = { 0x1Au, 0x02u, 0x01u, 0x00u };
+  uint8_t rx[34];
+  bool up = false;
+
+  for (uint32_t tries = 0u; tries < 40u; tries++) {
+    if (msp_body(b01, sizeof(b01), rx, 28u) && rx[11] != 0xFFu) {
+      up = true;
+      break;
+    }
+    wait_ms(50u);
+  }
+  if (!up) {
+    return false;
+  }
+  (void)msp_body(b03, sizeof(b03), rx, 34u);
+  /* The 04 frame is 34 bytes with its CRC, longer than msp_body's frame buffer. */
+  {
+    uint8_t f04[34];
+    const size_t n = msp430_build_frame(f04, sizeof(f04), b04, sizeof(b04));
+    (void)(n == sizeof(f04) && i2c1_xfer(f04, (uint16_t)n, NULL, 0u) && i2c1_xfer(NULL, 0u, rx, 6u));
+  }
+  (void)msp_body(b09, sizeof(b09), rx, 8u);
+  (void)msp_body(b0c, sizeof(b0c), rx, 7u);
+  (void)msp_body(b01, sizeof(b01), rx, 28u);
+  (void)msp_body(b07, sizeof(b07), rx, 4u);
+  (void)msp_body(b05, sizeof(b05), rx, 4u);
+  (void)msp_body(b02, sizeof(b02), rx, 6u);
+  wait_ms(67u);   /* stock gap before 1B */
+  (void)msp_body(b1b, sizeof(b1b), rx, 4u);
+  (void)msp_body(b1a, sizeof(b1a), rx, 4u);
+
+  /* Sensing starts only after ~3 s without 02 polls, then 15 01, 17 02 00 00 and one 18 sweep
+   * (bench 2026-12-04, 10/10 cold boots). */
+  wait_ms(3000u);
+  static const uint8_t b15[2] = { 0x15u, 0x01u };
+  static const uint8_t b17[4] = { 0x17u, 0x02u, 0x00u, 0x00u };
+  (void)msp_body(b15, sizeof(b15), rx, 30u);
+  (void)msp_body(b17, sizeof(b17), rx, 4u);
+  for (int32_t y = 7; y >= 0; y--) {
+    for (uint32_t x = 0u; x < 24u; x++) {
+      const uint8_t b18[4] = { 0x18u, 0x02u, (uint8_t)x, (uint8_t)y };
+      (void)msp_body(b18, sizeof(b18), rx, 9u);
+    }
+  }
+  return true;
+}
+
+bool msp430_keypad_scan_stream_off(void)
+{
+  /* 05 02 00 00 stops the periodic 0020 scan-ready stream; touches still raise 0040/0008/0010.
+   * Every unread event keeps a ~25 mA load on (bench 2026-12-05), so poll 02 promptly. */
+  static const uint8_t b05_off[4] = { 0x05u, 0x02u, 0x00u, 0x00u };
   uint8_t ack[4];
-  const size_t n = msp430_build_frame(cmd, sizeof(cmd), body_enable, sizeof(body_enable));
-  if (n != sizeof(cmd)) {
-    return false;
-  }
-  if (!i2c1_xfer(cmd, (uint16_t)n, NULL, 0u)) {
-    return false;
-  }
-  if (!i2c1_xfer(NULL, 0u, ack, sizeof(ack))) {
-    return false;
-  }
-  return msp430_verify_frame(ack, sizeof(ack));
+  return msp_body(b05_off, sizeof(b05_off), ack, sizeof(ack));
 }
 
 bool msp430_keypad_poll(uint16_t *mask_out)
