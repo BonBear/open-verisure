@@ -21,7 +21,7 @@ from pyocd.flash.file_programmer import FileProgrammer
 
 TARGET = "efr32bg13p532f512gm48"
 SWD_HZ = 1_000_000
-SVK_VOLT = 4.5   # battery pack voltage (3x AA lithium)
+SVK_VOLT = 4.5   # battery pack voltage (6x AAA as 3S2P)
 SVK_OCP_A = 0.8  # boot inrush peaks at ~390 mA; 200 mA trips OCP
 
 OTII_PIPE = r"\\.\pipe\com.qoitech.otii3"
