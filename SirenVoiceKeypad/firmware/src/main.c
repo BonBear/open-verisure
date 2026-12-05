@@ -49,6 +49,12 @@
 #ifndef SVK_REPEAT_POLLS
 #define SVK_REPEAT_POLLS    4u     /* repeated identical key events: at most one uplink per 4 polls */
 #endif
+#ifndef SVK_DEEP_IDLE_ARM_MS
+#define SVK_DEEP_IDLE_ARM_MS  60000u /* after keypad init: polls with the scan stream left on */
+#endif
+#ifndef SVK_DEEP_IDLE_HOLD_MS
+#define SVK_DEEP_IDLE_HOLD_MS 25000u /* then stream off and no I2C, so the next event stays unread */
+#endif
 #ifndef SVK_NFC_SESSION_MS
 #define SVK_NFC_SESSION_MS  5000u  /* active NFC poll window after keypad wake or SWD request */
 #endif
@@ -193,6 +199,28 @@ static void backlight_keys_on(void)
   g_led_ok = ok ? 1u : 0u;
 }
 
+/* Deep idle entry, once after every successful keypad init (bench 2026-12-05, 7/7 cold boots:
+ * idle 1.44 mA -> 0.38-0.41 mA mean). Poll 02 every 500 ms with the scan stream left on for
+ * SVK_DEEP_IDLE_ARM_MS (the pending events keep a ~17 mA load on), then stop the stream and do no
+ * I2C for SVK_DEEP_IDLE_HOLD_MS (~26 mA load), and the read that follows drops the board into a
+ * flat deep idle state. Events are discarded meanwhile: reacting to them (uplinks, NFC/LED rail
+ * sessions) during this minute left the board at 1.44 mA on one of two cold boots, and stopping
+ * the stream at the first 0020 instead stays at 1.44 mA. */
+static void keypad_deep_idle_entry(void)
+{
+  const uint32_t t0 = svk_power_now_ticks();
+  const uint32_t arm_ticks = (uint32_t)(((uint64_t)SVK_DEEP_IDLE_ARM_MS * SVK_RTCC_HZ) / 1000u);
+  while ((svk_power_now_ticks() - t0) < arm_ticks) {
+    uint16_t discard = 0u;
+    (void)msp430_keypad_poll(&discard);
+    svk_power_sleep_ms(SVK_POLL_MS);
+  }
+  (void)msp430_keypad_scan_stream_off();
+  svk_power_sleep_ms(SVK_DEEP_IDLE_HOLD_MS);
+  uint16_t discard = 0u;
+  (void)msp430_keypad_poll(&discard);
+}
+
 static void delay_ms_approx(uint32_t ms)
 {
   /* Simple EM0 bring-up delay at 38 MHz (~11 cycles/iter with volatile loop). */
@@ -276,6 +304,9 @@ int main(void)
 
   /* Remainder of the 3 s EM0 SWD attach window. */
   delay_ms_approx(SVK_DEBUG_WINDOW_MS / 2u);
+  if (g_keypad_ok) {
+    keypad_deep_idle_entry();   /* ~85 s, keys are not reported meanwhile */
+  }
 
   uint16_t prev_mask = 0u;
   uint32_t hb_ticks  = 0u;
@@ -288,6 +319,9 @@ int main(void)
   for (;;) {
     if (!g_keypad_ok && hb_ticks == 0u) {   /* retry once per heartbeat: init busy-waits ~3.5 s */
       g_keypad_ok = msp430_keypad_init() ? 1u : 0u;
+      if (g_keypad_ok) {
+        keypad_deep_idle_entry();
+      }
     }
     uint16_t mask = 0u;
     if (g_keypad_ok && msp430_keypad_poll(&mask)) {
