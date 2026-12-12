@@ -19,13 +19,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -34,7 +33,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -46,6 +47,9 @@ import com.openverisure.alarm.crypto.KeyStoreManager
 import com.openverisure.alarm.network.CloudRelayClient
 import com.openverisure.alarm.ui.MainActivity
 import com.openverisure.alarm.ui.SafeBitmapDecoder
+import com.openverisure.alarm.ui.components.OpenShieldEmblem
+import com.openverisure.alarm.ui.theme.NordicColors
+import com.openverisure.alarm.ui.theme.NordicShieldTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -116,7 +120,7 @@ class AlarmFullScreenActivity : ComponentActivity() {
                     }
                 } else null
             }
-            MaterialTheme(colorScheme = darkColorScheme()) {
+            NordicShieldTheme {
                 FullScreenAlertContent(
                     title = current.title,
                     message = current.message,
@@ -154,28 +158,30 @@ private fun FullScreenAlertContent(
     onSilencePhone: () -> Unit,
     onOpenPanel: () -> Unit
 ) {
-    val bg = if (isFire) Color(0xFF7F1D1D) else Color(0xFF991B1B)
+    val bgTop = if (isFire) Color(0xFF991B1B) else Color(0xFF7F1D1D)
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(bg)
+            .background(Brush.verticalGradient(listOf(bgTop, NordicColors.MidnightBg)))
             .verticalScroll(rememberScrollState())
             .padding(28.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
+        OpenShieldEmblem(accentColor = NordicColors.StatusAlarm, pulsing = true, size = 104.dp)
+        Spacer(Modifier.height(18.dp))
         Text(
             text = if (isFire) "FIRE ALARM" else title.uppercase(),
             color = Color.White,
-            fontSize = 32.sp,
+            fontSize = 30.sp,
             fontWeight = FontWeight.Black,
             textAlign = TextAlign.Center
         )
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(12.dp))
         Text(
             text = message,
             color = Color(0xFFFEE2E2),
-            fontSize = 20.sp,
+            fontSize = 18.sp,
             textAlign = TextAlign.Center
         )
         if (snapshot != null) {
@@ -187,25 +193,28 @@ private fun FullScreenAlertContent(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(200.dp)
+                    .clip(RoundedCornerShape(14.dp))
                     .clipToBounds()
             )
         }
         Spacer(Modifier.height(32.dp))
         Button(
             onClick = onSilencePhone,
+            shape = RoundedCornerShape(16.dp),
             modifier = Modifier
                 .fillMaxWidth()
                 .height(60.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = bg)
+            colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = bgTop)
         ) {
             Text("SILENCE PHONE", fontSize = 18.sp, fontWeight = FontWeight.Bold)
         }
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(14.dp))
         OutlinedButton(
             onClick = onOpenPanel,
+            shape = RoundedCornerShape(16.dp),
             modifier = Modifier
                 .fillMaxWidth()
-                .height(56.dp),
+                .height(54.dp),
             colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White)
         ) {
             Text("OPEN ALARM PANEL / DISARM", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
