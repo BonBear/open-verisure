@@ -139,14 +139,24 @@ class MainActivity : FragmentActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
+        outState.putLong(STATE_PROCESS_TOKEN, PROCESS_TOKEN)
         outState.putBoolean(STATE_APP_LOCKED, isAppLocked)
+        outState.putLong(STATE_BACKGROUNDED_AT, backgroundedAtMs)
+        outState.putLong(STATE_SKIP_LOCK_UNTIL, skipAutoLockUntilMs)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val ks = KeyStoreManager.getInstance(applicationContext)
-        isAppLocked = savedInstanceState?.getBoolean(STATE_APP_LOCKED, ks.isAppLockEnabled())
-            ?: ks.isAppLockEnabled()
+        val sameProcess = savedInstanceState != null &&
+            savedInstanceState.getLong(STATE_PROCESS_TOKEN, 0L) == PROCESS_TOKEN
+        if (sameProcess) {
+            isAppLocked = savedInstanceState!!.getBoolean(STATE_APP_LOCKED, ks.isAppLockEnabled())
+            backgroundedAtMs = savedInstanceState.getLong(STATE_BACKGROUNDED_AT, 0L)
+            skipAutoLockUntilMs = savedInstanceState.getLong(STATE_SKIP_LOCK_UNTIL, 0L)
+        } else {
+            isAppLocked = ks.isAppLockEnabled()
+        }
         biometricAvailable = canUseBiometrics()
         applySecureWindowFlag(ks.isAppLockEnabled())
 
@@ -337,9 +347,13 @@ class MainActivity : FragmentActivity() {
     }
 
     companion object {
+        private val PROCESS_TOKEN: Long = java.security.SecureRandom().nextLong().let { if (it == 0L) 1L else it }
         private const val AUTO_LOCK_GRACE_MS = 5_000L
         private const val SYSTEM_DIALOG_GRACE_MS = 30_000L
+        private const val STATE_PROCESS_TOKEN = "state_process_token"
         private const val STATE_APP_LOCKED = "state_app_locked"
+        private const val STATE_BACKGROUNDED_AT = "state_backgrounded_at"
+        private const val STATE_SKIP_LOCK_UNTIL = "state_skip_lock_until"
     }
 }
 
