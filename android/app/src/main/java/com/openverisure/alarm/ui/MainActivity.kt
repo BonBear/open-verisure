@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Devices
@@ -42,10 +43,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -146,7 +149,7 @@ private fun AppScaffold(
     onRequestPostNotifications: () -> Unit,
     onTestAlarmSound: () -> Unit
 ) {
-    var tab by remember { mutableIntStateOf(0) }
+    var tab by rememberSaveable { mutableIntStateOf(0) }
 
     Scaffold(
         bottomBar = {
@@ -181,8 +184,8 @@ private fun AppScaffold(
         Column(modifier = Modifier.padding(innerPadding)) {
             when (tab) {
                 0 -> AlarmPanelTab(state, onRefresh, onArmHome, onArmAway, onDisarm, onSilence)
-                1 -> EventsScreen(state.events, state.decryptedImages, state.busy, onRefresh, onLoadImage)
-                2 -> DevicesScreen(state.devices, state.busy, onRefresh, onTakePicture, onChirpSiren)
+                1 -> EventsScreen(state.events, state.decryptedImages, state.busy, state.error, onRefresh, onLoadImage)
+                2 -> DevicesScreen(state.devices, state.busy, state.statusMessage, state.error, onRefresh, onTakePicture, onChirpSiren)
                 3 -> SetupTab(
                     state = state,
                     onImportPairing = onImportPairing,
@@ -253,6 +256,7 @@ private fun AlarmPanelTab(
             onValueChange = { if (it.length <= 8 && it.all(Char::isDigit)) pin = it },
             label = { Text("User PIN (for Disarm / Silence)") },
             visualTransformation = PasswordVisualTransformation(),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
         )

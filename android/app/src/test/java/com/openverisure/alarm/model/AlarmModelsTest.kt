@@ -23,13 +23,13 @@ class AlarmModelsTest {
               },
               "config": { "mode": "gateway" },
               "zones": [
-                { "id": "2JHL2KMX", "name": "Front Door", "effective_zone": "entry", "open": true, "battery_pct": 94, "rssi": -52 },
-                { "id": "2NCEKS3T", "name": "Hallway Cam", "effective_zone": "interior", "battery_pct": 88, "rssi": -58 },
-                { "id": "2S5F554X", "name": "Hallway Siren", "effective_zone": "disabled" }
+                { "id": "2JHL2KMX", "name": "Front Door", "type": "door", "effective_zone": "entry", "open": true, "battery_pct": 94, "rssi": -52 },
+                { "id": "2NCEKS3T", "name": "Hallway Cam", "type": "CAMERA", "effective_zone": "", "zone": "interior", "battery_pct": 88, "rssi": -58 },
+                { "id": "2S5F554X", "name": null, "effective_zone": null, "zone": "disabled" }
               ],
               "events": [
                 { "seq": 12, "uptime_sec": 3600, "type": "triggered", "device_id": "2JHL2KMX", "detail": "Front Door", "image_id": "cam_2NCE_0012" },
-                { "seq": 11, "uptime_sec": 3580, "type": "armed_away", "device_id": "", "detail": "Alice" }
+                { "seq": 11, "uptime_sec": 3580, "type": "armed_away", "device_id": "", "detail": "Alice", "image_id": null }
               ]
             }
         """.trimIndent()
@@ -48,16 +48,21 @@ class AlarmModelsTest {
         assertTrue(snap.devices[0].active)
         assertEquals(94, snap.devices[0].batteryPct)
         assertEquals("camera", snap.devices[1].kind)
+        assertEquals("interior", snap.devices[1].zone)
+        assertEquals("2S5F554X", snap.devices[2].name)
         assertEquals("siren", snap.devices[2].kind)
+        assertEquals("disabled", snap.devices[2].zone)
         assertFalse(snap.devices[2].active)
     }
 
     @Test
-    fun parseSnapshotHandlesEmptyJsonSafely() {
-        val snap = AlarmModels.parseSnapshot(JSONObject("{}"))
+    fun parseSnapshotHandlesEmptyJsonAndNullFieldsSafely() {
+        val raw = """{"status":{"state":null},"zones":[{"id":"DEV00001","name":null,"effective_zone":null}]}"""
+        val snap = AlarmModels.parseSnapshot(JSONObject(raw))
         assertEquals("disarmed", snap.state)
         assertEquals("gateway", snap.mode)
-        assertEquals(0, snap.events.size)
-        assertEquals(0, snap.devices.size)
+        assertEquals(1, snap.devices.size)
+        assertEquals("DEV00001", snap.devices[0].name)
+        assertEquals("perimeter", snap.devices[0].zone)
     }
 }

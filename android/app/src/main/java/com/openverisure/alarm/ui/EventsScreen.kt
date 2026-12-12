@@ -11,7 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -19,6 +19,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -31,6 +32,7 @@ fun EventsScreen(
     events: List<AlarmEventItem>,
     decryptedImages: Map<String, Bitmap>,
     busy: Boolean,
+    error: String?,
     onRefresh: () -> Unit,
     onLoadImage: (String) -> Unit
 ) {
@@ -55,6 +57,10 @@ fun EventsScreen(
             }
         }
 
+        error?.let {
+            Text(it, color = Color(0xFFF87171), style = MaterialTheme.typography.bodyMedium)
+        }
+
         if (events.isEmpty()) {
             Text(
                 "No alarm events loaded yet. Tap Refresh once paired with your gateway.",
@@ -66,10 +72,11 @@ fun EventsScreen(
                 modifier = Modifier.fillMaxSize(),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                items(events, key = { it.seq }) { ev ->
+                itemsIndexed(events, key = { idx, ev -> "${idx}_${ev.seq}" }) { _, ev ->
                     EventCard(
                         event = ev,
                         bitmap = ev.imageId?.let { decryptedImages[it] },
+                        busy = busy,
                         onLoadImage = onLoadImage
                     )
                 }
@@ -82,6 +89,7 @@ fun EventsScreen(
 private fun EventCard(
     event: AlarmEventItem,
     bitmap: Bitmap?,
+    busy: Boolean,
     onLoadImage: (String) -> Unit
 ) {
     val badgeColor = when (event.type.lowercase()) {
@@ -122,13 +130,14 @@ private fun EventCard(
                     Image(
                         bitmap = bitmap.asImageBitmap(),
                         contentDescription = "Decrypted camera snapshot",
-                        contentScale = ContentScale.FillWidth,
+                        contentScale = ContentScale.Fit,
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(200.dp)
+                            .clipToBounds()
                     )
                 } else {
-                    OutlinedButton(onClick = { onLoadImage(imgId) }) {
+                    OutlinedButton(onClick = { onLoadImage(imgId) }, enabled = !busy) {
                         Text("Decrypt & View Camera Picture")
                     }
                 }

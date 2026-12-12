@@ -2,7 +2,6 @@ package com.openverisure.alarm.ui
 
 import android.app.Application
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.google.firebase.messaging.FirebaseMessaging
@@ -11,6 +10,7 @@ import com.openverisure.alarm.crypto.E2eCrypto
 import com.openverisure.alarm.crypto.KeyStoreManager
 import com.openverisure.alarm.model.AlarmEventItem
 import com.openverisure.alarm.model.AlarmModels
+import com.openverisure.alarm.model.AlarmModels.optNonNullString
 import com.openverisure.alarm.model.SensorDeviceItem
 import com.openverisure.alarm.network.CloudRelayClient
 import kotlinx.coroutines.Dispatchers
@@ -101,6 +101,12 @@ class AlarmViewModel(application: Application) : AndroidViewModel(application) {
                     paired,
                     JSONObject().put("action", "get_status")
                 )
+                if (!reply.optBoolean("ok", true) || (reply.has("error") && !reply.isNull("error"))) {
+                    val errMsg = reply.optNonNullString("message")
+                        .ifEmpty { reply.optNonNullString("error", "Sync rejected") }
+                    _ui.update { it.copy(busy = false, error = errMsg) }
+                    return@launch
+                }
                 val snap = AlarmModels.parseSnapshot(reply)
                 _ui.update {
                     it.copy(
@@ -131,7 +137,13 @@ class AlarmViewModel(application: Application) : AndroidViewModel(application) {
                 if (pin.isNotEmpty()) cmd.put("pin", pin)
                 if (!deviceId.isNullOrEmpty()) cmd.put("device_id", deviceId)
                 val reply = CloudRelayClient(paired.cloudUrl).sendEncryptedCommand(keyStore, paired, cmd)
-                val newState = reply.optString("state", _ui.value.alarmState)
+                if (!reply.optBoolean("ok", true) || (reply.has("error") && !reply.isNull("error"))) {
+                    val errMsg = reply.optNonNullString("message")
+                        .ifEmpty { reply.optNonNullString("error", "Command '$action' rejected") }
+                    _ui.update { it.copy(busy = false, error = errMsg) }
+                    return@launch
+                }
+                val newState = reply.optNonNullString("state", _ui.value.alarmState)
                 _ui.update {
                     it.copy(
                         busy = false,
@@ -152,18 +164,26 @@ class AlarmViewModel(application: Application) : AndroidViewModel(application) {
             _ui.update { it.copy(busy = true, error = null) }
             try {
                 val jpegBytes = CloudRelayClient(paired.cloudUrl).fetchDecryptedImage(paired, imageId)
-                val bmp = BitmapFactory.decodeByteArray(jpegBytes, 0, jpegBytes.size)
-                    ?: throw IllegalStateException("Invalid JPEG image")
-                _ui.update {
-                    it.copy(
-                        busy = false,
-                        decryptedImages = it.decryptedImages + (imageId to bmp)
-                    )
+                val bmp = SafeBitmapDecoder.decodeBounded(jpegBytes)
+                    ?: throw IllegalStateException("Invalid or oversized JPEG image")
+                _ui.update { state ->
+                    val updated = LinkedHashMap<String, Bitmap>(state.decryptedImages)
+                    updated.remove(imageId)
+                    updated[imageId] = bmp
+                    while (updated.size > MAX_CACHED_BITMAPS) {
+                        val oldestKey = updated.keys.firstOrNull() ?: break
+                        updated.remove(oldestKey)
+                    }
+                    state.copy(busy = false, decryptedImages = updated)
                 }
             } catch (e: Exception) {
                 _ui.update { it.copy(busy = false, error = e.message ?: "Image decrypt failed") }
             }
         }
+    }
+
+    companion object {
+        private const val MAX_CACHED_BITMAPS = 8
     }
 
     fun triggerLocalAlarmTest() {

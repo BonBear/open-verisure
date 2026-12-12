@@ -15,7 +15,7 @@ Native Android client for the OpenVerisure standalone gateway (`868Receiver` + `
     when the phone is set to silent/vibrate) with pulsing vibration and `FullScreenIntent`.
   - `AlarmFullScreenActivity` wakes the lock screen with immediate **Silence Phone** and **Open
     Alarm Panel / Disarm** buttons.
-  - Built-in **Alerts** tab (`OnboardingPermissionsScreen`) guides the user through granting
+  - Built-in **Setup** tab (`OnboardingPermissionsScreen`) guides the user through granting
     `POST_NOTIFICATIONS`, `USE_FULL_SCREEN_INTENT`, `Bypass Do Not Disturb`, and `Ignore Battery
     Optimizations`, plus a **Test Breakthrough Alarm Sound** button.
 - **4-Tab Material 3 Dark UI (`ui/`):**

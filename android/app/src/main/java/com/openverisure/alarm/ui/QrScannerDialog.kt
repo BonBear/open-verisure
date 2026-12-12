@@ -20,7 +20,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
@@ -32,9 +31,11 @@ import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.common.InputImage
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * CameraX + ML Kit QR scanner dialog for scanning the gateway's local 2-minute pairing QR code.
+ * Unbinds camera use cases and closes the ML Kit scanner cleanly on both scan and dismiss.
  */
 @OptIn(ExperimentalGetImage::class)
 @Composable
@@ -42,13 +43,26 @@ fun QrScannerDialog(
     onQrScanned: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val executor = remember { Executors.newSingleThreadExecutor() }
     val delivered = remember { AtomicBoolean(false) }
+    val disposed = remember { AtomicBoolean(false) }
+    val providerRef = remember { AtomicReference<ProcessCameraProvider?>(null) }
+    val scanner = remember {
+        BarcodeScanning.getClient(
+            BarcodeScannerOptions.Builder()
+                .setBarcodeFormats(Barcode.FORMAT_QR_CODE)
+                .build()
+        )
+    }
 
     DisposableEffect(Unit) {
-        onDispose { executor.shutdown() }
+        onDispose {
+            disposed.set(true)
+            runCatching { providerRef.getAndSet(null)?.unbindAll() }
+            runCatching { scanner.close() }
+            executor.shutdownNow()
+        }
     }
 
     Dialog(onDismissRequest = onDismiss) {
@@ -64,35 +78,48 @@ fun QrScannerDialog(
                         val previewView = PreviewView(ctx)
                         val cameraProviderFuture = ProcessCameraProvider.getInstance(ctx)
                         cameraProviderFuture.addListener({
-                            val cameraProvider = cameraProviderFuture.get()
+                            if (disposed.get()) return@addListener
+                            val cameraProvider = runCatching { cameraProviderFuture.get() }.getOrNull()
+                            if (cameraProvider == null) {
+                                onDismiss()
+                                return@addListener
+                            }
+                            providerRef.set(cameraProvider)
                             val preview = Preview.Builder().build().also {
                                 it.surfaceProvider = previewView.surfaceProvider
                             }
-                            val scanner = BarcodeScanning.getClient(
-                                BarcodeScannerOptions.Builder()
-                                    .setBarcodeFormats(Barcode.FORMAT_QR_CODE)
-                                    .build()
-                            )
                             val analysis = ImageAnalysis.Builder()
                                 .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                                 .build()
                             analysis.setAnalyzer(executor) { imageProxy ->
-                                val mediaImage = imageProxy.image
-                                if (mediaImage == null || delivered.get()) {
+                                if (disposed.get() || delivered.get()) {
                                     imageProxy.close()
                                     return@setAnalyzer
                                 }
-                                val input = InputImage.fromMediaImage(
-                                    mediaImage,
-                                    imageProxy.imageInfo.rotationDegrees
-                                )
+                                val mediaImage = imageProxy.image
+                                if (mediaImage == null) {
+                                    imageProxy.close()
+                                    return@setAnalyzer
+                                }
+                                val input = try {
+                                    InputImage.fromMediaImage(
+                                        mediaImage,
+                                        imageProxy.imageInfo.rotationDegrees
+                                    )
+                                } catch (_: Exception) {
+                                    imageProxy.close()
+                                    return@setAnalyzer
+                                }
                                 scanner.process(input)
                                     .addOnSuccessListener { barcodes ->
                                         val raw = barcodes.firstOrNull()?.rawValue
-                                        if (!raw.isNullOrBlank() && delivered.compareAndSet(false, true)) {
+                                        if (!raw.isNullOrBlank() &&
+                                            !disposed.get() &&
+                                            delivered.compareAndSet(false, true)
+                                        ) {
                                             previewView.post {
-                                                cameraProvider.unbindAll()
-                                                onQrScanned(raw)
+                                                runCatching { providerRef.getAndSet(null)?.unbindAll() }
+                                                if (!disposed.get()) onQrScanned(raw)
                                             }
                                         }
                                     }
@@ -100,7 +127,7 @@ fun QrScannerDialog(
                                         imageProxy.close()
                                     }
                             }
-                            runCatching {
+                            val bound = runCatching {
                                 cameraProvider.unbindAll()
                                 cameraProvider.bindToLifecycle(
                                     lifecycleOwner,
@@ -108,6 +135,9 @@ fun QrScannerDialog(
                                     preview,
                                     analysis
                                 )
+                            }
+                            if (bound.isFailure && !disposed.get()) {
+                                onDismiss()
                             }
                         }, ContextCompat.getMainExecutor(ctx))
                         previewView

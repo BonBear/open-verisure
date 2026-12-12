@@ -4,7 +4,6 @@ import android.app.KeyguardManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
@@ -19,6 +18,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
@@ -33,6 +34,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -43,13 +45,40 @@ import androidx.compose.ui.unit.sp
 import com.openverisure.alarm.crypto.KeyStoreManager
 import com.openverisure.alarm.network.CloudRelayClient
 import com.openverisure.alarm.ui.MainActivity
+import com.openverisure.alarm.ui.SafeBitmapDecoder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
  * Lock-screen-breaking full-screen alert launched by `AlarmForegroundService` on critical alarms.
+ * Handles `onNewIntent()` so follow-up pushes carrying a newly captured `image_id` update live.
  */
 class AlarmFullScreenActivity : ComponentActivity() {
+
+    private data class AlertArgs(
+        val title: String,
+        val message: String,
+        val kind: String,
+        val imageId: String?
+    )
+
+    private var alertArgs by mutableStateOf(AlertArgs("SECURITY ALARM", "Alarm triggered", "intrusion", null))
+
+    private fun updateFromIntent(src: Intent?) {
+        if (src == null) return
+        alertArgs = AlertArgs(
+            title = src.getStringExtra(AlarmForegroundService.EXTRA_TITLE) ?: "SECURITY ALARM",
+            message = src.getStringExtra(AlarmForegroundService.EXTRA_MESSAGE) ?: "Alarm triggered",
+            kind = src.getStringExtra(AlarmForegroundService.EXTRA_KIND) ?: "intrusion",
+            imageId = src.getStringExtra(AlarmForegroundService.EXTRA_IMAGE_ID)
+        )
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        updateFromIntent(intent)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -67,32 +96,31 @@ class AlarmFullScreenActivity : ComponentActivity() {
             )
         }
 
-        val title = intent.getStringExtra(AlarmForegroundService.EXTRA_TITLE) ?: "SECURITY ALARM"
-        val message = intent.getStringExtra(AlarmForegroundService.EXTRA_MESSAGE) ?: "Alarm triggered"
-        val kind = intent.getStringExtra(AlarmForegroundService.EXTRA_KIND) ?: "intrusion"
-        val imageId = intent.getStringExtra(AlarmForegroundService.EXTRA_IMAGE_ID)
+        updateFromIntent(intent)
 
         setContent {
+            val current = alertArgs
             var snapshot by remember { mutableStateOf<Bitmap?>(null) }
-            LaunchedEffect(imageId) {
-                if (!imageId.isNullOrEmpty()) {
-                    val paired = KeyStoreManager.getInstance(applicationContext).loadPairing()
-                    if (paired != null && paired.cloudUrl.isNotEmpty()) {
-                        snapshot = withContext(Dispatchers.IO) {
+            LaunchedEffect(current.imageId) {
+                val imgId = current.imageId
+                snapshot = if (!imgId.isNullOrEmpty()) {
+                    withContext(Dispatchers.IO) {
+                        val paired = KeyStoreManager.getInstance(applicationContext).loadPairing()
+                        if (paired != null && paired.cloudUrl.isNotEmpty()) {
                             runCatching {
                                 val bytes = CloudRelayClient(paired.cloudUrl)
-                                    .fetchDecryptedImage(paired, imageId)
-                                BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                                    .fetchDecryptedImage(paired, imgId)
+                                SafeBitmapDecoder.decodeBounded(bytes)
                             }.getOrNull()
-                        }
+                        } else null
                     }
-                }
+                } else null
             }
             MaterialTheme(colorScheme = darkColorScheme()) {
                 FullScreenAlertContent(
-                    title = title,
-                    message = message,
-                    isFire = kind.equals("fire", ignoreCase = true),
+                    title = current.title,
+                    message = current.message,
+                    isFire = current.kind.equals("fire", ignoreCase = true),
                     snapshot = snapshot,
                     onSilencePhone = {
                         AlarmForegroundService.silence(this)
@@ -131,6 +159,7 @@ private fun FullScreenAlertContent(
         modifier = Modifier
             .fillMaxSize()
             .background(bg)
+            .verticalScroll(rememberScrollState())
             .padding(28.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
@@ -154,10 +183,11 @@ private fun FullScreenAlertContent(
             Image(
                 bitmap = snapshot.asImageBitmap(),
                 contentDescription = "Decrypted alarm camera picture",
-                contentScale = ContentScale.FillWidth,
+                contentScale = ContentScale.Fit,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(200.dp)
+                    .clipToBounds()
             )
         }
         Spacer(Modifier.height(32.dp))

@@ -9,7 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -26,6 +26,8 @@ import com.openverisure.alarm.model.SensorDeviceItem
 fun DevicesScreen(
     devices: List<SensorDeviceItem>,
     busy: Boolean,
+    statusMessage: String,
+    error: String?,
     onRefresh: () -> Unit,
     onTakePicture: (String) -> Unit,
     onChirpSiren: (String) -> Unit
@@ -51,6 +53,13 @@ fun DevicesScreen(
             }
         }
 
+        if (statusMessage.isNotEmpty()) {
+            Text(statusMessage, style = MaterialTheme.typography.bodySmall)
+        }
+        error?.let {
+            Text(it, color = Color(0xFFF87171), style = MaterialTheme.typography.bodyMedium)
+        }
+
         if (devices.isEmpty()) {
             Text(
                 "No sensors reported yet. Tap Refresh once paired with your gateway.",
@@ -62,7 +71,7 @@ fun DevicesScreen(
                 modifier = Modifier.fillMaxSize(),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                items(devices, key = { it.id }) { dev ->
+                itemsIndexed(devices, key = { idx, dev -> "${idx}_${dev.id}" }) { _, dev ->
                     DeviceCard(
                         device = dev,
                         busy = busy,
