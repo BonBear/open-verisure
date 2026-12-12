@@ -75,6 +75,8 @@ plain text, followed by AES-128 with a per-device key derived from one master ke
 ├── 868Receiver/          Gateway firmware (PlatformIO, ESP32-S2 / ESP32-S3) → 868Receiver/README.md
 ├── cloud/worker/         Zero-knowledge Cloudflare Worker + Durable Object
 │                         E2E relay and FCM v1 push bridge                 → cloud/worker/README.md
+├── android/              Native Android / Kotlin + Jetpack Compose alarm
+│                         app (E2E AES-256-GCM, USAGE_ALARM breakthrough)  → android/README.md
 ├── VerisureDoorSensor/   Door/window sensor firmware (SDCC, CC1110),
 │                         build_and_flash.py, docs                         → VerisureDoorSensor/README.md
 ├── MD_CAM/               Motion camera: CC1110 firmware, Blackfin program,
