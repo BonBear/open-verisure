@@ -18,6 +18,11 @@ Native Android client for the OpenVerisure standalone gateway (`868Receiver` + `
   - Built-in **Alerts** tab (`OnboardingPermissionsScreen`) guides the user through granting
     `POST_NOTIFICATIONS`, `USE_FULL_SCREEN_INTENT`, `Bypass Do Not Disturb`, and `Ignore Battery
     Optimizations`, plus a **Test Breakthrough Alarm Sound** button.
+- **4-Tab Material 3 Dark UI (`ui/`):**
+  - **Alarm:** Arm Home / Arm Away / Disarm / Silence Siren with PIN input, countdown, and LAN status.
+  - **Events:** Chronological event timeline with on-demand decryption and display of `MD_CAM` JPEGs (also displayed directly on `AlarmFullScreenActivity` when triggered).
+  - **Devices:** Discovered sensors (`GW-MC-SHOCK`, `MD_CAM`, `GW-SI`, `GW-SD3`, `GW-SVK`) with battery %, RSSI, zone badge, and quick **Request Picture** / **Chirp Test** actions.
+  - **Setup:** Guided critical-permission checklist (`POST_NOTIFICATIONS`, `USE_FULL_SCREEN_INTENT`, `Bypass DND`, `Ignore Battery Optimizations`), **Test Breakthrough Alarm Sound**, and CameraX + ML Kit **QR Code Scanner** (with manual JSON paste fallback).
 - **Local LAN Discovery (`network/LocalLanDiscovery.kt`):** Discovers `verisure-gateway.local`
   via Android NSD (mDNS).
 

@@ -1,6 +1,7 @@
 package com.openverisure.alarm.ui
 
 import android.Manifest
+import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -15,13 +16,17 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.NotificationsActive
-import androidx.compose.material.icons.filled.QrCode2
+import androidx.compose.material.icons.filled.Devices
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -43,15 +48,23 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import com.openverisure.alarm.network.LocalLanDiscovery
 
 class MainActivity : ComponentActivity() {
     private val vm: AlarmViewModel by viewModels()
     private var lanDiscovery: LocalLanDiscovery? = null
+    private var showQrScanner by mutableStateOf(false)
 
     private val notifPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
-    ) { /* UI refreshes automatically on resume */ }
+    ) { /* OnboardingPermissionsScreen refreshes on ON_RESUME */ }
+
+    private val cameraPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) showQrScanner = true
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -62,13 +75,27 @@ class MainActivity : ComponentActivity() {
         setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {
                 val state by vm.ui.collectAsState()
+                if (showQrScanner) {
+                    QrScannerDialog(
+                        onQrScanned = { raw ->
+                            showQrScanner = false
+                            vm.importPairingJson(raw)
+                        },
+                        onDismiss = { showQrScanner = false }
+                    )
+                }
                 AppScaffold(
                     state = state,
+                    onRefresh = { vm.refreshSnapshot() },
                     onArmHome = { vm.sendCommand("arm_home") },
                     onArmAway = { vm.sendCommand("arm_away") },
                     onDisarm = { pin -> vm.sendCommand("disarm", pin) },
                     onSilence = { pin -> vm.sendCommand("silence", pin) },
+                    onLoadImage = { imgId -> vm.loadEncryptedImage(imgId) },
+                    onTakePicture = { devId -> vm.sendCommand("take_picture", deviceId = devId) },
+                    onChirpSiren = { devId -> vm.sendCommand("siren_chirp", deviceId = devId) },
                     onImportPairing = { vm.importPairingJson(it) },
+                    onScanQr = { launchQrScanner() },
                     onUnpair = { vm.unpair() },
                     onRequestPostNotifications = {
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -78,6 +105,16 @@ class MainActivity : ComponentActivity() {
                     onTestAlarmSound = { vm.triggerLocalAlarmTest() }
                 )
             }
+        }
+    }
+
+    private fun launchQrScanner() {
+        val granted = ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) ==
+            PackageManager.PERMISSION_GRANTED
+        if (granted) {
+            showQrScanner = true
+        } else {
+            cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
         }
     }
 
@@ -95,11 +132,16 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun AppScaffold(
     state: AlarmUiState,
+    onRefresh: () -> Unit,
     onArmHome: () -> Unit,
     onArmAway: () -> Unit,
     onDisarm: (String) -> Unit,
     onSilence: (String) -> Unit,
+    onLoadImage: (String) -> Unit,
+    onTakePicture: (String) -> Unit,
+    onChirpSiren: (String) -> Unit,
     onImportPairing: (String) -> Unit,
+    onScanQr: () -> Unit,
     onUnpair: () -> Unit,
     onRequestPostNotifications: () -> Unit,
     onTestAlarmSound: () -> Unit
@@ -118,23 +160,37 @@ private fun AppScaffold(
                 NavigationBarItem(
                     selected = tab == 1,
                     onClick = { tab = 1 },
-                    icon = { Icon(Icons.Default.NotificationsActive, contentDescription = "Alerts") },
-                    label = { Text("Alerts") }
+                    icon = { Icon(Icons.Default.History, contentDescription = "Events") },
+                    label = { Text("Events") }
                 )
                 NavigationBarItem(
                     selected = tab == 2,
                     onClick = { tab = 2 },
-                    icon = { Icon(Icons.Default.QrCode2, contentDescription = "Pair") },
-                    label = { Text("Pairing") }
+                    icon = { Icon(Icons.Default.Devices, contentDescription = "Devices") },
+                    label = { Text("Devices") }
+                )
+                NavigationBarItem(
+                    selected = tab == 3,
+                    onClick = { tab = 3 },
+                    icon = { Icon(Icons.Default.Settings, contentDescription = "Setup") },
+                    label = { Text("Setup") }
                 )
             }
         }
     ) { innerPadding ->
         Column(modifier = Modifier.padding(innerPadding)) {
             when (tab) {
-                0 -> AlarmPanelTab(state, onArmHome, onArmAway, onDisarm, onSilence)
-                1 -> OnboardingPermissionsScreen(onRequestPostNotifications, onTestAlarmSound)
-                2 -> PairingTab(state, onImportPairing, onUnpair)
+                0 -> AlarmPanelTab(state, onRefresh, onArmHome, onArmAway, onDisarm, onSilence)
+                1 -> EventsScreen(state.events, state.decryptedImages, state.busy, onRefresh, onLoadImage)
+                2 -> DevicesScreen(state.devices, state.busy, onRefresh, onTakePicture, onChirpSiren)
+                3 -> SetupTab(
+                    state = state,
+                    onImportPairing = onImportPairing,
+                    onScanQr = onScanQr,
+                    onUnpair = onUnpair,
+                    onRequestPostNotifications = onRequestPostNotifications,
+                    onTestAlarmSound = onTestAlarmSound
+                )
             }
         }
     }
@@ -143,6 +199,7 @@ private fun AppScaffold(
 @Composable
 private fun AlarmPanelTab(
     state: AlarmUiState,
+    onRefresh: () -> Unit,
     onArmHome: () -> Unit,
     onArmAway: () -> Unit,
     onDisarm: (String) -> Unit,
@@ -162,12 +219,16 @@ private fun AlarmPanelTab(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Text("OpenVerisure Alarm", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("OpenVerisure Alarm", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            OutlinedButton(onClick = onRefresh, enabled = state.isPaired && !state.busy) { Text("Sync") }
+        }
 
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(18.dp)) {
                 Text(
-                    text = state.alarmState.uppercase(),
+                    text = state.alarmState.uppercase() +
+                        if (state.remainingSec > 0) " (${state.remainingSec}s)" else "",
                     color = badgeColor,
                     style = MaterialTheme.typography.headlineMedium,
                     fontWeight = FontWeight.Black
@@ -177,7 +238,7 @@ private fun AlarmPanelTab(
                     text = if (state.isPaired) {
                         "Gateway ${state.gatewayIdShort}… (Slot ${state.clientSlot})"
                     } else {
-                        "Not paired — open Pairing tab"
+                        "Not paired — open Setup tab"
                     },
                     style = MaterialTheme.typography.bodySmall
                 )
@@ -233,45 +294,59 @@ private fun AlarmPanelTab(
 }
 
 @Composable
-private fun PairingTab(
+private fun SetupTab(
     state: AlarmUiState,
     onImportPairing: (String) -> Unit,
-    onUnpair: () -> Unit
+    onScanQr: () -> Unit,
+    onUnpair: () -> Unit,
+    onRequestPostNotifications: () -> Unit,
+    onTestAlarmSound: () -> Unit
 ) {
     var rawJson by remember { mutableStateOf("") }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(16.dp),
+            .verticalScroll(rememberScrollState())
+            .padding(bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Text("Gateway Pairing", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-        Text(
-            "Open your gateway web portal on home Wi-Fi, generate a 2-minute pairing payload (POST /api/e2e/pair), and paste it below.",
-            style = MaterialTheme.typography.bodyMedium
-        )
-        OutlinedTextField(
-            value = rawJson,
-            onValueChange = { rawJson = it },
-            label = { Text("Pairing JSON payload") },
-            minLines = 4,
-            modifier = Modifier.fillMaxWidth()
-        )
-        Button(
-            onClick = { onImportPairing(rawJson); rawJson = "" },
-            enabled = rawJson.isNotBlank() && !state.busy,
-            modifier = Modifier.fillMaxWidth()
-        ) { Text("Pair & Save Keys in Android Keystore") }
+        OnboardingPermissionsScreen(onRequestPostNotifications, onTestAlarmSound)
+        HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
 
-        if (state.isPaired) {
-            OutlinedButton(
-                onClick = onUnpair,
+        Column(
+            modifier = Modifier.padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text("Gateway Pairing", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            Button(
+                onClick = onScanQr,
+                enabled = !state.busy,
                 modifier = Modifier.fillMaxWidth()
-            ) { Text("Unpair This Phone") }
-        }
-        state.error?.let {
-            Text(it, color = Color(0xFFF87171), style = MaterialTheme.typography.bodyMedium)
+            ) { Text("Scan Gateway QR Code") }
+
+            OutlinedTextField(
+                value = rawJson,
+                onValueChange = { rawJson = it },
+                label = { Text("Or paste pairing JSON payload") },
+                minLines = 3,
+                modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedButton(
+                onClick = { onImportPairing(rawJson); rawJson = "" },
+                enabled = rawJson.isNotBlank() && !state.busy,
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("Import JSON & Save Keys") }
+
+            if (state.isPaired) {
+                OutlinedButton(
+                    onClick = onUnpair,
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("Unpair This Phone") }
+            }
+            state.error?.let {
+                Text(it, color = Color(0xFFF87171), style = MaterialTheme.typography.bodyMedium)
+            }
         }
     }
 }

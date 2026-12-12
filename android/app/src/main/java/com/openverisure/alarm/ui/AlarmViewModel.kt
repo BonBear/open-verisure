@@ -1,12 +1,17 @@
 package com.openverisure.alarm.ui
 
 import android.app.Application
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.google.firebase.messaging.FirebaseMessaging
 import com.openverisure.alarm.alarm.AlarmForegroundService
 import com.openverisure.alarm.crypto.E2eCrypto
 import com.openverisure.alarm.crypto.KeyStoreManager
+import com.openverisure.alarm.model.AlarmEventItem
+import com.openverisure.alarm.model.AlarmModels
+import com.openverisure.alarm.model.SensorDeviceItem
 import com.openverisure.alarm.network.CloudRelayClient
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -21,8 +26,12 @@ data class AlarmUiState(
     val gatewayIdShort: String = "",
     val clientSlot: Int = 0,
     val alarmState: String = "disarmed",
+    val remainingSec: Int = 0,
     val statusMessage: String = "Ready",
     val lanHost: String? = null,
+    val events: List<AlarmEventItem> = emptyList(),
+    val devices: List<SensorDeviceItem> = emptyList(),
+    val decryptedImages: Map<String, Bitmap> = emptyMap(),
     val busy: Boolean = false,
     val error: String? = null
 )
@@ -78,7 +87,38 @@ class AlarmViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun sendCommand(action: String, pin: String = "") {
+    fun refreshSnapshot() {
+        val paired = keyStore.loadPairing()
+        if (paired == null || paired.cloudUrl.isEmpty()) {
+            _ui.update { it.copy(error = "Gateway not paired with a cloud relay URL") }
+            return
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            _ui.update { it.copy(busy = true, error = null) }
+            try {
+                val reply = CloudRelayClient(paired.cloudUrl).sendEncryptedCommand(
+                    keyStore,
+                    paired,
+                    JSONObject().put("action", "get_status")
+                )
+                val snap = AlarmModels.parseSnapshot(reply)
+                _ui.update {
+                    it.copy(
+                        busy = false,
+                        alarmState = snap.state,
+                        remainingSec = snap.remainingSec,
+                        events = snap.events,
+                        devices = snap.devices,
+                        statusMessage = "Synced (${snap.mode} mode)"
+                    )
+                }
+            } catch (e: Exception) {
+                _ui.update { it.copy(busy = false, error = e.message ?: "Sync failed") }
+            }
+        }
+    }
+
+    fun sendCommand(action: String, pin: String = "", deviceId: String? = null) {
         val paired = keyStore.loadPairing()
         if (paired == null || paired.cloudUrl.isEmpty()) {
             _ui.update { it.copy(error = "Gateway not paired with a cloud relay URL") }
@@ -89,6 +129,7 @@ class AlarmViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 val cmd = JSONObject().put("action", action)
                 if (pin.isNotEmpty()) cmd.put("pin", pin)
+                if (!deviceId.isNullOrEmpty()) cmd.put("device_id", deviceId)
                 val reply = CloudRelayClient(paired.cloudUrl).sendEncryptedCommand(keyStore, paired, cmd)
                 val newState = reply.optString("state", _ui.value.alarmState)
                 _ui.update {
@@ -100,6 +141,27 @@ class AlarmViewModel(application: Application) : AndroidViewModel(application) {
                 }
             } catch (e: Exception) {
                 _ui.update { it.copy(busy = false, error = e.message ?: "Command failed") }
+            }
+        }
+    }
+
+    fun loadEncryptedImage(imageId: String) {
+        val paired = keyStore.loadPairing() ?: return
+        if (paired.cloudUrl.isEmpty()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            _ui.update { it.copy(busy = true, error = null) }
+            try {
+                val jpegBytes = CloudRelayClient(paired.cloudUrl).fetchDecryptedImage(paired, imageId)
+                val bmp = BitmapFactory.decodeByteArray(jpegBytes, 0, jpegBytes.size)
+                    ?: throw IllegalStateException("Invalid JPEG image")
+                _ui.update {
+                    it.copy(
+                        busy = false,
+                        decryptedImages = it.decryptedImages + (imageId to bmp)
+                    )
+                }
+            } catch (e: Exception) {
+                _ui.update { it.copy(busy = false, error = e.message ?: "Image decrypt failed") }
             }
         }
     }
