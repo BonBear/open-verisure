@@ -20,7 +20,7 @@ it into **Home Assistant** through an **ESP32-S2 + CC1101 gateway**: local, no c
 
 | Component | Folder | Hardware | Status |
 | :--- | :--- | :--- | :--- |
-| **Gateway** | [`868Receiver/`](868Receiver/README.md) | LOLIN S2 Mini (ESP32-S2) + CC1101 868 MHz | ✅ Working: decrypts sensors, MQTT auto-discovery, 4-tab web portal, camera/siren/smoke downlink, cross-room alarm, picture reassembly |
+| **Gateway** | [`868Receiver/`](868Receiver/README.md) | LOLIN S2 Mini (ESP32-S2) or ESP32-S3 + CC1101 868 MHz | ✅ Working: decrypts sensors, standalone `AlarmEngine`, MQTT/HA `alarm_control_panel` & auto-discovery, 4-tab web portal, camera/siren/smoke downlink, cross-room alarm, picture reassembly, E2E AES-256-GCM crypto |
 | **Door / window sensor** | [`VerisureDoorSensor/`](VerisureDoorSensor/README.md) | Verisure `GW-MC-SHOCK`, TI CC1110F32 | ✅ Working: contact, shock, tamper, battery; PM2 sleep (HS RC 0.5 s tick), events verified |
 | **Motion camera** | [`MD_CAM/`](MD_CAM/README.md) | Verisure `GW MD CAM2`: CC1110F32 + Blackfin BF512 + OV7955 + IR flash + PIR | ✅ Working: alarm pictures, deltas, IR flash in the dark, PM2 sleep; e2e verified |
 | **Siren** | [`SIREN/`](SIREN/README.md) | Verisure `GW-SI`: TI MSP430F149 + CC1101 (26 MHz) + OKI L22901-707 | ✅ Working: RF telemetry, downlink `0xA0`/`0xA1`, 6 HA tones (`alarm`, `ding_dong`, `chime`, `double_beep`, `beep`, `tone`), optional CC1101 WOR ~1 s "Fast Wake (Doorbell)" mode (`~21 µA` WOR / `7.6 µA` SPWD), full-volume `CN2` piezo horn + `P1.7` HV boost bench-verified |
@@ -72,7 +72,9 @@ plain text, followed by AES-128 with a per-device key derived from one master ke
 ## Repository structure
 
 ```text
-├── 868Receiver/          Gateway firmware (PlatformIO, ESP32-S2)          → 868Receiver/README.md
+├── 868Receiver/          Gateway firmware (PlatformIO, ESP32-S2 / ESP32-S3) → 868Receiver/README.md
+├── cloud/worker/         Zero-knowledge Cloudflare Worker + Durable Object
+│                         E2E relay and FCM v1 push bridge                 → cloud/worker/README.md
 ├── VerisureDoorSensor/   Door/window sensor firmware (SDCC, CC1110),
 │                         build_and_flash.py, docs                         → VerisureDoorSensor/README.md
 ├── MD_CAM/               Motion camera: CC1110 firmware, Blackfin program,

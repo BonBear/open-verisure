@@ -1345,8 +1345,14 @@ bool radioTaskStart(bool online, bool online2) {
     g_radioStatus.online = online;
     s_mod[1].online = online2;
     g_radioStatus2.online = online2;
+#if defined(CONFIG_FREERTOS_NUMBER_OF_CORES) && CONFIG_FREERTOS_NUMBER_OF_CORES > 1 && !defined(HOST_TEST)
+    // Pin radio task to Core 1 on dual-core chips (ESP32-S3) so Wi-Fi/TLS on Core 0 cannot add jitter.
+    TaskHandle_t t = xTaskCreateStaticPinnedToCore(radioTaskMain, "radio", sizeof(s_taskStack) / sizeof(StackType_t),
+                                                   nullptr, RADIO_TASK_PRIO, s_taskStack, &s_taskTcb, 1);
+#else
     TaskHandle_t t = xTaskCreateStatic(radioTaskMain, "radio", sizeof(s_taskStack) / sizeof(StackType_t),
                                        nullptr, RADIO_TASK_PRIO, s_taskStack, &s_taskTcb);
+#endif
     if (!t) {
         s_mod[0].online = s_mod[1].online = false;
         g_radioStatus.online = false;

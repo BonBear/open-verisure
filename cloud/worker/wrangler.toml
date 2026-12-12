@@ -1,0 +1,21 @@
+name = "openverisure-relay"
+main = "src/index.ts"
+compatibility_date = "2025-02-01"
+
+[vars]
+OFFLINE_TIMEOUT_MS = "180000"
+IMAGE_TTL_MS = "86400000"
+CMD_TIMEOUT_MS = "10000"
+
+[[durable_objects.bindings]]
+name = "GATEWAY_HUB"
+class_name = "GatewayHub"
+
+# SQLite-backed Durable Objects are supported on Cloudflare's Free Tier as well as Paid plans.
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["GatewayHub"]
+
+# Secrets (set via `wrangler secret put`, NEVER commit):
+#   wrangler secret put FCM_SERVICE_ACCOUNT_JSON
+#   wrangler secret put RELAY_PROVISION_SECRET   # optional: restricts which gateways may register

@@ -36,6 +36,27 @@
 
 #include <stdint.h>
 
+#if defined(CONFIG_IDF_TARGET_ESP32S3)
+/** @brief SPI Clock Pin on ESP32-S3 (ADC1_CH6, non-strapping, avoids Flash/OPI PSRAM 26..37 & USB 19..20) */
+#define CC1101_PIN_SCK   7
+#define PIN_SCK          CC1101_PIN_SCK
+
+/** @brief SPI Master In Slave Out Pin on ESP32-S3 (ADC1_CH8, non-strapping) */
+#define CC1101_PIN_MISO  9
+#define PIN_MISO         CC1101_PIN_MISO
+
+/** @brief SPI Master Out Slave In Pin on ESP32-S3 (ADC1_CH4, non-strapping) */
+#define CC1101_PIN_MOSI  5
+#define PIN_MOSI         CC1101_PIN_MOSI
+
+/** @brief SPI Chip Select Pin for main CC1101 on ESP32-S3 (ADC1_CH9, non-strapping) */
+#define CC1101_PIN_CS    10
+#define PIN_CS           CC1101_PIN_CS
+
+/** @brief SPI Chip Select Pin for picture-channel CC1101 on ESP32-S3 (ADC1_CH3, non-strapping) */
+#define CC1101_PIN_CS2   4
+#define PIN_CS2          CC1101_PIN_CS2
+#else
 /** @brief SPI Clock Pin on ESP32-S2 (ADC1 Domain, isolated from Wi-Fi) */
 #define CC1101_PIN_SCK   7
 #define PIN_SCK          CC1101_PIN_SCK
@@ -55,3 +76,4 @@
 /** @brief SPI Chip Select Pin for picture-channel CC1101 on ESP32-S2 (ADC1_CH1, not a strapping pin) */
 #define CC1101_PIN_CS2   2
 #define PIN_CS2          CC1101_PIN_CS2
+#endif
