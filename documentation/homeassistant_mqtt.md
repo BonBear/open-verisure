@@ -48,8 +48,12 @@ verisure/
     smoke/fast_wake/set      <-- smoke detector WOR fast-wake switch (ON / OFF)
     smoke/language/set       <-- smoke detector IC301 voice language (0..15 or name, persisted in NVS, default Swedish)
   alarm/
-    set                      <-- alarm on/off for the cameras
-    state                    <-- current alarm state
+    set                      <-- legacy camera alarm on/off (honored in external mode only)
+    state                    <-- current camera alarm state (ON / OFF, retained)
+    panel/
+      set                    <-- standalone alarm command (DISARM, ARM_HOME, ARM_AWAY, TRIGGER, or JSON with code)
+      state                  <-- standalone alarm state (disarmed, arming, armed_home, armed_away, pending, triggered)
+      attributes             <-- JSON attributes (mode, trigger_kind, trigger_device, changed_by, remaining_sec, siren_active, users_configured)
   gateway/
     state                    <-- gateway diagnostics
 homeassistant/
@@ -63,7 +67,8 @@ homeassistant/
   button/verisure_<deviceId>_smoke_stop/config     <-- "Stop / Mute" button (smoke detector only)
   button/verisure_<deviceId>_smoke_chirp/config    <-- "Chirp Test" button (smoke detector only)
   select/verisure_<deviceId>_smoke_language/config <-- "Voice Language" select 0..15 (smoke detector only)
-  switch/verisure_gateway_alarm/config             <-- "Alarm (cameras)" switch
+  alarm_control_panel/verisure_gateway_alarm_panel/config <-- "Verisure Alarm" panel (gateway mode)
+  switch/verisure_gateway_alarm/config             <-- "Alarm (cameras)" switch (external mode only; cleared in gateway mode)
   sensor/verisure_gateway_<key>/config             <-- gateway diagnostics
 ```
 
@@ -152,7 +157,8 @@ Example `verisure/3EA8W6D6/smoke/play/set` payloads:
 
 | Entity | Platform | Description |
 | :--- | :---: | :--- |
-| **Alarm (cameras)** | `switch` | Alarm state the cameras get (`alarm/set`; also takes alarm panel states such as `armed_away`, `disarmed`) |
+| **Verisure Alarm** | `alarm_control_panel` | Standalone gateway alarm engine (`alarm/panel/state`, `alarm/panel/set`, `alarm/panel/attributes`); supports `arm_home`, `arm_away`, `disarm`, `trigger` and optional user PIN codes (`REMOTE_CODE`) |
+| **Alarm (cameras)** | `switch` | Legacy camera alarm switch (`alarm/set`, `alarm/state`); advertised and honored only when `alarm_mode` is set to `external` |
 | **Radio Noise Floor**, **Packets Received**, **Active Sensors** | `sensor` | Diagnostics from `verisure/gateway/state` |
 
 #### Gateway diagnostics
@@ -233,6 +239,11 @@ Access: every endpoint except `GET /api/replay` needs the web portal password (H
 * **`POST /api/picture?id=<ID>&cmd=D1..D6`:** Queues a picture request for a camera, like `picture/set` over MQTT (the camera's card on the web page uses it).
 * **`POST /api/siren?id=<ID>&state=ON|OFF[&tone=...][&duration=0..180]`:** Queues a siren command (and triggers a WOR wake burst when Fast Wake is enabled).
 * **`POST /api/smoke?id=<ID>&action=play|chirp|stop|language|fast_wake[&sound=...][&repeats=1..60][&interval=1..60][&language=...][&state=ON|OFF]`:** Controls a `GW-SD3` smoke detector (play tone/voice, chirp, stop/mute, set persistent voice language `0..15`, or toggle WOR Fast Wake).
+* **`GET /api/alarm`:** Returns the standalone alarm engine status, configuration (`mode`, `exit_delay`, `entry_delay`, `siren_duration`, `auto_rearm`, `beep_home`, `beep_away`), sensor zones, configured user names/slots (never PIN salts or hashes), and the 32-entry recent event ring buffer.
+* **`POST /api/alarm`:** Executes an alarm command (`{"action":"arm_home"|"arm_away"|"disarm"|"silence"|"trigger","pin":"..."}`). Enforces user PINs (4–8 digits, salted SHA-256, 5-fail / 30 s lockout) on `disarm` and `silence` once at least one user is configured.
+* **`POST /api/alarm/config`:** Updates alarm engine mode (`gateway` or `external`; switching to `external` returns `409` unless disarmed) and timer/siren/beep settings.
+* **`POST /api/alarm/zone`:** Sets a sensor's friendly name and zone type (`perimeter`, `entry`, `interior`, `24h`, `disabled`).
+* **`POST /api/alarm/user`:** Adds/updates (`{"slot":0..7,"name":"...","pin":"1234"}`) or removes (`{"slot":0..7,"delete":1}`) a named user PIN slot.
 * **`POST /api/ota`:** Firmware update over HTTP (raw `.bin` body, optional `X-OTA-MD5` header).
 * **`POST /api/save`:** Persists Wi-Fi SSID, password, MQTT broker host, port, credentials, topic prefix, and Master Key into ESP32-S2 NVS (Non-Volatile Storage). An empty password or key field keeps the saved value (they are never sent to the browser), except that a new MQTT host with an empty MQTT password drops the stored one (it is never sent to another broker); a new SSID with an empty password is an open network. `portal_pass` (8-64 characters) sets the web portal password; it is required on the first save in the setup access point.
 * **`POST /api/reboot`:** Triggers a software restart of the gateway.

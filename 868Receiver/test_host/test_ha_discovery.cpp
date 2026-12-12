@@ -751,3 +751,28 @@ TEST(ha_svk_discovery_and_state_payload) {
     String camPl = haDiscoveryBuildPayload("2NCEKS3T", haDiscoveryGetMotionSensorEntityDef(0), "verisure", false, true);
     CHECK(strstr(camPl.c_str(), "GW MD CAM2") != nullptr);
 }
+
+TEST(ha_discovery_alarm_control_panel_payload_and_size) {
+    String topic = haDiscoveryBuildAlarmPanelTopic();
+    CHECK_STR(topic.c_str(), "homeassistant/alarm_control_panel/verisure_gateway_alarm_panel/config");
+
+    String plNoPin = haDiscoveryBuildAlarmPanelPayload("home/verisure", false);
+    CHECK(topic.length() + plNoPin.length() + 10 < MQTT_BUFFER);
+    CHECK(plNoPin.length() < 900U);
+    Json j0(plNoPin.c_str());
+    REQUIRE(j0.ok);
+    CHECK_STR(j0.get("name"), "Verisure Alarm");
+    CHECK_STR(j0.get("unique_id"), "verisure_gateway_alarm_panel");
+    CHECK_STR(j0.get("state_topic"), "home/verisure/alarm/panel/state");
+    CHECK_STR(j0.get("command_topic"), "home/verisure/alarm/panel/set");
+    CHECK_STR(j0.get("json_attributes_topic"), "home/verisure/alarm/panel/attributes");
+    CHECK_STR(j0.get("code_arm_required"), "false");
+    CHECK_STR(j0.get("code_disarm_required"), "false");
+
+    String plWithPin = haDiscoveryBuildAlarmPanelPayload("verisure", true);
+    CHECK(plWithPin.length() < 900U);
+    Json j1(plWithPin.c_str());
+    REQUIRE(j1.ok);
+    CHECK_STR(j1.get("code_disarm_required"), "true");
+    CHECK_STR(j1.get("code"), "REMOTE_CODE");
+}

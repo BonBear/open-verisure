@@ -12,6 +12,7 @@
 #include "duty_cycle.h"
 #include "radio_task.h"
 #include "portal_util.h"
+#include "alarm_engine.h"
 #include <WiFi.h>
 #include <PubSubClient.h>
 #include <GuardedSocket.h>   // gwsWriteBounded (lib/GuardedWebServer)
@@ -228,10 +229,48 @@ static String gatewayDeviceJson() {
     return "\"device\":{\"identifiers\":[\"verisure_gateway\"],\"name\":\"Verisure 868 Gateway\"}";
 }
 
-static void publishAlarmState() {
+static String mqttJsonEscape(const char* s) {
+    String out;
+    if (!s) return out;
+    for (size_t i = 0; s[i] != '\0'; i++) {
+        char c = s[i];
+        if (c == '"' || c == '\\') { out += '\\'; out += c; }
+        else if ((unsigned char)c < 0x20) { char b[7]; snprintf(b, sizeof(b), "\\u%04x", (unsigned char)c); out += b; }
+        else out += c;
+    }
+    return out;
+}
+
+static void publishLegacyAlarmState() {
     const GatewayConfig& cfg = ConfigManager::get();
     String t = String(cfg.mqttTopic) + "/alarm/state";
     s_mqttClient.publish(t.c_str(), downlinkArmed() ? "ON" : "OFF", true);
+}
+
+static void publishAlarmPanelState() {
+    const GatewayConfig& cfg = ConfigManager::get();
+    AlarmStatus st = {};
+    alarmEngineGetStatus((uint32_t)millis(), &st);
+
+    String stTopic = String(cfg.mqttTopic) + "/alarm/panel/state";
+    s_mqttClient.publish(stTopic.c_str(), alarmStateName(st.state), true);
+
+    String attrTopic = String(cfg.mqttTopic) + "/alarm/panel/attributes";
+    String attr = "{";
+    attr += "\"mode\":\"" + String(alarmModeName(st.mode)) + "\",";
+    attr += "\"trigger_kind\":\"" + String(alarmTriggerName(st.triggerKind)) + "\",";
+    attr += "\"trigger_device\":\"" + mqttJsonEscape(st.triggerDeviceId) + "\",";
+    attr += "\"changed_by\":\"" + mqttJsonEscape(st.changedBy) + "\",";
+    attr += "\"remaining_sec\":" + String((unsigned)st.remainingSec) + ",";
+    attr += "\"siren_active\":" + String(st.sirenActive ? "true" : "false") + ",";
+    attr += "\"users_configured\":" + String(st.userCount > 0 ? "true" : "false");
+    attr += "}";
+    s_mqttClient.publish(attrTopic.c_str(), attr.c_str(), true);
+}
+
+static void publishAlarmState() {
+    publishLegacyAlarmState();
+    publishAlarmPanelState();
 }
 
 void mqttPublishAlarmState() {
@@ -242,16 +281,32 @@ void mqttPublishAlarmState() {
  *  takes Home Assistant alarm_control_panel states (armed_*, triggered, disarmed). */
 static void publishAlarmDiscovery(const char* baseTopic) {
     String b(baseTopic);
-    String p = "{";
-    p += "\"name\":\"Alarm (cameras)\",";
-    p += "\"unique_id\":\"verisure_gateway_alarm\",";
-    p += "\"icon\":\"mdi:shield-home\",";
-    p += "\"command_topic\":\"" + b + "/alarm/set\",";
-    p += "\"state_topic\":\"" + b + "/alarm/state\",";
-    p += "\"availability_topic\":\"" + b + "/status\",";
-    p += gatewayDeviceJson();
-    p += "}";
-    s_mqttClient.publish("homeassistant/switch/verisure_gateway_alarm/config", p.c_str(), true);
+    const bool isExternal = (alarmEngineGetConfig().mode == ALARM_MODE_EXTERNAL);
+    if (isExternal) {
+        String p = "{";
+        p += "\"name\":\"Alarm (cameras)\",";
+        p += "\"unique_id\":\"verisure_gateway_alarm\",";
+        p += "\"icon\":\"mdi:shield-home\",";
+        p += "\"command_topic\":\"" + b + "/alarm/set\",";
+        p += "\"state_topic\":\"" + b + "/alarm/state\",";
+        p += "\"availability_topic\":\"" + b + "/status\",";
+        p += gatewayDeviceJson();
+        p += "}";
+        s_mqttClient.publish("homeassistant/switch/verisure_gateway_alarm/config", p.c_str(), true);
+    } else {
+        s_mqttClient.publish("homeassistant/switch/verisure_gateway_alarm/config", "", true);
+    }
+
+    String panelTopic = haDiscoveryBuildAlarmPanelTopic();
+    String panelPayload = haDiscoveryBuildAlarmPanelPayload(baseTopic, alarmEngineUserCount() > 0);
+    s_mqttClient.publish(panelTopic.c_str(), panelPayload.c_str(), true);
+}
+
+void mqttRepublishAlarmDiscovery() {
+    if (!s_mqttClient.connected()) return;
+    const GatewayConfig& cfg = ConfigManager::get();
+    publishAlarmDiscovery(cfg.mqttTopic);
+    publishAlarmState();
 }
 
 /** Button on a camera device that takes a picture (sent with the camera's next poll):
@@ -338,11 +393,47 @@ static void onMqttMessage(char* topic, byte* payload, unsigned int len) {
     String rest = t.substring(base.length());
 
     if (rest == "alarm/set") {
+        if (alarmEngineGetConfig().mode != ALARM_MODE_EXTERNAL) {
+            Serial.println("[Downlink] Ignoring legacy alarm/set in gateway mode (use alarm/panel/set or switch to external mode)");
+            return;
+        }
         int a = parseAlarmPayload(v);
         if (a < 0) return;
         downlinkSetArmed(a == 1);
-        publishAlarmState();
+        publishLegacyAlarmState();
         Serial.printf("[Downlink] Alarm %s (MQTT \"%s\")\n", a ? "ARMED" : "DISARMED", v.c_str());
+        return;
+    }
+    if (rest == "alarm/panel/set") {
+        String cmdStr;
+        String code;
+        if (v.length() > 0 && v[0] == '{') {
+            cmdStr = jsonGetString(v, "command");
+            if (cmdStr.length() == 0) cmdStr = jsonGetString(v, "action");
+            code = jsonGetString(v, "code");
+            if (code.length() == 0) code = jsonGetString(v, "pin");
+        } else {
+            cmdStr = v;
+        }
+        cmdStr.trim();
+        cmdStr.toLowerCase();
+        AlarmCommand cmd;
+        if (cmdStr == "disarm") cmd = ACMD_DISARM;
+        else if (cmdStr == "arm_home") cmd = ACMD_ARM_HOME;
+        else if (cmdStr == "arm_away") cmd = ACMD_ARM_AWAY;
+        else if (cmdStr == "trigger") cmd = ACMD_TRIGGER;
+        else if (cmdStr == "silence" || cmdStr == "silence_siren") cmd = ACMD_SILENCE_SIREN;
+        else return;
+
+        AlarmActions act = {};
+        const AlarmCmdResult res = alarmEngineCommand(
+            cmd, code.length() ? code.c_str() : nullptr, "mqtt", (uint32_t)millis(), &act, true);
+        if (res == ACMD_OK) {
+            alarmApplyActions(act);
+            Serial.printf("[Alarm] Panel command %s via MQTT -> OK\n", cmdStr.c_str());
+        } else {
+            Serial.printf("[Alarm] Panel command %s via MQTT rejected (%d)\n", cmdStr.c_str(), (int)res);
+        }
         return;
     }
     const String suffix = "/picture/set";
@@ -857,6 +948,7 @@ static void checkMqttConnection() {
         publishAlarmDiscovery(cfg.mqttTopic);
         publishAlarmState();
         String alarmSet = String(cfg.mqttTopic) + "/alarm/set";
+        String alarmPanelSet = String(cfg.mqttTopic) + "/alarm/panel/set";
         String pictureSet = String(cfg.mqttTopic) + "/+/picture/set";
         String sirenSet = String(cfg.mqttTopic) + "/+/siren/set";
         String sirenFwSet = String(cfg.mqttTopic) + "/+/siren/fast_wake/set";
@@ -865,6 +957,7 @@ static void checkMqttConnection() {
         String smokeFwSet = String(cfg.mqttTopic) + "/+/smoke/fast_wake/set";
         String smokeLangSet = String(cfg.mqttTopic) + "/+/smoke/language/set";
         s_mqttClient.subscribe(alarmSet.c_str());
+        s_mqttClient.subscribe(alarmPanelSet.c_str());
         s_mqttClient.subscribe(pictureSet.c_str());
         s_mqttClient.subscribe(sirenSet.c_str());
         s_mqttClient.subscribe(sirenFwSet.c_str());

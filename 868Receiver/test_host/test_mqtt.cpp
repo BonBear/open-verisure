@@ -9,6 +9,9 @@
 
 #include <Preferences.h>
 #include "test.h"
+#include "alarm_engine.h"
+#define alarmApplyActions mq_alarmApplyActions
+void mq_alarmApplyActions(const AlarmActions& act);
 #include "mqtt_manager.cpp"
 #include "duty_cycle.h"
 #include <string>
@@ -42,6 +45,7 @@ const char* const SMK = "5MKE0001";    // smoke detector ID
 void setup(const char* base = "verisure") {
     hostNvsWipe();                     // downlinkInit() restores the persisted armed state
     downlinkInit();
+    alarmEngineInit(0);
     dutyCycleInit();
     ConfigManager::setMqtt("", 1883, "", "", base);
     s_mqttClient.published.clear();
@@ -106,12 +110,24 @@ Siren siren(const std::string& payload) {
 
 }  // namespace
 
+void mq_alarmApplyActions(const AlarmActions& act) {
+    if (act.setCamerasArmed) downlinkSetArmed(act.camerasArmed);
+    if (act.publishMqttState || act.stateChanged) publishAlarmState();
+}
+
+static void setupExternal(const char* base = "verisure") {
+    setup(base);
+    AlarmConfig acfg = alarmEngineGetConfig();
+    acfg.mode = ALARM_MODE_EXTERNAL;
+    REQUIRE(alarmEngineSetConfig(acfg));
+}
+
 /* ---- alarm/set ------------------------------------------------------------------------------- */
 
 TEST(mqtt_alarm_arm_and_disarm_payloads) {
     const char* const arm[] = {"ON", "armed_home", "armed_away", "armed_night", "armed", "triggered"};
     for (const char* p : arm) {
-        setup();
+        setupExternal();
         msg("verisure/alarm/set", p);
         CHECK(downlinkArmed());
         REQUIRE(s_mqttClient.published.size() == 1);
@@ -121,7 +137,7 @@ TEST(mqtt_alarm_arm_and_disarm_payloads) {
     }
     const char* const disarm[] = {"OFF", "disarmed"};
     for (const char* p : disarm) {
-        setup();
+        setupExternal();
         downlinkSetArmed(true);
         msg("verisure/alarm/set", p);
         CHECK(!downlinkArmed());
@@ -131,10 +147,10 @@ TEST(mqtt_alarm_arm_and_disarm_payloads) {
 }
 
 TEST(mqtt_alarm_payload_is_trimmed) {
-    setup();
+    setupExternal();
     msg("verisure/alarm/set", " \tON\r\n");
     CHECK(downlinkArmed());
-    setup();
+    setupExternal();
     downlinkSetArmed(true);
     msg("verisure/alarm/set", "  OFF  ");
     CHECK(!downlinkArmed());
@@ -144,11 +160,11 @@ TEST(mqtt_alarm_unknown_payload_changes_nothing) {
     const char* const bad[] = {"", "on", "off", "Off", "arming", "pending", "ARMED", "disarm", "1", "0",
                                "ON ON", "{\"state\":\"ON\"}", "disarmed_x", "OFFx", "triggered_x_"};
     for (const char* p : bad) {
-        setup();
+        setupExternal();
         msg("verisure/alarm/set", p);
         CHECK(!downlinkArmed());
         CHECK(s_mqttClient.published.empty());
-        setup();
+        setupExternal();
         downlinkSetArmed(true);
         s_mqttClient.published.clear();
         msg("verisure/alarm/set", p);
@@ -186,7 +202,7 @@ TEST(mqtt_picture_and_siren_topics_with_wrong_prefix_queue_nothing) {
 }
 
 TEST(mqtt_custom_multi_level_base_topic) {
-    setup("home/verisure");
+    setupExternal("home/verisure");
     msg("home/verisure/alarm/set", "ON");
     CHECK(downlinkArmed());
     REQUIRE(s_mqttClient.published.size() == 1);
@@ -198,11 +214,11 @@ TEST(mqtt_custom_multi_level_base_topic) {
 }
 
 TEST(mqtt_payload_length_limit_128) {
-    setup();
+    setupExternal();
     std::string ok = "ON" + std::string(126, ' ');            // 128 bytes, trims to ON
     msg("verisure/alarm/set", ok);
     CHECK(downlinkArmed());
-    setup();
+    setupExternal();
     std::string tooLong = "ON" + std::string(127, ' ');       // 129 bytes
     msg("verisure/alarm/set", tooLong);
     CHECK(!downlinkArmed());
@@ -872,4 +888,71 @@ TEST(mqtt_svk_discovery_and_reannounce) {
     CHECK(clearedKeypadStatus);
 
     PubSubClient::hostReset();
+}
+
+TEST(mqtt_alarm_panel_set_plain_and_json_with_pin) {
+    setup();
+    REQUIRE(alarmEngineSetUser(0, "Alice", "1234"));
+
+    // Plain ARM_HOME
+    msg("verisure/alarm/panel/set", "ARM_HOME");
+    CHECK(downlinkArmed());
+    bool sawState = false, sawAttr = false;
+    for (const auto& kv : s_mqttClient.published) {
+        if (kv.first == "verisure/alarm/panel/state" && kv.second == "armed_home") sawState = true;
+        if (kv.first == "verisure/alarm/panel/attributes" &&
+            kv.second.find("\"users_configured\":true") != std::string::npos) sawAttr = true;
+    }
+    CHECK(sawState);
+    CHECK(sawAttr);
+
+    // Wrong PIN JSON disarm is rejected
+    s_mqttClient.published.clear();
+    msg("verisure/alarm/panel/set", "{\"command\":\"DISARM\",\"code\":\"0000\"}");
+    CHECK(downlinkArmed());
+    CHECK(s_mqttClient.published.empty());
+
+    // Valid PIN JSON disarm succeeds and attributes reflect changed_by = Alice
+    msg("verisure/alarm/panel/set", "{\"command\":\"DISARM\",\"code\":\"1234\"}");
+    CHECK(!downlinkArmed());
+    sawState = false;
+    sawAttr = false;
+    for (const auto& kv : s_mqttClient.published) {
+        if (kv.first == "verisure/alarm/panel/state" && kv.second == "disarmed") sawState = true;
+        if (kv.first == "verisure/alarm/panel/attributes" &&
+            kv.second.find("\"changed_by\":\"Alice\"") != std::string::npos) sawAttr = true;
+    }
+    CHECK(sawState);
+    CHECK(sawAttr);
+
+    // Plain ARM_AWAY enters arming (default 30s exit delay)
+    s_mqttClient.published.clear();
+    msg("verisure/alarm/panel/set", "ARM_AWAY");
+    sawState = false;
+    for (const auto& kv : s_mqttClient.published) {
+        if (kv.first == "verisure/alarm/panel/state" && kv.second == "arming") sawState = true;
+    }
+    CHECK(sawState);
+
+    // Legacy alarm/set OFF is ignored in gateway mode (cannot bypass PIN)
+    s_mqttClient.published.clear();
+    msg("verisure/alarm/set", "OFF");
+    CHECK(s_mqttClient.published.empty());
+    AlarmStatus ast = {};
+    alarmEngineGetStatus((uint32_t)millis(), &ast);
+    CHECK_EQ(ast.state, ALARM_ARMING);
+
+    // Discovery clears legacy switch in gateway mode and publishes it in external mode
+    s_mqttClient.published.clear();
+    publishAlarmDiscovery("verisure");
+    bool clearedLegacySwitch = false, pubPanel = false;
+    for (const auto& kv : s_mqttClient.published) {
+        if (kv.first == "homeassistant/switch/verisure_gateway_alarm/config" && kv.second.empty())
+            clearedLegacySwitch = true;
+        if (kv.first == "homeassistant/alarm_control_panel/verisure_gateway_alarm_panel/config" &&
+            !kv.second.empty())
+            pubPanel = true;
+    }
+    CHECK(clearedLegacySwitch);
+    CHECK(pubPanel);
 }

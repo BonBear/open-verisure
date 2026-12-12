@@ -216,6 +216,36 @@ code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; font-
       </div>
     </div>
 
+    <div id="alarm-panel-card" class="card">
+      <div class="card-head">
+        <h2>&#128737;&#65039; Alarm Panel <span id="ap-state-badge" class="badge badge-muted">--</span></h2>
+        <span id="ap-mode-badge" class="badge badge-info">Mode: Gateway</span>
+      </div>
+      <div id="ap-status-line" class="status-line">Loading alarm state...</div>
+      <div id="ap-msg" class="msg-line"></div>
+      <div class="btn-row" id="ap-controls">
+        <input type="password" id="ap-pin" inputmode="numeric" maxlength="8" autocomplete="off" placeholder="PIN (4-8 digits)" style="max-width:160px; display:none;">
+        <button type="button" id="ap-btn-home" onclick="alarmAction('arm_home')">Arm Home</button>
+        <button type="button" id="ap-btn-away" onclick="alarmAction('arm_away')">Arm Away</button>
+        <button type="button" id="ap-btn-disarm" class="secondary" onclick="alarmAction('disarm')">Disarm</button>
+        <button type="button" id="ap-btn-silence" class="danger" style="display:none;" onclick="alarmAction('silence')">Silence Siren</button>
+      </div>
+      <div id="ap-events-wrap" class="table-wrap" style="margin-top:14px; display:none;">
+        <table>
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>Uptime</th>
+              <th>Event</th>
+              <th>Device</th>
+              <th>Detail</th>
+            </tr>
+          </thead>
+          <tbody id="ap-events-body"></tbody>
+        </table>
+      </div>
+    </div>
+
     <div class="card">
       <div class="card-head">
         <h2><span class="pulse-dot"></span> Sensors</h2>
@@ -588,6 +618,127 @@ code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; font-
       </div>
     </form>
 
+    <div id="alarm-settings-card" class="card">
+      <h2>&#128737;&#65039; Alarm Engine</h2>
+      <div class="form-section">
+        <h3>Mode &amp; Timers</h3>
+        <div class="form-grid">
+          <div class="form-group">
+            <label for="ac-mode">Alarm Mode</label>
+            <select id="ac-mode">
+              <option value="gateway">Gateway (built-in state machine)</option>
+              <option value="external">External (Home Assistant / MQTT only)</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="ac-exit">Exit Delay (s, 0&ndash;180)</label>
+            <input type="number" id="ac-exit" min="0" max="180" value="30">
+          </div>
+          <div class="form-group">
+            <label for="ac-entry">Entry Delay (s, 0&ndash;180)</label>
+            <input type="number" id="ac-entry" min="0" max="180" value="20">
+          </div>
+          <div class="form-group">
+            <label for="ac-siren">Siren Duration (s, 10&ndash;180)</label>
+            <input type="number" id="ac-siren" min="10" max="180" value="180">
+          </div>
+          <div class="form-group">
+            <label for="ac-rearm">Auto-Rearm After Intrusion</label>
+            <select id="ac-rearm">
+              <option value="true">Enabled</option>
+              <option value="false">Disabled</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="ac-beep-home">Beep on Home Entry Delay</label>
+            <select id="ac-beep-home">
+              <option value="false">Disabled</option>
+              <option value="true">Enabled</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="ac-beep-away">Beep on Away Exit/Entry Delay</label>
+            <select id="ac-beep-away">
+              <option value="true">Enabled</option>
+              <option value="false">Disabled</option>
+            </select>
+          </div>
+        </div>
+        <div id="ac-msg" class="msg-line" style="margin-top:10px;"></div>
+        <div class="btn-bar">
+          <button type="button" onclick="saveAlarmConfig()">Save Alarm Config</button>
+        </div>
+      </div>
+
+      <div class="form-section">
+        <h3>User PINs (4&ndash;8 Digits)</h3>
+        <div class="table-wrap" style="margin-bottom:12px;">
+          <table>
+            <thead>
+              <tr><th>Slot</th><th>Name</th><th></th></tr>
+            </thead>
+            <tbody id="alarm-users-body">
+              <tr><td colspan="3" class="muted">No user PINs configured (disarming does not require a PIN).</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="form-grid">
+          <div class="form-group">
+            <label for="au-slot">Slot (0&ndash;7)</label>
+            <input type="number" id="au-slot" min="0" max="7" value="0">
+          </div>
+          <div class="form-group">
+            <label for="au-name">User Name</label>
+            <input type="text" id="au-name" maxlength="24" placeholder="e.g. Alice">
+          </div>
+          <div class="form-group">
+            <label for="au-pin">PIN (4&ndash;8 digits)</label>
+            <input type="password" id="au-pin" inputmode="numeric" maxlength="8" autocomplete="new-password" placeholder="e.g. 1234">
+          </div>
+        </div>
+        <div class="btn-bar">
+          <button type="button" onclick="saveAlarmUser()">Save User PIN</button>
+        </div>
+      </div>
+
+      <div class="form-section">
+        <h3>Sensor Zones</h3>
+        <div class="table-wrap" style="margin-bottom:12px;">
+          <table>
+            <thead>
+              <tr><th>Device ID</th><th>Type</th><th>Label</th><th>Zone</th><th></th></tr>
+            </thead>
+            <tbody id="alarm-zones-body">
+              <tr><td colspan="5" class="muted">No sensors or zone overrides yet.</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="form-grid">
+          <div class="form-group">
+            <label for="az-id">Sensor ID (8 chars)</label>
+            <input type="text" id="az-id" maxlength="8" placeholder="e.g. 2JHL2MVN">
+          </div>
+          <div class="form-group">
+            <label for="az-name">Label</label>
+            <input type="text" id="az-name" maxlength="24" placeholder="e.g. Front Door">
+          </div>
+          <div class="form-group">
+            <label for="az-zone">Zone Type</label>
+            <select id="az-zone">
+              <option value="perimeter">perimeter</option>
+              <option value="entry">entry</option>
+              <option value="interior">interior</option>
+              <option value="24h_fire">24h_fire</option>
+              <option value="disabled">disabled</option>
+            </select>
+          </div>
+        </div>
+        <div class="btn-bar">
+          <button type="button" onclick="addAlarmZone()">Save Zone</button>
+        </div>
+      </div>
+    </div>
+
     <div class="card">
       <h2>&#11014;&#65039; Firmware Update (OTA)</h2>
       <div id="fw-info" class="status-line">Loading firmware info...</div>
@@ -675,6 +826,7 @@ function switchTab(tab, updateHash) {
     history.replaceState(null, '', '#' + tab);
   }
   if (tab === 'devices' && camId) refreshCameraImage(false);
+  if (tab === 'overview' || tab === 'settings') fetchAlarm();
 }
 
 function jumpToDevice(type, id) {
@@ -928,8 +1080,13 @@ async function fetchStatus() {
       mb.textContent = data.mqtt.connected ? 'MQTT: Connected' : ('MQTT: ' + (data.mqtt.status || 'Offline'));
     }
     const ab = document.getElementById('alarm-badge');
-    ab.className = 'badge ' + (data.armed ? 'badge-alarm' : 'badge-ok');
-    ab.textContent = data.armed ? 'Alarm: Armed' : 'Alarm: Disarmed';
+    const aState = (data.alarm_mode === 'external')
+      ? (data.armed ? 'armed' : 'disarmed')
+      : (data.alarm_state || (data.armed ? 'armed_away' : 'disarmed'));
+    const aBad = (aState === 'triggered' || aState === 'pending');
+    const aArm = (aState === 'armed' || aState === 'armed_home' || aState === 'armed_away' || aState === 'arming');
+    ab.className = 'badge ' + (aBad ? 'badge-alarm' : (aArm ? 'badge-warn' : 'badge-ok'));
+    ab.textContent = 'Alarm: ' + aState.replace(/_/g, ' ');
 
     // Overview KPIs
     const sensors = data.sensors || [];
@@ -1085,6 +1242,11 @@ async function fetchStatus() {
     const devCount = counts.camera + counts.siren + counts.smoke;
     document.getElementById('devices-count').textContent = String(devCount);
     document.getElementById('devices-empty').style.display = devCount > 0 ? 'none' : 'block';
+
+    if (!alarmLoaded || lastAlarmState !== aState || activeTab === 'overview' && (aState === 'arming' || aState === 'pending' || aState === 'triggered')) {
+      lastAlarmState = aState;
+      fetchAlarm();
+    }
   } catch (err) {
     console.error(err);
   }
@@ -1444,6 +1606,294 @@ async function factoryReset() {
     showToast('NVS erased. Rebooting gateway...', false);
     setTimeout(() => { location.reload(); }, 6000);
   } catch (err) {}
+}
+
+/* ==================== ALARM ENGINE ==================== */
+let alarmLoaded = false;
+let alarmConfigSynced = false;
+let lastAlarmState = '';
+
+async function fetchAlarm() {
+  try {
+    const res = await fetch('/api/alarm');
+    if (!res.ok) return;
+    const data = await res.json();
+    alarmLoaded = true;
+    renderAlarmPanel(data);
+    renderAlarmSettings(data);
+  } catch (err) {
+    console.error(err);
+  }
+}
+
+function renderAlarmPanel(data) {
+  const st = data.status || {};
+  const state = st.state || 'disarmed';
+  const mode = st.mode || 'gateway';
+  const sb = document.getElementById('ap-state-badge');
+  sb.textContent = state.replace(/_/g, ' ').toUpperCase();
+  sb.className = 'badge ' + ((state === 'triggered' || state === 'pending') ? 'badge-alarm'
+    : ((state === 'armed_home' || state === 'armed_away' || state === 'arming') ? 'badge-warn' : 'badge-ok'));
+
+  const mb = document.getElementById('ap-mode-badge');
+  mb.textContent = 'Mode: ' + (mode === 'external' ? 'External' : 'Gateway');
+  mb.className = 'badge ' + (mode === 'external' ? 'badge-muted' : 'badge-info');
+
+  const parts = [];
+  if (mode === 'external') {
+    parts.push('External mode active (controlled by Home Assistant / MQTT).');
+  } else {
+    if (st.remaining_sec > 0) parts.push('Countdown: ' + st.remaining_sec + ' s');
+    if (st.trigger_kind && st.trigger_kind !== 'none') {
+      parts.push('Trigger: ' + st.trigger_kind + (st.trigger_device ? (' (' + st.trigger_device + ')') : ''));
+    }
+    if (st.changed_by) parts.push('By: ' + st.changed_by);
+    if (st.locked_out) parts.push('PIN locked (' + st.lockout_rem_sec + ' s)');
+    if (!parts.length) parts.push('Ready (' + (st.user_count || 0) + ' user PIN(s) configured).');
+  }
+  document.getElementById('ap-status-line').textContent = parts.join(' | ');
+
+  const isExt = (mode === 'external');
+  document.getElementById('ap-pin').style.display = (!isExt && (st.user_count || 0) > 0) ? 'inline-block' : 'none';
+  document.getElementById('ap-btn-home').disabled = isExt;
+  document.getElementById('ap-btn-away').disabled = isExt;
+  document.getElementById('ap-btn-disarm').disabled = isExt;
+  document.getElementById('ap-btn-silence').style.display = (!isExt && st.siren_active) ? 'inline-block' : 'none';
+
+  const events = data.events || [];
+  const wrap = document.getElementById('ap-events-wrap');
+  const tbody = document.getElementById('ap-events-body');
+  if (!events.length) {
+    wrap.style.display = 'none';
+    return;
+  }
+  wrap.style.display = 'block';
+  tbody.innerHTML = '';
+  events.slice(0, 6).forEach(ev => {
+    const tr = document.createElement('tr');
+    const c1 = document.createElement('td'); c1.className = 'mono muted'; c1.textContent = '#' + ev.seq;
+    const c2 = document.createElement('td'); c2.className = 'muted'; c2.textContent = fmtUptime(ev.uptime_sec);
+    const c3 = document.createElement('td'); c3.textContent = ev.type;
+    const c4 = document.createElement('td'); c4.className = 'mono'; c4.textContent = ev.device_id || '-';
+    const c5 = document.createElement('td'); c5.className = 'muted'; c5.textContent = ev.detail || '';
+    tr.appendChild(c1); tr.appendChild(c2); tr.appendChild(c3); tr.appendChild(c4); tr.appendChild(c5);
+    tbody.appendChild(tr);
+  });
+}
+
+async function alarmAction(action) {
+  const pinEl = document.getElementById('ap-pin');
+  const msg = document.getElementById('ap-msg');
+  const body = { action: action };
+  if (pinEl.value) body.pin = pinEl.value;
+  try {
+    const res = await post('/api/alarm', body);
+    let reply = {};
+    try { reply = await res.json(); } catch (e) {}
+    if (res.ok && reply.ok) {
+      pinEl.value = '';
+      msg.style.color = 'var(--success)';
+      msg.textContent = 'Alarm state: ' + reply.state;
+      fetchAlarm();
+      fetchStatus();
+    } else {
+      msg.style.color = 'var(--danger)';
+      msg.textContent = reply.error === 'invalid_pin' ? 'Invalid PIN.'
+        : (reply.error === 'locked' ? ('Locked out (' + (reply.lockout_rem_sec || 30) + ' s).')
+        : (reply.error || 'Command failed.'));
+    }
+  } catch (err) {
+    msg.style.color = 'var(--danger)';
+    msg.textContent = 'Request failed.';
+  }
+}
+
+function renderAlarmSettings(data) {
+  const c = data.config || {};
+  if (!alarmConfigSynced) {
+    document.getElementById('ac-mode').value = c.mode || 'gateway';
+    document.getElementById('ac-exit').value = c.exit_delay !== undefined ? c.exit_delay : 30;
+    document.getElementById('ac-entry').value = c.entry_delay !== undefined ? c.entry_delay : 20;
+    document.getElementById('ac-siren').value = c.siren_duration !== undefined ? c.siren_duration : 180;
+    document.getElementById('ac-rearm').value = c.auto_rearm ? 'true' : 'false';
+    document.getElementById('ac-beep-home').value = c.beep_home ? 'true' : 'false';
+    document.getElementById('ac-beep-away').value = c.beep_away ? 'true' : 'false';
+    alarmConfigSynced = true;
+  }
+
+  const usersBody = document.getElementById('alarm-users-body');
+  const users = data.users || [];
+  usersBody.innerHTML = '';
+  if (!users.length) {
+    const tr = document.createElement('tr');
+    const td = document.createElement('td');
+    td.colSpan = 3;
+    td.className = 'muted';
+    td.textContent = 'No user PINs configured (disarming does not require a PIN).';
+    tr.appendChild(td);
+    usersBody.appendChild(tr);
+  } else {
+    users.forEach(u => {
+      const tr = document.createElement('tr');
+      const c1 = document.createElement('td'); c1.className = 'mono'; c1.textContent = String(u.slot);
+      const c2 = document.createElement('td'); c2.textContent = u.name || ('User ' + u.slot);
+      const c3 = document.createElement('td'); c3.style.textAlign = 'right';
+      const btn = document.createElement('button');
+      btn.type = 'button'; btn.className = 'sm danger'; btn.textContent = 'Delete';
+      btn.addEventListener('click', () => deleteAlarmUser(u.slot));
+      c3.appendChild(btn);
+      tr.appendChild(c1); tr.appendChild(c2); tr.appendChild(c3);
+      usersBody.appendChild(tr);
+    });
+  }
+
+  const zonesBody = document.getElementById('alarm-zones-body');
+  const ae = document.activeElement;
+  if (ae && zonesBody.contains(ae) && (ae.tagName === 'INPUT' || ae.tagName === 'SELECT')) return;
+  const zones = data.zones || [];
+  zonesBody.innerHTML = '';
+  if (!zones.length) {
+    const tr = document.createElement('tr');
+    const td = document.createElement('td');
+    td.colSpan = 5;
+    td.className = 'muted';
+    td.textContent = 'No sensors or zone overrides yet.';
+    tr.appendChild(td);
+    zonesBody.appendChild(tr);
+  } else {
+    zones.forEach(z => {
+      const tr = document.createElement('tr');
+      const c1 = document.createElement('td'); c1.className = 'mono'; c1.textContent = z.id;
+      const c2 = document.createElement('td'); c2.className = 'muted'; c2.textContent = z.type || 'door';
+      const c3 = document.createElement('td');
+      const nameIn = document.createElement('input');
+      nameIn.type = 'text'; nameIn.maxLength = 24; nameIn.value = z.name || ''; nameIn.placeholder = 'Optional label';
+      c3.appendChild(nameIn);
+      const c4 = document.createElement('td');
+      const sel = document.createElement('select');
+      ['perimeter', 'entry', 'interior', '24h_fire', 'disabled'].forEach(optVal => {
+        const o = document.createElement('option');
+        o.value = optVal; o.textContent = optVal;
+        sel.appendChild(o);
+      });
+      sel.value = z.zone || z.effective_zone || 'perimeter';
+      c4.appendChild(sel);
+      const c5 = document.createElement('td'); c5.style.textAlign = 'right';
+      const saveBtn = document.createElement('button');
+      saveBtn.type = 'button'; saveBtn.className = 'sm'; saveBtn.textContent = 'Save';
+      saveBtn.addEventListener('click', () => saveAlarmZone(z.id, nameIn.value, sel.value));
+      c5.appendChild(saveBtn);
+      if (z.configured) {
+        const rstBtn = document.createElement('button');
+        rstBtn.type = 'button'; rstBtn.className = 'sm secondary'; rstBtn.style.marginLeft = '6px'; rstBtn.textContent = 'Reset';
+        rstBtn.addEventListener('click', () => removeAlarmZone(z.id));
+        c5.appendChild(rstBtn);
+      }
+      tr.appendChild(c1); tr.appendChild(c2); tr.appendChild(c3); tr.appendChild(c4); tr.appendChild(c5);
+      zonesBody.appendChild(tr);
+    });
+  }
+}
+
+async function saveAlarmConfig() {
+  const msg = document.getElementById('ac-msg');
+  const body = {
+    mode: document.getElementById('ac-mode').value,
+    exit_delay: parseInt(document.getElementById('ac-exit').value, 10),
+    entry_delay: parseInt(document.getElementById('ac-entry').value, 10),
+    siren_duration: parseInt(document.getElementById('ac-siren').value, 10),
+    auto_rearm: document.getElementById('ac-rearm').value === 'true',
+    beep_home: document.getElementById('ac-beep-home').value === 'true',
+    beep_away: document.getElementById('ac-beep-away').value === 'true'
+  };
+  try {
+    const res = await post('/api/alarm/config', body);
+    const reply = await res.json();
+    if (res.ok && reply.ok) {
+      alarmConfigSynced = false;
+      msg.style.color = 'var(--success)';
+      msg.textContent = 'Alarm configuration saved.';
+      fetchAlarm();
+      fetchStatus();
+    } else {
+      msg.style.color = 'var(--danger)';
+      msg.textContent = reply.error || 'Failed to save alarm config.';
+    }
+  } catch (err) {
+    msg.style.color = 'var(--danger)';
+    msg.textContent = 'Request failed.';
+  }
+}
+
+async function saveAlarmUser() {
+  const slot = parseInt(document.getElementById('au-slot').value, 10);
+  const name = document.getElementById('au-name').value.trim();
+  const pin = document.getElementById('au-pin').value.trim();
+  try {
+    const res = await post('/api/alarm/user', { slot: slot, name: name, pin: pin });
+    const reply = await res.json();
+    if (res.ok && reply.ok) {
+      document.getElementById('au-pin').value = '';
+      showToast('User PIN saved for slot ' + slot + '.', false);
+      fetchAlarm();
+    } else {
+      showToast('Error: ' + (reply.error || 'Invalid user PIN'), true);
+    }
+  } catch (err) {
+    showToast('Failed to save user PIN.', true);
+  }
+}
+
+async function deleteAlarmUser(slot) {
+  try {
+    const res = await post('/api/alarm/user', { slot: slot, delete: 1 });
+    const reply = await res.json();
+    if (res.ok && reply.ok) {
+      showToast('User slot ' + slot + ' deleted.', false);
+      fetchAlarm();
+    } else {
+      showToast('Error: ' + (reply.error || 'Delete failed'), true);
+    }
+  } catch (err) {
+    showToast('Failed to delete user.', true);
+  }
+}
+
+async function saveAlarmZone(id, name, zone) {
+  try {
+    const res = await post('/api/alarm/zone', { id: id, name: name, zone: zone });
+    const reply = await res.json();
+    if (res.ok && reply.ok) {
+      showToast('Zone saved for ' + id + '.', false);
+      fetchAlarm();
+    } else {
+      showToast('Error: ' + (reply.error || 'Failed to save zone'), true);
+    }
+  } catch (err) {
+    showToast('Failed to save zone.', true);
+  }
+}
+
+async function removeAlarmZone(id) {
+  try {
+    const res = await post('/api/alarm/zone', { id: id, remove: 1 });
+    const reply = await res.json();
+    if (res.ok && reply.ok) {
+      showToast('Zone reset to default for ' + id + '.', false);
+      fetchAlarm();
+    }
+  } catch (err) {
+    showToast('Failed to reset zone.', true);
+  }
+}
+
+async function addAlarmZone() {
+  const id = document.getElementById('az-id').value.trim();
+  const name = document.getElementById('az-name').value.trim();
+  const zone = document.getElementById('az-zone').value;
+  await saveAlarmZone(id, name, zone);
+  document.getElementById('az-id').value = '';
+  document.getElementById('az-name').value = '';
 }
 
 const initHash = location.hash.replace('#', '');

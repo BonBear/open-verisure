@@ -94,7 +94,7 @@ typedef enum http_method HTTPMethod;
 #ifndef GWS_RAW_BUFLEN
 #define GWS_RAW_BUFLEN 1436
 #endif
-#define GWS_MAX_ROUTES 24
+#define GWS_MAX_ROUTES 32
 #define GWS_MAX_HEADERS 8            // collected request headers (Authorization is always one)
 #define GWS_MAX_ARGS 8               // query/form arguments, incl. "plain" for a plain body
 #define GWS_MAX_RESP_HEADERS 6

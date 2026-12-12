@@ -15,6 +15,7 @@
 #include "crypto.h"
 #include "image_receiver.h"
 #include "gateway_diag.h"
+#include "alarm_engine.h"
 #include "radio_task.h"
 #ifdef RADIO_EVAL
 #include "sniff_format.h"
@@ -42,7 +43,7 @@ static void printHelp() {
     Serial.println("  connect <ssid> [password]  - Connect to Wi-Fi and save to NVS");
     Serial.println("  setkey <32-hex-characters> - Configure Master AES Key");
     Serial.println("  setmqtt <host> <port> [user] [pass] [topic] - Configure MQTT broker");
-    Serial.println("  alarm [on|off]             - Show or set the alarm state sent to cameras");
+    Serial.println("  alarm [home|away|disarm|silence|trigger|mode <gateway|external>|on|off] - Alarm engine & camera armed state");
     Serial.println("  drop <n>                   - Test: drop every n-th camera picture chunk (0 = off)");
     Serial.println("  replay reset <ID> [block]  - Forget a device's replay counter (after an unseeded reflash);");
     Serial.println("                               then only its boot packet of blocks 1..block (default 8) is taken");
@@ -533,9 +534,59 @@ static void processCommand(char* cmd) {
             Serial.println("[CLI] Usage: setmqtt <host> <port> [user] [pass] [topic]");
         }
     } else if (strcmp(cmd, "alarm on") == 0 || strcmp(cmd, "alarm off") == 0) {
-        downlinkSetArmed(cmd[7] == 'n');
-        mqttPublishAlarmState();   // keep the HA switch in step
-        Serial.printf("[CLI] Alarm %s (sent to cameras with their next poll)\n", downlinkArmed() ? "ARMED" : "DISARMED");
+        if (alarmEngineGetConfig().mode == ALARM_MODE_GATEWAY) {
+            AlarmActions act = {};
+            const AlarmCommand acmd = (cmd[7] == 'n') ? ACMD_ARM_AWAY : ACMD_DISARM;
+            const AlarmCmdResult res = alarmEngineCommand(acmd, nullptr, "cli", (uint32_t)millis(), &act, false);
+            if (res == ACMD_OK) {
+                alarmApplyActions(act);
+                AlarmStatus ast = {};
+                alarmEngineGetStatus((uint32_t)millis(), &ast);
+                Serial.printf("[CLI] Alarm state: %s (downlink=%s)\n",
+                              alarmStateName(ast.state), downlinkArmed() ? "ARMED" : "DISARMED");
+            } else {
+                Serial.printf("[CLI] Alarm command rejected (%d)\n", (int)res);
+            }
+        } else {
+            downlinkSetArmed(cmd[7] == 'n');
+            mqttPublishAlarmState();   // keep the HA switch in step
+            Serial.printf("[CLI] Alarm %s (sent to cameras with their next poll)\n", downlinkArmed() ? "ARMED" : "DISARMED");
+        }
+    } else if (strcmp(cmd, "alarm home") == 0 || strcmp(cmd, "alarm away") == 0 ||
+               strcmp(cmd, "alarm disarm") == 0 || strcmp(cmd, "alarm silence") == 0 ||
+               strcmp(cmd, "alarm trigger") == 0) {
+        AlarmCommand acmd = ACMD_DISARM;
+        if (strcmp(cmd, "alarm home") == 0) acmd = ACMD_ARM_HOME;
+        else if (strcmp(cmd, "alarm away") == 0) acmd = ACMD_ARM_AWAY;
+        else if (strcmp(cmd, "alarm silence") == 0) acmd = ACMD_SILENCE_SIREN;
+        else if (strcmp(cmd, "alarm trigger") == 0) acmd = ACMD_TRIGGER;
+        AlarmActions act = {};
+        const AlarmCmdResult res = alarmEngineCommand(acmd, nullptr, "cli", (uint32_t)millis(), &act, false);
+        if (res == ACMD_OK) {
+            alarmApplyActions(act);
+            AlarmStatus ast = {};
+            alarmEngineGetStatus((uint32_t)millis(), &ast);
+            Serial.printf("[CLI] Alarm state: %s (downlink=%s)\n",
+                          alarmStateName(ast.state), downlinkArmed() ? "ARMED" : "DISARMED");
+        } else {
+            Serial.printf("[CLI] Alarm command rejected (%d)\n", (int)res);
+        }
+    } else if (strncmp(cmd, "alarm mode ", 11) == 0) {
+        const char* arg = cmd + 11;
+        while (*arg == ' ') arg++;
+        AlarmMode mode;
+        if (!alarmParseMode(arg, &mode)) {
+            Serial.println("[CLI] Usage: alarm mode <gateway|external>");
+        } else {
+            AlarmConfig cfg = alarmEngineGetConfig();
+            cfg.mode = mode;
+            if (!alarmEngineSetConfig(cfg)) {
+                Serial.println("[CLI] Error: disarm the alarm before switching to external mode.");
+            } else {
+                mqttRepublishAlarmDiscovery();
+                Serial.printf("[CLI] Alarm mode set to %s\n", alarmModeName(mode));
+            }
+        }
     } else if (strncmp(cmd, "drop ", 5) == 0) {
         unsigned long n = strtoul(cmd + 5, nullptr, 10);
         imageReceiverSetDrop((uint32_t)n);
@@ -554,7 +605,33 @@ static void processCommand(char* cmd) {
                           id, had ? "cleared" : "not found", block ? block : 8UL);
         }
     } else if (strcmp(cmd, "alarm") == 0) {
-        Serial.printf("[CLI] Alarm is %s\n", downlinkArmed() ? "ARMED" : "DISARMED");
+        AlarmStatus ast = {};
+        alarmEngineGetStatus((uint32_t)millis(), &ast);
+        Serial.printf("[CLI] Alarm: %s | mode: %s | trigger: %s%s%s%s | users: %u | siren: %s | downlink: %s\n",
+                      alarmStateName(ast.state), alarmModeName(ast.mode),
+                      alarmTriggerName(ast.triggerKind),
+                      ast.triggerDeviceId[0] ? " (" : "",
+                      ast.triggerDeviceId[0] ? ast.triggerDeviceId : "",
+                      ast.triggerDeviceId[0] ? ")" : "",
+                      (unsigned)ast.userCount,
+                      ast.sirenActive ? "ON" : "off",
+                      downlinkArmed() ? "ARMED" : "DISARMED");
+        if (ast.triggerDeviceId[0]) {
+            Serial.printf("      Trigger device: %s | remaining: %u s\n",
+                          ast.triggerDeviceId, (unsigned)ast.remainingSec);
+        }
+        const uint8_t evCount = alarmEngineGetEventCount();
+        const uint8_t show = (evCount > 5) ? 5 : evCount;
+        for (uint8_t i = 0; i < show; i++) {
+            AlarmEvent ev = {};
+            if (alarmEngineGetEvent(i, &ev)) {
+                Serial.printf("      #%lu [%lus] %s %s %s\n",
+                              (unsigned long)ev.seq, (unsigned long)ev.uptimeSec,
+                              alarmEventTypeName(ev.type),
+                              ev.deviceId[0] ? ev.deviceId : "-",
+                              ev.detail[0] ? ev.detail : "");
+            }
+        }
     } else if (strcmp(cmd, "freqoffset") == 0 || strncmp(cmd, "freqoffset ", 11) == 0) {
         if (cmd[10] == '\0') {
             Serial.printf("[CLI] Frequency offset #1: %d (x 1.587 kHz)\n", ConfigManager::get().freqOffset);

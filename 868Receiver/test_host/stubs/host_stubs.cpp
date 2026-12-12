@@ -235,3 +235,6 @@ GatewayDiagSample gatewayDiagSample() {
     s.maxAllocHeap = 80000;
     return s;
 }
+
+struct AlarmActions;
+__attribute__((weak)) void alarmApplyActions(const AlarmActions&) {}

@@ -1205,3 +1205,26 @@ String haStateBuildGatewayPayload(int radioRssi, uint8_t marcstate, uint32_t tot
     p += "}";
     return p;
 }
+
+String haDiscoveryBuildAlarmPanelTopic() {
+    return "homeassistant/alarm_control_panel/verisure_gateway_alarm_panel/config";
+}
+
+String haDiscoveryBuildAlarmPanelPayload(const char* baseTopic, bool codeDisarmRequired) {
+    String b(baseTopic);
+    String p = "{";
+    p += "\"name\":\"Verisure Alarm\",";
+    p += "\"unique_id\":\"verisure_gateway_alarm_panel\",";
+    p += "\"state_topic\":\"" + b + "/alarm/panel/state\",";
+    p += "\"command_topic\":\"" + b + "/alarm/panel/set\",";
+    p += "\"json_attributes_topic\":\"" + b + "/alarm/panel/attributes\",";
+    p += "\"availability_topic\":\"" + b + "/status\",";
+    p += "\"code\":\"REMOTE_CODE\",";
+    p += "\"code_arm_required\":false,";
+    p += "\"code_disarm_required\":" + String(codeDisarmRequired ? "true" : "false") + ",";
+    p += "\"command_template\":\"{\\\"command\\\":\\\"{{ action }}\\\",\\\"code\\\":\\\"{{ code }}\\\"}\",";
+    p += "\"supported_features\":[\"arm_home\",\"arm_away\",\"trigger\"],";
+    p += "\"device\":{\"identifiers\":[\"verisure_gateway\"],\"name\":\"Verisure 868 Gateway\"}";
+    p += "}";
+    return p;
+}
