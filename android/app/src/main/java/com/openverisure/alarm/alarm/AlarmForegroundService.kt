@@ -132,15 +132,20 @@ class AlarmForegroundService : Service() {
             }
         }
 
+        val customUri = customUriStr
+            ?.let { runCatching { Uri.parse(it) }.getOrNull() }
+            ?.takeIf { it.scheme in ALLOWED_SOUND_SCHEMES }
+
         val candidateUris = listOfNotNull(
-            customUriStr?.let { runCatching { Uri.parse(it) }.getOrNull() },
+            customUri,
             RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM),
             RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
         )
 
         for (uri in candidateUris) {
-            val started = runCatching {
-                val mp = MediaPlayer().apply {
+            var mp: MediaPlayer? = null
+            val started = try {
+                mp = MediaPlayer().apply {
                     setAudioAttributes(
                         AudioAttributes.Builder()
                             .setUsage(AudioAttributes.USAGE_ALARM)
@@ -154,7 +159,11 @@ class AlarmForegroundService : Service() {
                     start()
                 }
                 mediaPlayer = mp
-            }.isSuccess
+                true
+            } catch (_: Exception) {
+                runCatching { mp?.release() }
+                false
+            }
             if (started) break
         }
 
@@ -193,6 +202,7 @@ class AlarmForegroundService : Service() {
     }
 
     companion object {
+        private val ALLOWED_SOUND_SCHEMES = setOf("content", "android.resource", "file")
         const val NOTIFICATION_ID = 9001
         const val ACTION_TRIGGER = "com.openverisure.alarm.ACTION_TRIGGER"
         const val ACTION_SILENCE = "com.openverisure.alarm.ACTION_SILENCE"

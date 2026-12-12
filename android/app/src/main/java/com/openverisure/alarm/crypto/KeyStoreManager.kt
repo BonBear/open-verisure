@@ -141,8 +141,10 @@ class KeyStoreManager private constructor(context: Context) {
         true
     }
 
-    fun setBiometricLockEnabled(enabled: Boolean) = synchronized(seqLock) {
+    fun setBiometricLockEnabled(enabled: Boolean): Boolean = synchronized(seqLock) {
+        if (enabled && !hasAppLockPin()) return@synchronized false
         prefs.edit().putBoolean(KEY_LOCK_BIO, enabled).commit()
+        true
     }
 
     fun disableAppLock() = synchronized(seqLock) {
@@ -157,15 +159,19 @@ class KeyStoreManager private constructor(context: Context) {
 
     fun verifyAppLockPin(candidatePin: String, nowMs: Long = System.currentTimeMillis()): PinVerifyResult =
         synchronized(seqLock) {
-            val lockedUntil = prefs.getLong(KEY_LOCK_LOCKED_UNTIL, 0L)
-            if (lockedUntil > nowMs) {
-                val remSec = ((lockedUntil - nowMs + 999L) / 1000L).toInt().coerceAtLeast(1)
+            val rawLockedUntil = prefs.getLong(KEY_LOCK_LOCKED_UNTIL, 0L)
+            if (rawLockedUntil > nowMs) {
+                val boundedRemMs = (rawLockedUntil - nowMs).coerceAtMost(AppLockCrypto.LOCKOUT_MS)
+                if (rawLockedUntil - nowMs > AppLockCrypto.LOCKOUT_MS) {
+                    prefs.edit().putLong(KEY_LOCK_LOCKED_UNTIL, nowMs + AppLockCrypto.LOCKOUT_MS).commit()
+                }
+                val remSec = ((boundedRemMs + 999L) / 1000L).toInt().coerceAtLeast(1)
                 return@synchronized PinVerifyResult.Locked(remSec)
             }
             val saltHex = prefs.getString(KEY_LOCK_PIN_SALT, null)
             val hashHex = prefs.getString(KEY_LOCK_PIN_HASH, null)
             if (saltHex.isNullOrEmpty() || hashHex.isNullOrEmpty()) {
-                return@synchronized PinVerifyResult.Ok
+                return@synchronized PinVerifyResult.Wrong(0)
             }
             val salt = E2eCrypto.hexToBytes(saltHex)
             val expected = E2eCrypto.hexToBytes(hashHex)

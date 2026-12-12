@@ -98,23 +98,26 @@ class MainActivity : FragmentActivity() {
     private var lanDiscovery: LocalLanDiscovery? = null
     private var showQrScanner by mutableStateOf(false)
     private var isAppLocked by mutableStateOf(false)
+    private var biometricAvailable by mutableStateOf(false)
     private var lockError by mutableStateOf<String?>(null)
     private var backgroundedAtMs: Long = 0L
-    private var skipNextAutoLock: Boolean = false
+    private var skipAutoLockUntilMs: Long = 0L
 
     private val notifPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
-    ) { /* OnboardingPermissionsScreen refreshes on ON_RESUME */ }
+    ) { skipAutoLockUntilMs = 0L }
 
     private val cameraPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
+        skipAutoLockUntilMs = 0L
         if (granted) showQrScanner = true
     }
 
     private val ringtonePickerLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
+        skipAutoLockUntilMs = 0L
         if (result.resultCode == RESULT_OK) {
             val data = result.data
             val pickedUri: Uri? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -123,7 +126,7 @@ class MainActivity : FragmentActivity() {
                 @Suppress("DEPRECATION")
                 data?.getParcelableExtra(RingtoneManager.EXTRA_RINGTONE_PICKED_URI)
             }
-            if (pickedUri != null) {
+            if (pickedUri != null && pickedUri.scheme in setOf("content", "android.resource", "file")) {
                 val title = runCatching {
                     RingtoneManager.getRingtone(this, pickedUri)?.getTitle(this)
                 }.getOrNull().orEmpty().ifEmpty { "Custom alarm sound" }
@@ -134,17 +137,22 @@ class MainActivity : FragmentActivity() {
         }
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(STATE_APP_LOCKED, isAppLocked)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val ks = KeyStoreManager.getInstance(applicationContext)
-        isAppLocked = ks.isAppLockEnabled()
+        isAppLocked = savedInstanceState?.getBoolean(STATE_APP_LOCKED, ks.isAppLockEnabled())
+            ?: ks.isAppLockEnabled()
+        biometricAvailable = canUseBiometrics()
         applySecureWindowFlag(ks.isAppLockEnabled())
 
         lanDiscovery = LocalLanDiscovery(this) { host, _ ->
             vm.onLanDiscovered(host)
         }
-
-        val biometricAvailable = canUseBiometrics()
 
         setContent {
             NordicShieldTheme {
@@ -154,7 +162,7 @@ class MainActivity : FragmentActivity() {
                         hasPin = state.appLockPinSet,
                         biometricEnabled = state.appLockBiometric && biometricAvailable,
                         errorMessage = lockError,
-                        onRequestBiometric = { promptBiometricUnlock(hasAppPin = state.appLockPinSet) },
+                        onRequestBiometric = { promptBiometricUnlock() },
                         onSubmitPin = { candidate -> handleAppLockPin(candidate) }
                     )
                 } else {
@@ -183,7 +191,7 @@ class MainActivity : FragmentActivity() {
                         onUnpair = { vm.unpair() },
                         onSetAppLockPin = { pin ->
                             vm.setAppLockPin(pin)
-                            applySecureWindowFlag(true)
+                            applySecureWindowFlag(ks.isAppLockEnabled())
                         },
                         onToggleBiometricLock = { enabled ->
                             vm.setAppLockBiometric(enabled)
@@ -203,7 +211,7 @@ class MainActivity : FragmentActivity() {
                         onSetAlarmVolume = { pct -> vm.setAlarmVolumePct(pct) },
                         onRequestPostNotifications = {
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                skipNextAutoLock = true
+                                skipAutoLockUntilMs = SystemClock.elapsedRealtime() + SYSTEM_DIALOG_GRACE_MS
                                 notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                             }
                         },
@@ -225,12 +233,11 @@ class MainActivity : FragmentActivity() {
     private fun canUseBiometrics(): Boolean {
         val bm = BiometricManager.from(this)
         val authenticators = BiometricManager.Authenticators.BIOMETRIC_STRONG or
-            BiometricManager.Authenticators.BIOMETRIC_WEAK or
-            BiometricManager.Authenticators.DEVICE_CREDENTIAL
+            BiometricManager.Authenticators.BIOMETRIC_WEAK
         return bm.canAuthenticate(authenticators) == BiometricManager.BIOMETRIC_SUCCESS
     }
 
-    private fun promptBiometricUnlock(hasAppPin: Boolean) {
+    private fun promptBiometricUnlock() {
         val executor = ContextCompat.getMainExecutor(this)
         val callback = object : BiometricPrompt.AuthenticationCallback() {
             override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
@@ -247,24 +254,16 @@ class MainActivity : FragmentActivity() {
             }
         }
         val prompt = BiometricPrompt(this, executor, callback)
-        val builder = BiometricPrompt.PromptInfo.Builder()
+        val info = BiometricPrompt.PromptInfo.Builder()
             .setTitle("Unlock OpenVerisure")
             .setSubtitle("Verify your identity to access alarm controls")
-        if (hasAppPin) {
-            builder
-                .setAllowedAuthenticators(
-                    BiometricManager.Authenticators.BIOMETRIC_STRONG or
-                        BiometricManager.Authenticators.BIOMETRIC_WEAK
-                )
-                .setNegativeButtonText("Use App PIN")
-        } else {
-            builder.setAllowedAuthenticators(
+            .setAllowedAuthenticators(
                 BiometricManager.Authenticators.BIOMETRIC_STRONG or
-                    BiometricManager.Authenticators.BIOMETRIC_WEAK or
-                    BiometricManager.Authenticators.DEVICE_CREDENTIAL
+                    BiometricManager.Authenticators.BIOMETRIC_WEAK
             )
-        }
-        runCatching { prompt.authenticate(builder.build()) }
+            .setNegativeButtonText("Use App PIN")
+            .build()
+        runCatching { prompt.authenticate(info) }
             .onFailure { lockError = it.message ?: "Biometric prompt unavailable" }
     }
 
@@ -295,8 +294,9 @@ class MainActivity : FragmentActivity() {
             putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)
             putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, existingUri)
         }
-        skipNextAutoLock = true
+        skipAutoLockUntilMs = SystemClock.elapsedRealtime() + SYSTEM_DIALOG_GRACE_MS
         runCatching { ringtonePickerLauncher.launch(intent) }
+            .onFailure { skipAutoLockUntilMs = 0L }
     }
 
     private fun launchQrScanner() {
@@ -305,22 +305,25 @@ class MainActivity : FragmentActivity() {
         if (granted) {
             showQrScanner = true
         } else {
-            skipNextAutoLock = true
+            skipAutoLockUntilMs = SystemClock.elapsedRealtime() + SYSTEM_DIALOG_GRACE_MS
             cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
         }
     }
 
     override fun onStart() {
         super.onStart()
+        biometricAvailable = canUseBiometrics()
         val ks = KeyStoreManager.getInstance(applicationContext)
+        val now = SystemClock.elapsedRealtime()
+        val withinDialogGrace = skipAutoLockUntilMs > now
         if (ks.isAppLockEnabled() && backgroundedAtMs > 0L) {
-            val awayMs = SystemClock.elapsedRealtime() - backgroundedAtMs
-            if (!skipNextAutoLock && awayMs > AUTO_LOCK_GRACE_MS) {
+            val awayMs = now - backgroundedAtMs
+            if (!withinDialogGrace && awayMs > AUTO_LOCK_GRACE_MS) {
                 lockError = null
                 isAppLocked = true
             }
         }
-        skipNextAutoLock = false
+        skipAutoLockUntilMs = 0L
         backgroundedAtMs = 0L
         lanDiscovery?.start()
     }
@@ -335,6 +338,8 @@ class MainActivity : FragmentActivity() {
 
     companion object {
         private const val AUTO_LOCK_GRACE_MS = 5_000L
+        private const val SYSTEM_DIALOG_GRACE_MS = 30_000L
+        private const val STATE_APP_LOCKED = "state_app_locked"
     }
 }
 
@@ -447,7 +452,7 @@ private fun AlarmPanelTab(
     onDisarm: (String) -> Unit,
     onSilence: (String) -> Unit
 ) {
-    var pendingPinAction by remember { mutableStateOf<String?>(null) }
+    var pendingPinAction by rememberSaveable { mutableStateOf<String?>(null) }
 
     pendingPinAction?.let { action ->
         PinPadBottomSheet(
@@ -735,7 +740,8 @@ private fun SetupTab(
     onTestAlarmSound: () -> Unit
 ) {
     var rawJson by remember { mutableStateOf("") }
-    var showSetPinSheet by remember { mutableStateOf(false) }
+    var showSetPinSheet by rememberSaveable { mutableStateOf(false) }
+    var sliderVol by remember(state.alarmVolumePct) { mutableStateOf(state.alarmVolumePct.toFloat()) }
 
     if (showSetPinSheet) {
         PinPadBottomSheet(
@@ -817,14 +823,15 @@ private fun SetupTab(
                                 Text("Alarm Volume", fontWeight = FontWeight.SemiBold)
                             }
                             Text(
-                                "${state.alarmVolumePct}%",
+                                "${sliderVol.toInt()}%",
                                 fontWeight = FontWeight.Bold,
                                 color = NordicColors.TealBright
                             )
                         }
                         Slider(
-                            value = state.alarmVolumePct.toFloat(),
-                            onValueChange = { onSetAlarmVolume(it.toInt()) },
+                            value = sliderVol,
+                            onValueChange = { sliderVol = it },
+                            onValueChangeFinished = { onSetAlarmVolume(sliderVol.toInt()) },
                             valueRange = 10f..100f,
                             steps = 8,
                             colors = SliderDefaults.colors(
@@ -881,10 +888,13 @@ private fun SetupTab(
                             )
                             Spacer(Modifier.width(10.dp))
                             Column {
-                                Text("Biometric / Screen Lock", fontWeight = FontWeight.SemiBold)
+                                Text("Biometric Unlock", fontWeight = FontWeight.SemiBold)
                                 Text(
-                                    if (biometricAvailable) "Unlock with fingerprint, face, or device lock"
-                                    else "Not configured on this device",
+                                    when {
+                                        !biometricAvailable -> "No fingerprint or face enrolled on this device"
+                                        !state.appLockPinSet -> "Set an App PIN first to enable biometric unlock"
+                                        else -> "Unlock quickly with fingerprint or face"
+                                    },
                                     style = MaterialTheme.typography.labelSmall,
                                     color = NordicColors.TextMuted
                                 )
@@ -892,7 +902,7 @@ private fun SetupTab(
                         }
                         Switch(
                             checked = state.appLockBiometric,
-                            enabled = biometricAvailable,
+                            enabled = biometricAvailable && state.appLockPinSet,
                             onCheckedChange = onToggleBiometricLock
                         )
                     }

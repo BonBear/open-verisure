@@ -94,7 +94,10 @@ class AlarmViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setAppLockBiometric(enabled: Boolean) {
-        keyStore.setBiometricLockEnabled(enabled)
+        if (!keyStore.setBiometricLockEnabled(enabled)) {
+            _ui.update { it.copy(error = "Set an App PIN before enabling biometric unlock") }
+            return
+        }
         _ui.update {
             it.copy(
                 appLockBiometric = enabled,
