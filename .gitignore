@@ -85,3 +85,12 @@ dist/
 
 # local session hand-over for Claude Code and Antigravity (state + preferences, never committed)
 .agents/handover.md
+
+# --- Android App & Cloud Worker ---
+android/app/google-services.json
+android/local.properties
+android/.gradle/
+android/*.jks
+android/*.keystore
+cloud/worker/node_modules/
+cloud/worker/.wrangler/
