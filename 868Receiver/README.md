@@ -155,8 +155,11 @@ The web page has the same upload (Firmware Update card).
 | `verisure/<id>/smoke/play/set` | in | sound `1`..`14`, tone name (`smoke_other_room`, `chirp_3x`, `gas_alarm`, `chirp`, ...), or JSON `{"sound":2,"repeats":4,"interval":2}` |
 | `verisure/<id>/smoke/stop` | in | `STOP` / `OFF` to stop playback and mute an active cross-room episode on that detector |
 | `verisure/<id>/smoke/fast_wake/set` | in | `ON` / `OFF` to enable/disable 869.525 MHz WOR fast wake on a smoke detector |
-| `verisure/alarm/set` | in | `ON` / `OFF` (or alarm_control_panel states) |
+| `verisure/alarm/set` | in | `ON` / `OFF` (or alarm_control_panel states; active in `external` alarm mode only) |
 | `verisure/alarm/state` | out | current camera alarm state (`ON` / `OFF`, retained) |
+| `verisure/alarm/panel/set` | in | `DISARM`, `ARM_HOME`, `ARM_AWAY`, `TRIGGER`, `SILENCE`, or JSON `{"command":"DISARM","code":"1234"}` |
+| `verisure/alarm/panel/state` | out | standalone alarm state (`disarmed`, `arming`, `armed_home`, `armed_away`, `pending`, `triggered`, retained) |
+| `verisure/alarm/panel/attributes` | out | alarm attributes JSON (`mode`, `trigger_kind`, `trigger_device`, `changed_by`, `remaining_sec`, `siren_active`, `users_configured`, retained) |
 | `verisure/gateway/state` | out | gateway diagnostics JSON (uptime, reset reason, heap, RX/auth/replay counters) |
 | `verisure/status` | out | `online` / `offline` (LWT) |
 
@@ -164,7 +167,11 @@ More: [Home Assistant & MQTT](../documentation/homeassistant_mqtt.md).
 
 ## Web portal and serial console
 
-* **Web portal** (port 80, captive portal on first start): organized into four tabs — **Overview** (KPI summary and filterable sensor table), **Devices** (camera, siren, and smoke detector controls), **Radio & Health** (CC1101 #1/#2 stats, picture token, rolling 1 h Band 50/54 duty cycle, and gateway health/security counters), and **Settings** (Wi-Fi/MQTT/security configuration, OTA firmware update, reboot, and NVS reset). API: `/api/status`, `/api/replay?id=<ID>` (a sensor's last accepted counter), `/api/radio`, `/api/scan`, `/api/save`, `/api/reboot`, `/api/reset`,
+* **Web portal** (port 80, captive portal on first start): organized into four tabs — **Overview** (KPI summary, standalone **Alarm Panel** card with state/countdown/PIN/events, and filterable sensor table), **Devices** (camera, siren, and smoke detector controls), **Radio & Health** (CC1101 #1/#2 stats, picture token, rolling 1 h Band 50/54 duty cycle, and gateway health/security counters), and **Settings** (Wi-Fi/MQTT/security configuration, **Alarm Engine** mode/delays/users/zones, OTA firmware update, reboot, and NVS reset). API: `/api/status`, `/api/replay?id=<ID>` (a sensor's last accepted counter), `/api/radio`, `/api/scan`, `/api/save`, `/api/reboot`, `/api/reset`,
+  `/api/alarm` (GET: full alarm status/config/zones/users/events; POST: `{"action":"arm_home"|"arm_away"|"disarm"|"silence"|"trigger","pin":"..."}`),
+  `/api/alarm/config` (POST: mode `gateway`|`external`, delays, siren duration, auto-rearm, delay beeps),
+  `/api/alarm/zone` (POST: per-sensor name & zone `perimeter`|`entry`|`interior`|`24h`|`disabled`),
+  `/api/alarm/user` (POST: add/update/delete up to 8 named 4–8 digit PIN users; salted SHA-256 in NVS, never exposed),
   `/api/camera.jpg` (newest 320x240 picture, colour or flash), `/api/camera_large.jpg` (640x480; both take `?id=<camera ID>`, default the camera with the newest picture),
   `/api/camera_test?id=<ID>` (POST: publishes a small test JPEG to MQTT), `/api/picture?id=<ID>&cmd=D1`
   (POST: picture request), `/api/siren?id=<ID>&state=ON|OFF[&tone=...][&duration=0..180]` (POST: siren control),
@@ -183,7 +190,7 @@ More: [Home Assistant & MQTT](../documentation/homeassistant_mqtt.md).
   [SECURITY.md](../SECURITY.md).
 * **Serial console** (USB, 115200): `help`, `status`, `testspi [1|2]`, `scan`,
   `connect <ssid> [password]` (join Wi-Fi and save it), `setkey <32 hex characters>` (master key),
-  `setmqtt <host> <port> [user] [pass] [topic]`, `alarm [on|off]`,
+  `setmqtt <host> <port> [user] [pass] [topic]`, `alarm [on|off|home|away|disarm|silence|trigger|mode gateway|external]`,
   `drop <n>` (test: drop every n-th picture chunk to exercise the resend),
   `replay reset <ID> [block]` (forget a device's counter after it was flashed without the
   gateway; then only its boot packet of counter blocks 1..block, default 8, is taken; the waiting
@@ -225,6 +232,7 @@ More: [Home Assistant & MQTT](../documentation/homeassistant_mqtt.md).
 | `radio_task.h/.cpp` | CC1101 owner (minimal built-in CC1101 SPI driver, no SmartRC library): FreeRTOS task that polls the RX FIFO on #1 and optional #2, queues frames, sends the poll answers (design at the top of the header) |
 | `crypto.cpp/h` | Key derivation, AES, packet parsing, replay filter |
 | `downlink.cpp/h` | Alarm state and queued picture commands for the cameras |
+| `alarm_engine.cpp/h` | Standalone intrusion/fire alarm state machine, NVS zones/users (salted SHA-256 PINs + lockout), and event log (heap-allocated, 4 B `.dram0.bss`) |
 | `picture_token.h/.cpp` | Serializes multi-camera picture bursts (`0xBB` token request / `0xB1` release) |
 | `duty_cycle.h/.cpp` | Rolling 1 h band-50 / band-54 airtime and fallback accounting |
 | `image_receiver.cpp/h`, `jpeg_splice.cpp/h` | Per-camera picture reassembly and delta splicing |

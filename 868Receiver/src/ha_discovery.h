@@ -314,3 +314,17 @@ String haDiscoveryBuildGatewayPayload(const HaEntityDef* def, const char* baseTo
  */
 String haStateBuildGatewayPayload(int radioRssi, uint8_t marcstate, uint32_t totalPackets, int activeSensors,
                                   const GatewayDiagSample& diag);
+
+/**
+ * @brief Construct MQTT config discovery topic for the gateway alarm_control_panel entity.
+ * @return Full topic string: `homeassistant/alarm_control_panel/verisure_gateway_alarm_panel/config`.
+ */
+String haDiscoveryBuildAlarmPanelTopic();
+
+/**
+ * @brief Construct JSON payload for the gateway alarm_control_panel auto-discovery (< 900 B).
+ * @param baseTopic Base MQTT topic.
+ * @param codeDisarmRequired True when gateway alarm user PINs are configured.
+ * @return JSON configuration string.
+ */
+String haDiscoveryBuildAlarmPanelPayload(const char* baseTopic, bool codeDisarmRequired);

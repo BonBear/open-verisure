@@ -12,6 +12,7 @@
 #include "smoke_packet.h"
 #include "portal_util.h"     // hostOnly, jsonGetString, jsonGetInt
 #include "ota_update.h"
+#include "alarm_engine.h"
 #include <WiFi.h>
 #include <GuardedWebServer.h>   // not the core's <WebServer.h>: bounded run time per request (lib/GuardedWebServer)
 #include <ESPmDNS.h>
@@ -387,6 +388,16 @@ static void handleApiStatus() {
     json += "\"firmware\":{\"md5\":\"" + otaFirmwareMd5() + "\",\"partition\":\"" + otaRunningPartition() +
             "\",\"state\":\"" + otaAppState() + "\"},";
     json += "\"armed\":" + String(downlinkArmed() ? "true" : "false") + ",";
+    {
+        AlarmStatus ast = {};
+        alarmEngineGetStatus((uint32_t)now, &ast);
+        json += "\"alarm_state\":\"" + String(alarmStateName(ast.state)) + "\",";
+        json += "\"alarm_mode\":\"" + String(alarmModeName(ast.mode)) + "\",";
+        json += "\"alarm_remaining_sec\":" + String((unsigned)ast.remainingSec) + ",";
+        json += "\"alarm_siren_active\":" + String(ast.sirenActive ? "true" : "false") + ",";
+        json += "\"alarm_locked_out\":" + String(ast.lockedOut ? "true" : "false") + ",";
+        json += "\"alarm_user_count\":" + String((unsigned)ast.userCount) + ",";
+    }
     json += "\"sensors\":[";
     int count = sensorRegistryGetCount();
     for (int i = 0; i < count; i++) {
@@ -899,6 +910,331 @@ static void handleApiSmoke() {
     s_server.send(200, "application/json", resp);
 }
 
+static bool jsonGetBool(const String& json, const char* key, bool defaultVal, bool* outValid = nullptr) {
+    int p = jsonValueStart(json, key);
+    if (p < 0 || p >= (int)json.length()) {
+        if (outValid) *outValid = true;
+        return defaultVal;
+    }
+    const char* s = json.c_str() + p;
+    auto isDelim = [](char c) { return c == ',' || c == '}' || c == '\0' || isspace((unsigned char)c); };
+    if (strncmp(s, "true", 4) == 0 && isDelim(s[4])) {
+        if (outValid) *outValid = true;
+        return true;
+    }
+    if (strncmp(s, "false", 5) == 0 && isDelim(s[5])) {
+        if (outValid) *outValid = true;
+        return false;
+    }
+    if (s[0] == '1' && isDelim(s[1])) {
+        if (outValid) *outValid = true;
+        return true;
+    }
+    if (s[0] == '0' && isDelim(s[1])) {
+        if (outValid) *outValid = true;
+        return false;
+    }
+    if (outValid) *outValid = false;
+    return defaultVal;
+}
+
+static bool isValidAlnumId(const String& s) {
+    if (s.length() != 8) return false;
+    for (unsigned i = 0; i < 8; i++) {
+        if (!isalnum((unsigned char)s[i])) return false;
+    }
+    return true;
+}
+
+static const char* alarmSensorTypeStr(const char* id, bool isSmoke, bool isSvk) {
+    if (haIsMotionCameraSensor(id)) return "camera";
+    if (haIsSirenSensor(id)) return "siren";
+    if (isSmoke) return "smoke";
+    if (isSvk) return "svk";
+    return "door";
+}
+
+static void handleApiAlarmGet() {
+    if (!authorize(ACCESS_READ)) return;
+    const uint32_t nowMs = (uint32_t)millis();
+    AlarmStatus ast = {};
+    alarmEngineGetStatus(nowMs, &ast);
+    const AlarmConfig acfg = alarmEngineGetConfig();
+
+    String json;
+    json.reserve(2048);
+    json += "{";
+    json += "\"status\":{";
+    json += "\"state\":\"" + String(alarmStateName(ast.state)) + "\",";
+    json += "\"target_state\":\"" + String(alarmStateName(ast.targetState)) + "\",";
+    json += "\"mode\":\"" + String(alarmModeName(ast.mode)) + "\",";
+    json += "\"trigger_kind\":\"" + String(alarmTriggerName(ast.triggerKind)) + "\",";
+    json += "\"trigger_device\":\"" + jsonEscape(ast.triggerDeviceId) + "\",";
+    json += "\"changed_by\":\"" + jsonEscape(ast.changedBy) + "\",";
+    json += "\"remaining_sec\":" + String((unsigned)ast.remainingSec) + ",";
+    json += "\"siren_active\":" + String(ast.sirenActive ? "true" : "false") + ",";
+    json += "\"locked_out\":" + String(ast.lockedOut ? "true" : "false") + ",";
+    json += "\"lockout_rem_sec\":" + String((unsigned)ast.lockoutRemSec) + ",";
+    json += "\"user_count\":" + String((unsigned)ast.userCount) + "},";
+
+    json += "\"config\":{";
+    json += "\"mode\":\"" + String(alarmModeName(acfg.mode)) + "\",";
+    json += "\"exit_delay\":" + String((unsigned)acfg.exitDelaySec) + ",";
+    json += "\"entry_delay\":" + String((unsigned)acfg.entryDelaySec) + ",";
+    json += "\"siren_duration\":" + String((unsigned)acfg.sirenDurationSec) + ",";
+    json += "\"auto_rearm\":" + String(acfg.autoRearm ? "true" : "false") + ",";
+    json += "\"beep_home\":" + String(acfg.beepDelayHome ? "true" : "false") + ",";
+    json += "\"beep_away\":" + String(acfg.beepDelayAway ? "true" : "false") + "},";
+
+    json += "\"zones\":[";
+    bool firstZone = true;
+    const uint8_t zCount = alarmEngineGetZoneCount();
+    for (uint8_t i = 0; i < zCount; i++) {
+        AlarmZoneConfig z = {};
+        if (!alarmEngineGetZone(i, &z)) continue;
+        if (!firstZone) json += ",";
+        firstZone = false;
+        const SensorRecord* rec = sensorRegistryFind(z.deviceId);
+        const char* typ = alarmSensorTypeStr(z.deviceId, rec && rec->lastTelem.isSmoke,
+                                             rec && rec->lastTelem.isSvk);
+        json += "{\"id\":\"" + jsonEscape(z.deviceId) + "\",";
+        json += "\"name\":\"" + jsonEscape(z.name) + "\",";
+        json += "\"zone\":\"" + String(alarmZoneName(z.zone)) + "\",";
+        json += "\"effective_zone\":\"" + String(alarmZoneName(z.zone)) + "\",";
+        json += "\"configured\":true,";
+        json += "\"type\":\"" + String(typ) + "\"}";
+    }
+    const int sCount = sensorRegistryGetCount();
+    for (int i = 0; i < sCount; i++) {
+        const SensorRecord* rec = sensorRegistryGetByIndex(i);
+        if (!rec || !rec->active) continue;
+        const char* id = rec->lastTelem.deviceId;
+        if (alarmEngineFindZone(id, nullptr)) continue;
+        if (!firstZone) json += ",";
+        firstZone = false;
+        const AlarmZoneType eff = alarmEngineEffectiveZone(
+            id, rec->lastTelem.isSmoke, haIsMotionCameraSensor(id),
+            haIsSirenSensor(id), rec->lastTelem.isSvk);
+        const char* typ = alarmSensorTypeStr(id, rec->lastTelem.isSmoke, rec->lastTelem.isSvk);
+        json += "{\"id\":\"" + jsonEscape(id) + "\",";
+        json += "\"name\":\"\",";
+        json += "\"zone\":\"" + String(alarmZoneName(eff)) + "\",";
+        json += "\"effective_zone\":\"" + String(alarmZoneName(eff)) + "\",";
+        json += "\"configured\":false,";
+        json += "\"type\":\"" + String(typ) + "\"}";
+    }
+    json += "],";
+
+    json += "\"users\":[";
+    bool firstUser = true;
+    for (uint8_t slot = 0; slot < MAX_ALARM_USERS; slot++) {
+        char uName[25] = {0};
+        if (!alarmEngineGetUserName(slot, uName, sizeof(uName))) continue;
+        if (!firstUser) json += ",";
+        firstUser = false;
+        json += "{\"slot\":" + String((unsigned)slot) + ",\"name\":\"" + jsonEscape(uName) + "\"}";
+    }
+    json += "],";
+
+    json += "\"events\":[";
+    const uint8_t evCount = alarmEngineGetEventCount();
+    for (uint8_t i = 0; i < evCount; i++) {
+        AlarmEvent ev = {};
+        if (!alarmEngineGetEvent(i, &ev)) continue;
+        if (i > 0) json += ",";
+        json += "{\"seq\":" + String((unsigned long)ev.seq) + ",";
+        json += "\"uptime_sec\":" + String((unsigned long)ev.uptimeSec) + ",";
+        json += "\"type\":\"" + String(alarmEventTypeName(ev.type)) + "\",";
+        json += "\"device_id\":\"" + jsonEscape(ev.deviceId) + "\",";
+        json += "\"detail\":\"" + jsonEscape(ev.detail) + "\"}";
+    }
+    json += "]}";
+
+    s_server.send(200, "application/json", json);
+}
+
+static void handleApiAlarmPost() {
+    if (!authorize(ACCESS_WRITE)) return;
+    if (!s_server.hasArg("plain")) {
+        s_server.send(400, "application/json", "{\"ok\":false,\"error\":\"No payload\"}");
+        return;
+    }
+    String body = s_server.arg("plain");
+    String action = jsonGetString(body, "action");
+    String pin = jsonGetString(body, "pin");
+
+    AlarmCommand cmd;
+    if (action == "arm_home") cmd = ACMD_ARM_HOME;
+    else if (action == "arm_away") cmd = ACMD_ARM_AWAY;
+    else if (action == "disarm") cmd = ACMD_DISARM;
+    else if (action == "silence") cmd = ACMD_SILENCE_SIREN;
+    else if (action == "trigger") cmd = ACMD_TRIGGER;
+    else {
+        s_server.send(400, "application/json", "{\"ok\":false,\"error\":\"Invalid action\"}");
+        return;
+    }
+
+    const uint32_t nowMs = (uint32_t)millis();
+    AlarmActions act = {};
+    const AlarmCmdResult res = alarmEngineCommand(
+        cmd, pin.length() ? pin.c_str() : nullptr, "web", nowMs, &act, true);
+    AlarmStatus ast = {};
+    alarmEngineGetStatus(nowMs, &ast);
+
+    if (res == ACMD_OK) {
+        alarmApplyActions(act);
+        char resp[96];
+        snprintf(resp, sizeof(resp), "{\"ok\":true,\"state\":\"%s\"}", alarmStateName(ast.state));
+        s_server.send(200, "application/json", resp);
+        return;
+    }
+    if (res == ACMD_INVALID_PIN) {
+        s_server.send(403, "application/json", "{\"ok\":false,\"error\":\"invalid_pin\"}");
+        return;
+    }
+    if (res == ACMD_LOCKED_OUT) {
+        char resp[96];
+        snprintf(resp, sizeof(resp), "{\"ok\":false,\"error\":\"locked\",\"lockout_rem_sec\":%u}",
+                 (unsigned)ast.lockoutRemSec);
+        s_server.send(429, "application/json", resp);
+        return;
+    }
+    if (res == ACMD_EXTERNAL_MODE) {
+        s_server.send(400, "application/json", "{\"ok\":false,\"error\":\"external_mode\"}");
+        return;
+    }
+    s_server.send(400, "application/json", "{\"ok\":false,\"error\":\"invalid_state\"}");
+}
+
+static void handleApiAlarmConfig() {
+    if (!authorize(ACCESS_WRITE)) return;
+    if (!s_server.hasArg("plain")) {
+        s_server.send(400, "application/json", "{\"ok\":false,\"error\":\"No payload\"}");
+        return;
+    }
+    String body = s_server.arg("plain");
+    AlarmConfig cfg = alarmEngineGetConfig();
+
+    if (jsonValueStart(body, "mode") >= 0) {
+        String modeStr = jsonGetString(body, "mode");
+        if (!alarmParseMode(modeStr.c_str(), &cfg.mode)) {
+            s_server.send(400, "application/json", "{\"ok\":false,\"error\":\"Invalid mode\"}");
+            return;
+        }
+    }
+    if (jsonValueStart(body, "exit_delay") >= 0) {
+        long v = jsonGetInt(body, "exit_delay", -1);
+        if (v < 0 || v > ALARM_MAX_DELAY_SEC) {
+            s_server.send(400, "application/json", "{\"ok\":false,\"error\":\"exit_delay must be 0..180\"}");
+            return;
+        }
+        cfg.exitDelaySec = (uint16_t)v;
+    }
+    if (jsonValueStart(body, "entry_delay") >= 0) {
+        long v = jsonGetInt(body, "entry_delay", -1);
+        if (v < 0 || v > ALARM_MAX_DELAY_SEC) {
+            s_server.send(400, "application/json", "{\"ok\":false,\"error\":\"entry_delay must be 0..180\"}");
+            return;
+        }
+        cfg.entryDelaySec = (uint16_t)v;
+    }
+    if (jsonValueStart(body, "siren_duration") >= 0) {
+        long v = jsonGetInt(body, "siren_duration", -1);
+        if (v < ALARM_MIN_SIREN_SEC || v > ALARM_MAX_SIREN_SEC) {
+            s_server.send(400, "application/json", "{\"ok\":false,\"error\":\"siren_duration must be 10..180\"}");
+            return;
+        }
+        cfg.sirenDurationSec = (uint8_t)v;
+    }
+    bool okBool = true;
+    cfg.autoRearm = jsonGetBool(body, "auto_rearm", cfg.autoRearm, &okBool);
+    if (!okBool) {
+        s_server.send(400, "application/json", "{\"ok\":false,\"error\":\"Invalid auto_rearm\"}");
+        return;
+    }
+    cfg.beepDelayHome = jsonGetBool(body, "beep_home", cfg.beepDelayHome, &okBool);
+    if (!okBool) {
+        s_server.send(400, "application/json", "{\"ok\":false,\"error\":\"Invalid beep_home\"}");
+        return;
+    }
+    cfg.beepDelayAway = jsonGetBool(body, "beep_away", cfg.beepDelayAway, &okBool);
+    if (!okBool) {
+        s_server.send(400, "application/json", "{\"ok\":false,\"error\":\"Invalid beep_away\"}");
+        return;
+    }
+
+    if (!alarmEngineSetConfig(cfg)) {
+        if (cfg.mode == ALARM_MODE_EXTERNAL && alarmEngineGetConfig().mode != ALARM_MODE_EXTERNAL) {
+            s_server.send(409, "application/json",
+                          "{\"error\":\"must_disarm_first\",\"message\":\"Disarm the alarm before switching to external mode\"}");
+        } else {
+            s_server.send(400, "application/json", "{\"ok\":false,\"error\":\"Failed to update config\"}");
+        }
+        return;
+    }
+    mqttRepublishAlarmDiscovery();
+    s_server.send(200, "application/json", "{\"ok\":true}");
+}
+
+static void handleApiAlarmZone() {
+    if (!authorize(ACCESS_WRITE)) return;
+    if (!s_server.hasArg("plain")) {
+        s_server.send(400, "application/json", "{\"ok\":false,\"error\":\"No payload\"}");
+        return;
+    }
+    String body = s_server.arg("plain");
+    String id = jsonGetString(body, "id");
+    if (!isValidAlnumId(id)) {
+        s_server.send(400, "application/json", "{\"ok\":false,\"error\":\"id must be 8 alphanumeric characters\"}");
+        return;
+    }
+    if (jsonGetBool(body, "remove", false) || jsonGetBool(body, "delete", false)) {
+        alarmEngineRemoveZone(id.c_str());
+        s_server.send(200, "application/json", "{\"ok\":true}");
+        return;
+    }
+    String zoneStr = jsonGetString(body, "zone");
+    AlarmZoneType zt;
+    if (!alarmParseZone(zoneStr.c_str(), &zt)) {
+        s_server.send(400, "application/json", "{\"ok\":false,\"error\":\"Invalid zone\"}");
+        return;
+    }
+    String name = jsonGetString(body, "name");
+    if (!alarmEngineSetZone(id.c_str(), name.c_str(), zt)) {
+        s_server.send(503, "application/json", "{\"ok\":false,\"error\":\"Zone table full\"}");
+        return;
+    }
+    s_server.send(200, "application/json", "{\"ok\":true}");
+}
+
+static void handleApiAlarmUser() {
+    if (!authorize(ACCESS_WRITE)) return;
+    if (!s_server.hasArg("plain")) {
+        s_server.send(400, "application/json", "{\"ok\":false,\"error\":\"No payload\"}");
+        return;
+    }
+    String body = s_server.arg("plain");
+    long slot = jsonGetInt(body, "slot", -1);
+    if (slot < 0 || slot >= MAX_ALARM_USERS) {
+        s_server.send(400, "application/json", "{\"ok\":false,\"error\":\"slot must be 0..7\"}");
+        return;
+    }
+    if (jsonGetBool(body, "delete", false) || jsonGetBool(body, "remove", false)) {
+        alarmEngineDeleteUser((uint8_t)slot);
+        mqttRepublishAlarmDiscovery();
+        s_server.send(200, "application/json", "{\"ok\":true}");
+        return;
+    }
+    String name = jsonGetString(body, "name");
+    String pin = jsonGetString(body, "pin");
+    if (!alarmEngineSetUser((uint8_t)slot, name.c_str(), pin.c_str())) {
+        s_server.send(400, "application/json", "{\"ok\":false,\"error\":\"PIN must be 4-8 digits\"}");
+        return;
+    }
+    mqttRepublishAlarmDiscovery();
+    s_server.send(200, "application/json", "{\"ok\":true}");
+}
+
 /* POST /api/ota: firmware update. The image is the raw request body (Content-Type
  * application/octet-stream, Content-Length required), optional header X-OTA-MD5: <32 hex>.
  * The GuardedWebServer hands the body over in ~1.4 kB pieces (handleApiOtaBody) and calls
@@ -1049,6 +1385,11 @@ void webPortalInit() {
     s_server.on("/api/picture", HTTP_POST, handleApiPicture);
     s_server.on("/api/siren", HTTP_POST, handleApiSiren);
     s_server.on("/api/smoke", HTTP_POST, handleApiSmoke);
+    s_server.on("/api/alarm", HTTP_GET, handleApiAlarmGet);
+    s_server.on("/api/alarm", HTTP_POST, handleApiAlarmPost);
+    s_server.on("/api/alarm/config", HTTP_POST, handleApiAlarmConfig);
+    s_server.on("/api/alarm/zone", HTTP_POST, handleApiAlarmZone);
+    s_server.on("/api/alarm/user", HTTP_POST, handleApiAlarmUser);
     s_server.onRawUpload("/api/ota", HTTP_POST, handleApiOta, handleApiOtaBody);   // the only route exempt from the 3 s request deadline
 
     // Captive portal probes

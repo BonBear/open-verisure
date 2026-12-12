@@ -30,6 +30,8 @@
 #define webPortalOnStaConnected cli_webPortalOnStaConnected
 #define mqttGetStatusString cli_mqttGetStatusString
 #define mqttPublishAlarmState cli_mqttPublishAlarmState
+#define mqttRepublishAlarmDiscovery cli_mqttRepublishAlarmDiscovery
+#define alarmApplyActions cli_alarmApplyActions
 #define sensorRegistryGetCount cli_sensorRegistryGetCount
 #define sensorRegistryGetByIndex cli_sensorRegistryGetByIndex
 
@@ -74,8 +76,15 @@ static void resetCliStubs() {
     hostSerialClearInput();
     ConfigManager::begin();
     downlinkInit();
+    alarmEngineInit(0);
     serialCliInit();
 }
+
+void cli_alarmApplyActions(const AlarmActions& act) {
+    if (act.setCamerasArmed) downlinkSetArmed(act.camerasArmed);
+    if (act.publishMqttState || act.stateChanged) cli_mqttPublishAlarmState();
+}
+void cli_mqttRepublishAlarmDiscovery() {}
 
 bool radioRequestTestSpi(uint8_t module, RadioTestSpiResult* out, uint32_t) {
     g_cli.testSpiCalls++;
@@ -217,7 +226,8 @@ TEST(serial_cli_freqoffset_pch_alarm_drop_and_setmqtt) {
     CHECK(!ConfigManager::get().pchEnabled);
     CHECK(!g_cli.lastCalMode);
 
-    // Alarm on / off
+    // Legacy Alarm on / off in external mode
+    runCmd("alarm mode external");
     runCmd("alarm on");
     CHECK(downlinkArmed());
     CHECK_EQ(g_cli.alarmPubs, 1);
@@ -225,6 +235,7 @@ TEST(serial_cli_freqoffset_pch_alarm_drop_and_setmqtt) {
     runCmd("alarm off");
     CHECK(!downlinkArmed());
     CHECK_EQ(g_cli.alarmPubs, 2);
+    runCmd("alarm mode gateway");
 
     // Drop every Nth chunk
     runCmd("drop 5");
@@ -323,4 +334,38 @@ TEST(serial_cli_status_prints_smoke_humidity) {
     g_cli.sensorRec.tempC = -5.5f;
     out = runCmd("status");
     CHECK(out.find("| Temp: -5.5 C | RH: 48%") != std::string::npos);
+}
+
+TEST(serial_cli_alarm_engine_commands) {
+    resetCliStubs();
+    std::string out = runCmd("alarm");
+    CHECK(out.find("disarmed") != std::string::npos);
+    CHECK(out.find("gateway") != std::string::npos);
+
+    out = runCmd("alarm home");
+    CHECK(out.find("armed_home") != std::string::npos);
+    CHECK(downlinkArmed());
+    CHECK_EQ(g_cli.alarmPubs, 1);
+
+    // Switching to external mode while armed is rejected
+    out = runCmd("alarm mode external");
+    CHECK(out.find("Error") != std::string::npos);
+
+    out = runCmd("alarm disarm");
+    CHECK(out.find("disarmed") != std::string::npos);
+    CHECK(!downlinkArmed());
+
+    // alarm on / off in gateway mode routes through AlarmEngine
+    out = runCmd("alarm on");
+    CHECK(out.find("arming") != std::string::npos);
+    out = runCmd("alarm off");
+    CHECK(out.find("disarmed") != std::string::npos);
+
+    out = runCmd("alarm away");
+    CHECK(out.find("arming") != std::string::npos);
+
+    out = runCmd("alarm mode external");
+    CHECK(out.find("external") != std::string::npos);
+    out = runCmd("alarm mode invalid");
+    CHECK(out.find("Usage") != std::string::npos);
 }

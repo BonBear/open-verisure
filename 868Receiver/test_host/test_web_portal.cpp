@@ -19,11 +19,14 @@
 #define sensorRegistryFind wp_sensorRegistryFind
 #define radioRequestWake wp_radioRequestWake
 #define smokeCrossRoomMute wp_smokeCrossRoomMute
+#define alarmApplyActions wp_alarmApplyActions
 
 #include <algorithm>
 using std::max;                  // web_portal.cpp uses the Arduino core's max()
 
 #include "test.h"
+#include "alarm_engine.h"
+void wp_alarmApplyActions(const AlarmActions& act);
 #include "web_portal.cpp"
 #include <Preferences.h>
 #include <PubSubClient.h>
@@ -55,6 +58,9 @@ static std::string g_smokeMuteId;
 void smokeCrossRoomMute(const char* id) {
     g_smokeMutes++;
     g_smokeMuteId = id ? id : "";
+}
+void wp_alarmApplyActions(const AlarmActions& act) {
+    if (act.setCamerasArmed) downlinkSetArmed(act.camerasArmed);
 }
 
 struct OtaStub {
@@ -228,6 +234,7 @@ void world(bool apMode, bool password) {
     g_smokeMutes = 0;
     g_smokeMuteId.clear();
     downlinkInit();
+    alarmEngineInit(0);
     dutyCycleInit();
     g_radioStatus.online = false;
     g_radioStatus.version = 0;
@@ -611,7 +618,10 @@ TEST(web_api_status_has_every_section_and_never_the_secrets) {
     CHECK(r.bodyHas("\"master_key_set\":true"));
     CHECK(r.bodyHas("\"portal_password_set\":true"));
     CHECK(r.bodyHas("\"firmware\":{\"md5\":\"0123456789abcdef0123456789abcdef\",\"partition\":\"app0\",\"state\":\"valid\"}"));
-    CHECK(r.bodyHas("\"armed\":false,\"sensors\":[]}"));
+    CHECK(r.bodyHas("\"armed\":false"));
+    CHECK(r.bodyHas("\"alarm_state\":\"disarmed\""));
+    CHECK(r.bodyHas("\"alarm_mode\":\"gateway\""));
+    CHECK(r.bodyHas("\"sensors\":[]}"));
     // not a trace of the secrets: passwords, master key, portal password
     CHECK(!r.bodyHas("mqtt-secret-xyz"));
     CHECK(!r.bodyHas("wifi-secret-xyz"));
@@ -1230,4 +1240,68 @@ TEST(web_api_ota_needs_a_raw_body) {
     CHECK_EQ(r.code, 415);
     CHECK_EQ(g_ota.begins, 0);
     CHECK(!s_rebootPending);
+}
+
+TEST(web_api_alarm_endpoints_and_pin_security) {
+    world(false, true);
+    g_recCount = 1;
+    strcpy(g_rec.lastTelem.deviceId, "2JHL0001");
+    g_rec.active = true;
+
+    // GET /api/alarm includes discovered sensor's effective_zone
+    Reply r = get("/api/alarm");
+    CHECK_EQ(r.code, 200);
+    CHECK(r.bodyHas("\"state\":\"disarmed\""));
+    CHECK(r.bodyHas("\"id\":\"2JHL0001\""));
+    CHECK(r.bodyHas("\"effective_zone\":\"perimeter\""));
+
+    // Configure user PIN in slot 0; invalid PIN rejected
+    CHECK_EQ(post("/api/alarm/user", "{\"slot\":0,\"name\":\"Alice\",\"pin\":\"12\"}").code, 400);
+    r = post("/api/alarm/user", "{\"slot\":0,\"name\":\"Alice\",\"pin\":\"2468\"}");
+    CHECK_EQ(r.code, 200);
+    r = get("/api/alarm");
+    CHECK(r.bodyHas("\"slot\":0"));
+    CHECK(r.bodyHas("\"name\":\"Alice\""));
+    CHECK(!r.bodyHas("2468"));
+    CHECK(!r.bodyHas("pinHash"));
+    CHECK(!r.bodyHas("salt"));
+
+    // Configure zone override
+    CHECK_EQ(post("/api/alarm/zone", "{\"id\":\"BAD\",\"zone\":\"entry\"}").code, 400);
+    r = post("/api/alarm/zone", "{\"id\":\"2JHL0001\",\"name\":\"Front Door\",\"zone\":\"entry\"}");
+    CHECK_EQ(r.code, 200);
+    r = get("/api/alarm");
+    CHECK(r.bodyHas("\"zone\":\"entry\""));
+    CHECK(r.bodyHas("\"configured\":true"));
+
+    // Configure alarm settings
+    CHECK_EQ(post("/api/alarm/config", "{\"siren_duration\":5}").code, 400);
+    r = post("/api/alarm/config",
+             "{\"mode\":\"gateway\",\"exit_delay\":15,\"entry_delay\":10,\"siren_duration\":60,"
+             "\"auto_rearm\":false,\"beep_home\":true,\"beep_away\":false}");
+    CHECK_EQ(r.code, 200);
+
+    // Arm home -> switching to external while armed returns 409 -> wrong PIN disarm (403) -> 5 fails lockout (429) -> wait 30s -> disarm (200)
+    r = post("/api/alarm", "{\"action\":\"arm_home\"}");
+    CHECK_EQ(r.code, 200);
+    CHECK(r.bodyHas("\"state\":\"armed_home\""));
+    CHECK(downlinkArmed());
+
+    r = post("/api/alarm/config", "{\"mode\":\"external\"}");
+    CHECK_EQ(r.code, 409);
+    CHECK(r.bodyHas("must_disarm_first"));
+
+    for (int i = 0; i < 4; i++) {
+        r = post("/api/alarm", "{\"action\":\"disarm\",\"pin\":\"0000\"}");
+        CHECK_EQ(r.code, 403);
+    }
+    r = post("/api/alarm", "{\"action\":\"disarm\",\"pin\":\"0000\"}");
+    CHECK_EQ(r.code, 429);
+    CHECK(r.bodyHas("\"error\":\"locked\""));
+
+    hostAdvanceMillis(30000);
+    r = post("/api/alarm", "{\"action\":\"disarm\",\"pin\":\"2468\"}");
+    CHECK_EQ(r.code, 200);
+    CHECK(r.bodyHas("\"state\":\"disarmed\""));
+    CHECK(!downlinkArmed());
 }

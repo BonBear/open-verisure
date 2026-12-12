@@ -59,6 +59,9 @@ bool mqttIsConnected();
 /** Publish the current alarm state (retained) after it changed outside MQTT, e.g. on the CLI. */
 void mqttPublishAlarmState();
 
+/** Republish alarm discovery (e.g. after user PIN or alarm mode changes) if connected. */
+void mqttRepublishAlarmDiscovery();
+
 /**
  * @brief Get human-readable connection status string.
  * @return "Connected (IP:Port)" or "Disconnected / Retrying...".

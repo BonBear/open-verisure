@@ -46,6 +46,7 @@
 #include "svk_packet.h"
 #include "smoke_packet.h"
 #include "gateway_diag.h"
+#include "alarm_engine.h"
 #include "radio_task.h"
 #include "rx_frame.h"
 #ifdef RADIO_EVAL
@@ -446,6 +447,31 @@ static void smokeCrossRoomCheck(uint32_t nowMs) {
     }
 }
 
+void alarmApplyActions(const AlarmActions& act) {
+    if (act.setCamerasArmed) {
+        downlinkSetArmed(act.camerasArmed);
+    }
+    if (act.triggerSirens || act.stopSirens) {
+        const uint32_t nowMs = (uint32_t)millis();
+        const int count = sensorRegistryGetCount();
+        for (int i = 0; i < count; i++) {
+            const SensorRecord* rec = sensorRegistryGetByIndex(i);
+            if (!rec || !rec->active) continue;
+            const char* id = rec->lastTelem.deviceId;
+            if (!haIsSirenSensor(id)) continue;
+            const bool ok = act.triggerSirens
+                                ? downlinkRequestSiren(id, true, act.sirenDurationSec, act.sirenTone)
+                                : downlinkRequestSiren(id, false, 0, 0);
+            if (ok && downlinkGetSirenFastWake(id) && dutyCycleAllowGwWake(nowMs)) {
+                radioRequestWake(id);
+            }
+        }
+    }
+    if (act.publishMqttState || act.stateChanged) {
+        mqttPublishAlarmState();
+    }
+}
+
 #ifdef RADIO_EVAL
 /** Evaluation only (CLI sniff): which frames are dumped as [Sniff#n] lines. Off at boot. */
 volatile uint8_t g_sniffMode = SNIFF_OFF;
@@ -634,6 +660,12 @@ static void handleRadioFrame(const RadioFrame& item) {
             packetCount++;
             sensorRegistryUpdate(telem); // Cache in memory
             mqttPublishTelemetry(telem); // Publish to Home Assistant MQTT
+            {
+                AlarmActions act = {};
+                alarmEngineOnTelemetry(telem, haIsMotionCameraSensor(telem.deviceId),
+                                       haIsSirenSensor(telem.deviceId), (uint32_t)now, &act);
+                alarmApplyActions(act);
+            }
             if (telem.isSmoke) {
                 smokeCrossRoomCheck((uint32_t)now);
             }
@@ -732,6 +764,14 @@ void setup() {
     // 1. Initialize WebPortal, NVS Config, Serial CLI & MQTT
     webPortalInit();
     downlinkInit();
+    alarmEngineInit((uint32_t)millis());
+    {
+        AlarmStatus ast = {};
+        alarmEngineGetStatus((uint32_t)millis(), &ast);
+        if (ast.mode == ALARM_MODE_GATEWAY) {
+            downlinkSetArmed(ast.state == ALARM_ARMED_HOME || ast.state == ALARM_ARMED_AWAY);
+        }
+    }
     pictureTokenInit();
     dutyCycleInit();
     imageReceiverInit();   // prints the PSRAM size; the picture buffers follow with each camera's first picture
@@ -831,6 +871,11 @@ void loop() {
             s_lastCrossRoomMs = crNow;
             smokeCrossRoomCheck((uint32_t)crNow);
         }
+    }
+    {
+        AlarmActions act = {};
+        alarmEngineTick((uint32_t)millis(), &act);
+        alarmApplyActions(act);
     }
     {
         char expId[9];

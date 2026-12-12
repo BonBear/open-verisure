@@ -26,6 +26,8 @@
 #define sensorRegistryGetCount md_sensorRegistryGetCount
 #define sensorRegistryGetByIndex md_sensorRegistryGetByIndex
 #define mqttPublishTelemetry md_mqttPublishTelemetry
+#define mqttPublishAlarmState md_mqttPublishAlarmState
+#define alarmApplyActions md_alarmApplyActions
 #define radioRequestTx md_radioRequestTx
 #define radioRequestWake md_radioRequestWake
 #define radioCancelWake md_radioCancelWake
@@ -109,6 +111,7 @@ void md_mqttPublishTelemetry(const VerisureTelemetry& t) {
     g_published.push_back(t);
     g_log.push_back("publish");
 }
+void md_mqttPublishAlarmState() {}
 
 void md_imageReceiverInit() {}
 void md_imageReceiverLoop() {}
@@ -235,6 +238,7 @@ void boot() {
     ConfigManager::setMasterKeyBytes(m);
     cryptoHostTestRestart();
     downlinkInit();
+    alarmEngineInit(0);
     pictureTokenInit();
     dutyCycleInit();
     pchCalReset();
