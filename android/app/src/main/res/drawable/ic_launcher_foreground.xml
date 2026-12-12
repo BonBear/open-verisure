@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- OpenVerisure "Open Shield + RF Waves" adaptive icon foreground (safe zone: 21..87) -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Open-bottom geometric shield (nod to Open Source open-ring mark) -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M45,79 C36,74 29,65 29,53 L29,37 L54,28 L79,37 L79,53 C79,65 72,74 63,79"
+        android:strokeWidth="4.2"
+        android:strokeColor="#2DD4BF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+
+    <!-- Outer 868 MHz RF wave arc -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M43,43 A15,15 0 0,1 65,43"
+        android:strokeWidth="2.8"
+        android:strokeColor="#5EEAD4"
+        android:strokeLineCap="round" />
+
+    <!-- Inner 868 MHz RF wave arc -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M47.5,47.5 A9,9 0 0,1 60.5,47.5"
+        android:strokeWidth="2.8"
+        android:strokeColor="#99F6E4"
+        android:strokeLineCap="round" />
+
+    <!-- Minimalist house silhouette inside the open shield -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M42,58 L54,49 L66,58 M45.5,56 L45.5,68 L62.5,68 L62.5,56"
+        android:strokeWidth="3.4"
+        android:strokeColor="#F1F5F9"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+
+    <!-- Center status core dot -->
+    <path
+        android:fillColor="#2DD4BF"
+        android:pathData="M54,60.5 m-2.6,0 a2.6,2.6 0 1,0 5.2,0 a2.6,2.6 0 1,0 -5.2,0" />
+</vector>

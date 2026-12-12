@@ -32,6 +32,10 @@ data class AlarmUiState(
     val events: List<AlarmEventItem> = emptyList(),
     val devices: List<SensorDeviceItem> = emptyList(),
     val decryptedImages: Map<String, Bitmap> = emptyMap(),
+    val appLockPinSet: Boolean = false,
+    val appLockBiometric: Boolean = false,
+    val alarmSoundName: String = "Default alarm sound",
+    val alarmVolumePct: Int = 100,
     val busy: Boolean = false,
     val error: String? = null
 )
@@ -43,15 +47,75 @@ class AlarmViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun loadInitialState(): AlarmUiState {
         val paired = keyStore.loadPairing()
+        val hasPin = keyStore.hasAppLockPin()
+        val hasBio = keyStore.isBiometricLockEnabled()
+        val soundName = keyStore.getAlarmSoundName()
+        val volumePct = keyStore.getAlarmVolumePct()
         return if (paired != null) {
             AlarmUiState(
                 isPaired = true,
                 gatewayIdShort = paired.gatewayIdHex.take(8),
                 clientSlot = paired.slot,
-                lanHost = keyStore.getLocalLanHost()
+                lanHost = keyStore.getLocalLanHost(),
+                appLockPinSet = hasPin,
+                appLockBiometric = hasBio,
+                alarmSoundName = soundName,
+                alarmVolumePct = volumePct
             )
         } else {
-            AlarmUiState(isPaired = false, statusMessage = "Pair with your gateway to begin")
+            AlarmUiState(
+                isPaired = false,
+                statusMessage = "Pair with your gateway to begin",
+                appLockPinSet = hasPin,
+                appLockBiometric = hasBio,
+                alarmSoundName = soundName,
+                alarmVolumePct = volumePct
+            )
+        }
+    }
+
+    fun setAlarmSound(uri: String?, name: String) {
+        keyStore.setAlarmSound(uri, name)
+        _ui.update { it.copy(alarmSoundName = name, statusMessage = "Alarm sound: $name") }
+    }
+
+    fun setAlarmVolumePct(pct: Int) {
+        val clamped = pct.coerceIn(10, 100)
+        keyStore.setAlarmVolumePct(clamped)
+        _ui.update { it.copy(alarmVolumePct = clamped) }
+    }
+
+    fun setAppLockPin(pin: String) {
+        if (!keyStore.setAppLockPin(pin)) {
+            _ui.update { it.copy(error = "App PIN must be 4–8 digits") }
+            return
+        }
+        _ui.update { it.copy(appLockPinSet = true, error = null, statusMessage = "App PIN saved") }
+    }
+
+    fun setAppLockBiometric(enabled: Boolean) {
+        if (!keyStore.setBiometricLockEnabled(enabled)) {
+            _ui.update { it.copy(error = "Set an App PIN before enabling biometric unlock") }
+            return
+        }
+        _ui.update {
+            it.copy(
+                appLockBiometric = enabled,
+                error = null,
+                statusMessage = if (enabled) "Biometric lock enabled" else "Biometric lock disabled"
+            )
+        }
+    }
+
+    fun disableAppLock() {
+        keyStore.disableAppLock()
+        _ui.update {
+            it.copy(
+                appLockPinSet = false,
+                appLockBiometric = false,
+                error = null,
+                statusMessage = "App lock disabled"
+            )
         }
     }
 
@@ -197,7 +261,16 @@ class AlarmViewModel(application: Application) : AndroidViewModel(application) {
 
     fun unpair() {
         keyStore.clearPairing()
-        _ui.value = AlarmUiState(isPaired = false, statusMessage = "Unpaired")
+        _ui.update {
+            AlarmUiState(
+                isPaired = false,
+                statusMessage = "Unpaired",
+                appLockPinSet = it.appLockPinSet,
+                appLockBiometric = it.appLockBiometric,
+                alarmSoundName = it.alarmSoundName,
+                alarmVolumePct = it.alarmVolumePct
+            )
+        }
     }
 
     private fun fetchFcmTokenOrPlaceholder(): String {

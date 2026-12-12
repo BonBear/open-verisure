@@ -71,6 +71,8 @@ dependencies {
 
     // Encrypted local key & credential storage backed by Android Keystore
     implementation("androidx.security:security-crypto:1.1.0-alpha06")
+    // Biometric / device-credential app lock
+    implementation("androidx.biometric:biometric:1.1.0")
 
     // HTTPS / JSON / Coroutines
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
