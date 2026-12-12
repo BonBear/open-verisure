@@ -92,8 +92,124 @@ class KeyStoreManager private constructor(context: Context) {
 
     fun getLocalLanHost(): String? = prefs.getString(KEY_LAN_HOST, null)
 
+    /* ---- Alarm Sound & Volume ---- */
+
+    fun getAlarmSoundUri(): String? = prefs.getString(KEY_ALARM_SOUND_URI, null)
+
+    fun getAlarmSoundName(): String = prefs.getString(KEY_ALARM_SOUND_NAME, null) ?: "Default alarm sound"
+
+    fun setAlarmSound(uri: String?, name: String) = synchronized(seqLock) {
+        val editor = prefs.edit().putString(KEY_ALARM_SOUND_NAME, name)
+        if (uri.isNullOrEmpty()) editor.remove(KEY_ALARM_SOUND_URI) else editor.putString(KEY_ALARM_SOUND_URI, uri)
+        editor.commit()
+    }
+
+    fun getAlarmVolumePct(): Int = prefs.getInt(KEY_ALARM_VOLUME_PCT, 100).coerceIn(10, 100)
+
+    fun setAlarmVolumePct(pct: Int) = synchronized(seqLock) {
+        prefs.edit().putInt(KEY_ALARM_VOLUME_PCT, pct.coerceIn(10, 100)).commit()
+    }
+
+    /* ---- App Lock (PIN + Biometric) ---- */
+
+    sealed class PinVerifyResult {
+        data object Ok : PinVerifyResult()
+        data class Wrong(val attemptsLeft: Int) : PinVerifyResult()
+        data class Locked(val remainingSec: Int) : PinVerifyResult()
+    }
+
+    fun hasAppLockPin(): Boolean =
+        !prefs.getString(KEY_LOCK_PIN_HASH, null).isNullOrEmpty() &&
+            !prefs.getString(KEY_LOCK_PIN_SALT, null).isNullOrEmpty()
+
+    fun isBiometricLockEnabled(): Boolean = prefs.getBoolean(KEY_LOCK_BIO, false)
+
+    fun isAppLockEnabled(): Boolean = hasAppLockPin() || isBiometricLockEnabled()
+
+    fun setAppLockPin(pin: String): Boolean = synchronized(seqLock) {
+        if (!AppLockCrypto.isValidPin(pin)) return@synchronized false
+        val salt = AppLockCrypto.generateSalt()
+        val hash = AppLockCrypto.hashPin(salt, pin)
+        prefs.edit()
+            .putString(KEY_LOCK_PIN_SALT, E2eCrypto.bytesToHex(salt))
+            .putString(KEY_LOCK_PIN_HASH, E2eCrypto.bytesToHex(hash))
+            .putInt(KEY_LOCK_FAILS, 0)
+            .putLong(KEY_LOCK_LOCKED_UNTIL, 0L)
+            .commit()
+        salt.fill(0)
+        hash.fill(0)
+        true
+    }
+
+    fun setBiometricLockEnabled(enabled: Boolean) = synchronized(seqLock) {
+        prefs.edit().putBoolean(KEY_LOCK_BIO, enabled).commit()
+    }
+
+    fun disableAppLock() = synchronized(seqLock) {
+        prefs.edit()
+            .remove(KEY_LOCK_PIN_SALT)
+            .remove(KEY_LOCK_PIN_HASH)
+            .putBoolean(KEY_LOCK_BIO, false)
+            .putInt(KEY_LOCK_FAILS, 0)
+            .putLong(KEY_LOCK_LOCKED_UNTIL, 0L)
+            .commit()
+    }
+
+    fun verifyAppLockPin(candidatePin: String, nowMs: Long = System.currentTimeMillis()): PinVerifyResult =
+        synchronized(seqLock) {
+            val lockedUntil = prefs.getLong(KEY_LOCK_LOCKED_UNTIL, 0L)
+            if (lockedUntil > nowMs) {
+                val remSec = ((lockedUntil - nowMs + 999L) / 1000L).toInt().coerceAtLeast(1)
+                return@synchronized PinVerifyResult.Locked(remSec)
+            }
+            val saltHex = prefs.getString(KEY_LOCK_PIN_SALT, null)
+            val hashHex = prefs.getString(KEY_LOCK_PIN_HASH, null)
+            if (saltHex.isNullOrEmpty() || hashHex.isNullOrEmpty()) {
+                return@synchronized PinVerifyResult.Ok
+            }
+            val salt = E2eCrypto.hexToBytes(saltHex)
+            val expected = E2eCrypto.hexToBytes(hashHex)
+            val ok = AppLockCrypto.verifyPin(salt, expected, candidatePin)
+            salt.fill(0)
+            expected.fill(0)
+
+            if (ok) {
+                prefs.edit()
+                    .putInt(KEY_LOCK_FAILS, 0)
+                    .putLong(KEY_LOCK_LOCKED_UNTIL, 0L)
+                    .commit()
+                return@synchronized PinVerifyResult.Ok
+            }
+
+            val windowStart = prefs.getLong(KEY_LOCK_FAIL_WINDOW, 0L)
+            val prevFails = if (nowMs - windowStart > AppLockCrypto.FAIL_WINDOW_MS) 0 else prefs.getInt(KEY_LOCK_FAILS, 0)
+            val newFails = prevFails + 1
+            if (newFails >= AppLockCrypto.MAX_FAILS) {
+                val until = nowMs + AppLockCrypto.LOCKOUT_MS
+                prefs.edit()
+                    .putInt(KEY_LOCK_FAILS, 0)
+                    .putLong(KEY_LOCK_LOCKED_UNTIL, until)
+                    .commit()
+                return@synchronized PinVerifyResult.Locked((AppLockCrypto.LOCKOUT_MS / 1000L).toInt())
+            }
+            prefs.edit()
+                .putInt(KEY_LOCK_FAILS, newFails)
+                .putLong(KEY_LOCK_FAIL_WINDOW, if (prevFails == 0) nowMs else windowStart)
+                .commit()
+            PinVerifyResult.Wrong(AppLockCrypto.MAX_FAILS - newFails)
+        }
+
     fun clearPairing() = synchronized(seqLock) {
-        prefs.edit().clear().commit()
+        prefs.edit()
+            .remove(KEY_GW_ID)
+            .remove(KEY_CLOUD_URL)
+            .remove(KEY_SLOT)
+            .remove(KEY_GROUP_KEY)
+            .remove(KEY_CLIENT_KEY)
+            .remove(KEY_CLIENT_SECRET)
+            .remove(KEY_TX_SEQ)
+            .remove(KEY_LAST_GW_RX_SEQ)
+            .commit()
     }
 
     companion object {
@@ -114,6 +230,15 @@ class KeyStoreManager private constructor(context: Context) {
         private const val KEY_TX_SEQ = "tx_seq"
         private const val KEY_LAST_GW_RX_SEQ = "last_gw_rx_seq"
         private const val KEY_LAN_HOST = "lan_host"
+        private const val KEY_ALARM_SOUND_URI = "alarm_sound_uri"
+        private const val KEY_ALARM_SOUND_NAME = "alarm_sound_name"
+        private const val KEY_ALARM_VOLUME_PCT = "alarm_volume_pct"
+        private const val KEY_LOCK_PIN_SALT = "lock_pin_salt"
+        private const val KEY_LOCK_PIN_HASH = "lock_pin_hash"
+        private const val KEY_LOCK_BIO = "lock_bio"
+        private const val KEY_LOCK_FAILS = "lock_fails"
+        private const val KEY_LOCK_FAIL_WINDOW = "lock_fail_win"
+        private const val KEY_LOCK_LOCKED_UNTIL = "lock_locked_until"
 
         fun generateClientSecretHex(): String {
             val bytes = ByteArray(32)

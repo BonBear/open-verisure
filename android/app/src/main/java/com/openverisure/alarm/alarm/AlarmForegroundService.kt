@@ -7,14 +7,18 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.media.AudioAttributes
+import android.media.AudioManager
 import android.media.MediaPlayer
 import android.media.RingtoneManager
+import android.net.Uri
 import android.os.Build
 import android.os.IBinder
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import androidx.core.app.NotificationCompat
+import com.openverisure.alarm.crypto.KeyStoreManager
+import kotlin.math.roundToInt
 
 /**
  * Foreground service that guarantees an immediate, unmissable alarm on Android:
@@ -27,6 +31,7 @@ class AlarmForegroundService : Service() {
 
     private var mediaPlayer: MediaPlayer? = null
     private var vibrator: Vibrator? = null
+    private var previousAlarmStreamVolume: Int? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -111,24 +116,46 @@ class AlarmForegroundService : Service() {
 
     private fun startAlarmPlayback() {
         stopAlarmPlayback()
-        try {
-            val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
-                ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
-            val mp = MediaPlayer().apply {
-                setAudioAttributes(
-                    AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_ALARM)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                        .build()
-                )
-                setDataSource(this@AlarmForegroundService, uri)
-                isLooping = true
-                prepare()
-                start()
+
+        val ks = KeyStoreManager.getInstance(applicationContext)
+        val volumePct = ks.getAlarmVolumePct()
+        val customUriStr = ks.getAlarmSoundUri()
+
+        // Apply configured alarm volume on STREAM_ALARM and remember previous level to restore on stop.
+        runCatching {
+            val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            val maxVol = am.getStreamMaxVolume(AudioManager.STREAM_ALARM)
+            if (maxVol > 0) {
+                previousAlarmStreamVolume = am.getStreamVolume(AudioManager.STREAM_ALARM)
+                val targetVol = ((maxVol * volumePct) / 100.0).roundToInt().coerceIn(1, maxVol)
+                am.setStreamVolume(AudioManager.STREAM_ALARM, targetVol, 0)
             }
-            mediaPlayer = mp
-        } catch (_: Exception) {
-            // Fall back to vibration if no alarm ringtone URI is available on the device.
+        }
+
+        val candidateUris = listOfNotNull(
+            customUriStr?.let { runCatching { Uri.parse(it) }.getOrNull() },
+            RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM),
+            RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
+        )
+
+        for (uri in candidateUris) {
+            val started = runCatching {
+                val mp = MediaPlayer().apply {
+                    setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_ALARM)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                            .build()
+                    )
+                    setDataSource(this@AlarmForegroundService, uri)
+                    setVolume(1.0f, 1.0f)
+                    isLooping = true
+                    prepare()
+                    start()
+                }
+                mediaPlayer = mp
+            }.isSuccess
+            if (started) break
         }
 
         val vib = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -150,6 +177,13 @@ class AlarmForegroundService : Service() {
             // ignore
         }
         mediaPlayer = null
+        previousAlarmStreamVolume?.let { prevVol ->
+            runCatching {
+                val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                am.setStreamVolume(AudioManager.STREAM_ALARM, prevVol, 0)
+            }
+        }
+        previousAlarmStreamVolume = null
         try {
             vibrator?.cancel()
         } catch (_: Exception) {

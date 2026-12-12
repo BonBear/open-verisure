@@ -1,13 +1,20 @@
 package com.openverisure.alarm.ui
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.RingtoneManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import androidx.activity.ComponentActivity
+import android.os.SystemClock
+import android.view.WindowManager
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.biometric.BiometricManager
+import androidx.biometric.BiometricPrompt
+import androidx.fragment.app.FragmentActivity
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -28,15 +35,18 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Devices
+import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
+import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -49,7 +59,10 @@ import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -69,6 +82,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import com.openverisure.alarm.crypto.KeyStoreManager
 import com.openverisure.alarm.network.LocalLanDiscovery
 import com.openverisure.alarm.ui.components.OpenShieldEmblem
 import com.openverisure.alarm.ui.components.PinPadBottomSheet
@@ -79,10 +93,14 @@ import com.openverisure.alarm.ui.theme.alarmAccentColor
 import com.openverisure.alarm.ui.theme.alarmHeadline
 import com.openverisure.alarm.ui.theme.alarmSubtitle
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
     private val vm: AlarmViewModel by viewModels()
     private var lanDiscovery: LocalLanDiscovery? = null
     private var showQrScanner by mutableStateOf(false)
+    private var isAppLocked by mutableStateOf(false)
+    private var lockError by mutableStateOf<String?>(null)
+    private var backgroundedAtMs: Long = 0L
+    private var skipNextAutoLock: Boolean = false
 
     private val notifPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -94,46 +112,191 @@ class MainActivity : ComponentActivity() {
         if (granted) showQrScanner = true
     }
 
+    private val ringtonePickerLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == RESULT_OK) {
+            val data = result.data
+            val pickedUri: Uri? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                data?.getParcelableExtra(RingtoneManager.EXTRA_RINGTONE_PICKED_URI, Uri::class.java)
+            } else {
+                @Suppress("DEPRECATION")
+                data?.getParcelableExtra(RingtoneManager.EXTRA_RINGTONE_PICKED_URI)
+            }
+            if (pickedUri != null) {
+                val title = runCatching {
+                    RingtoneManager.getRingtone(this, pickedUri)?.getTitle(this)
+                }.getOrNull().orEmpty().ifEmpty { "Custom alarm sound" }
+                vm.setAlarmSound(pickedUri.toString(), title)
+            } else {
+                vm.setAlarmSound(null, "Default alarm sound")
+            }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val ks = KeyStoreManager.getInstance(applicationContext)
+        isAppLocked = ks.isAppLockEnabled()
+        applySecureWindowFlag(ks.isAppLockEnabled())
+
         lanDiscovery = LocalLanDiscovery(this) { host, _ ->
             vm.onLanDiscovered(host)
         }
 
+        val biometricAvailable = canUseBiometrics()
+
         setContent {
             NordicShieldTheme {
                 val state by vm.ui.collectAsState()
-                if (showQrScanner) {
-                    QrScannerDialog(
-                        onQrScanned = { raw ->
-                            showQrScanner = false
-                            vm.importPairingJson(raw)
+                if (isAppLocked) {
+                    AppLockScreen(
+                        hasPin = state.appLockPinSet,
+                        biometricEnabled = state.appLockBiometric && biometricAvailable,
+                        errorMessage = lockError,
+                        onRequestBiometric = { promptBiometricUnlock(hasAppPin = state.appLockPinSet) },
+                        onSubmitPin = { candidate -> handleAppLockPin(candidate) }
+                    )
+                } else {
+                    if (showQrScanner) {
+                        QrScannerDialog(
+                            onQrScanned = { raw ->
+                                showQrScanner = false
+                                vm.importPairingJson(raw)
+                            },
+                            onDismiss = { showQrScanner = false }
+                        )
+                    }
+                    AppScaffold(
+                        state = state,
+                        biometricAvailable = biometricAvailable,
+                        onRefresh = { vm.refreshSnapshot() },
+                        onArmHome = { vm.sendCommand("arm_home") },
+                        onArmAway = { vm.sendCommand("arm_away") },
+                        onDisarm = { pin -> vm.sendCommand("disarm", pin) },
+                        onSilence = { pin -> vm.sendCommand("silence", pin) },
+                        onLoadImage = { imgId -> vm.loadEncryptedImage(imgId) },
+                        onTakePicture = { devId -> vm.sendCommand("take_picture", deviceId = devId) },
+                        onChirpSiren = { devId -> vm.sendCommand("siren_chirp", deviceId = devId) },
+                        onImportPairing = { vm.importPairingJson(it) },
+                        onScanQr = { launchQrScanner() },
+                        onUnpair = { vm.unpair() },
+                        onSetAppLockPin = { pin ->
+                            vm.setAppLockPin(pin)
+                            applySecureWindowFlag(true)
                         },
-                        onDismiss = { showQrScanner = false }
+                        onToggleBiometricLock = { enabled ->
+                            vm.setAppLockBiometric(enabled)
+                            applySecureWindowFlag(ks.isAppLockEnabled())
+                        },
+                        onDisableAppLock = {
+                            vm.disableAppLock()
+                            applySecureWindowFlag(false)
+                        },
+                        onLockNow = {
+                            if (ks.isAppLockEnabled()) {
+                                lockError = null
+                                isAppLocked = true
+                            }
+                        },
+                        onPickAlarmSound = { launchAlarmSoundPicker() },
+                        onSetAlarmVolume = { pct -> vm.setAlarmVolumePct(pct) },
+                        onRequestPostNotifications = {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                skipNextAutoLock = true
+                                notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            }
+                        },
+                        onTestAlarmSound = { vm.triggerLocalAlarmTest() }
                     )
                 }
-                AppScaffold(
-                    state = state,
-                    onRefresh = { vm.refreshSnapshot() },
-                    onArmHome = { vm.sendCommand("arm_home") },
-                    onArmAway = { vm.sendCommand("arm_away") },
-                    onDisarm = { pin -> vm.sendCommand("disarm", pin) },
-                    onSilence = { pin -> vm.sendCommand("silence", pin) },
-                    onLoadImage = { imgId -> vm.loadEncryptedImage(imgId) },
-                    onTakePicture = { devId -> vm.sendCommand("take_picture", deviceId = devId) },
-                    onChirpSiren = { devId -> vm.sendCommand("siren_chirp", deviceId = devId) },
-                    onImportPairing = { vm.importPairingJson(it) },
-                    onScanQr = { launchQrScanner() },
-                    onUnpair = { vm.unpair() },
-                    onRequestPostNotifications = {
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                            notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                        }
-                    },
-                    onTestAlarmSound = { vm.triggerLocalAlarmTest() }
-                )
             }
         }
+    }
+
+    private fun applySecureWindowFlag(secure: Boolean) {
+        if (secure) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
+    }
+
+    private fun canUseBiometrics(): Boolean {
+        val bm = BiometricManager.from(this)
+        val authenticators = BiometricManager.Authenticators.BIOMETRIC_STRONG or
+            BiometricManager.Authenticators.BIOMETRIC_WEAK or
+            BiometricManager.Authenticators.DEVICE_CREDENTIAL
+        return bm.canAuthenticate(authenticators) == BiometricManager.BIOMETRIC_SUCCESS
+    }
+
+    private fun promptBiometricUnlock(hasAppPin: Boolean) {
+        val executor = ContextCompat.getMainExecutor(this)
+        val callback = object : BiometricPrompt.AuthenticationCallback() {
+            override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                lockError = null
+                isAppLocked = false
+            }
+
+            override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                if (errorCode != BiometricPrompt.ERROR_NEGATIVE_BUTTON &&
+                    errorCode != BiometricPrompt.ERROR_USER_CANCELED
+                ) {
+                    lockError = errString.toString()
+                }
+            }
+        }
+        val prompt = BiometricPrompt(this, executor, callback)
+        val builder = BiometricPrompt.PromptInfo.Builder()
+            .setTitle("Unlock OpenVerisure")
+            .setSubtitle("Verify your identity to access alarm controls")
+        if (hasAppPin) {
+            builder
+                .setAllowedAuthenticators(
+                    BiometricManager.Authenticators.BIOMETRIC_STRONG or
+                        BiometricManager.Authenticators.BIOMETRIC_WEAK
+                )
+                .setNegativeButtonText("Use App PIN")
+        } else {
+            builder.setAllowedAuthenticators(
+                BiometricManager.Authenticators.BIOMETRIC_STRONG or
+                    BiometricManager.Authenticators.BIOMETRIC_WEAK or
+                    BiometricManager.Authenticators.DEVICE_CREDENTIAL
+            )
+        }
+        runCatching { prompt.authenticate(builder.build()) }
+            .onFailure { lockError = it.message ?: "Biometric prompt unavailable" }
+    }
+
+    private fun handleAppLockPin(candidate: String) {
+        val ks = KeyStoreManager.getInstance(applicationContext)
+        when (val res = ks.verifyAppLockPin(candidate)) {
+            is KeyStoreManager.PinVerifyResult.Ok -> {
+                lockError = null
+                isAppLocked = false
+            }
+            is KeyStoreManager.PinVerifyResult.Wrong -> {
+                lockError = "Wrong PIN (${res.attemptsLeft} attempts left)"
+            }
+            is KeyStoreManager.PinVerifyResult.Locked -> {
+                lockError = "Too many attempts — wait ${res.remainingSec} s"
+            }
+        }
+    }
+
+    private fun launchAlarmSoundPicker() {
+        val ks = KeyStoreManager.getInstance(applicationContext)
+        val existingUri = ks.getAlarmSoundUri()?.let { runCatching { Uri.parse(it) }.getOrNull() }
+            ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+        val intent = Intent(RingtoneManager.ACTION_RINGTONE_PICKER).apply {
+            putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_ALARM)
+            putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, "Select Alarm Sound")
+            putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
+            putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)
+            putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, existingUri)
+        }
+        skipNextAutoLock = true
+        runCatching { ringtonePickerLauncher.launch(intent) }
     }
 
     private fun launchQrScanner() {
@@ -142,24 +305,43 @@ class MainActivity : ComponentActivity() {
         if (granted) {
             showQrScanner = true
         } else {
+            skipNextAutoLock = true
             cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
         }
     }
 
     override fun onStart() {
         super.onStart()
+        val ks = KeyStoreManager.getInstance(applicationContext)
+        if (ks.isAppLockEnabled() && backgroundedAtMs > 0L) {
+            val awayMs = SystemClock.elapsedRealtime() - backgroundedAtMs
+            if (!skipNextAutoLock && awayMs > AUTO_LOCK_GRACE_MS) {
+                lockError = null
+                isAppLocked = true
+            }
+        }
+        skipNextAutoLock = false
+        backgroundedAtMs = 0L
         lanDiscovery?.start()
     }
 
     override fun onStop() {
+        if (!isChangingConfigurations) {
+            backgroundedAtMs = SystemClock.elapsedRealtime()
+        }
         lanDiscovery?.stop()
         super.onStop()
+    }
+
+    companion object {
+        private const val AUTO_LOCK_GRACE_MS = 5_000L
     }
 }
 
 @Composable
 private fun AppScaffold(
     state: AlarmUiState,
+    biometricAvailable: Boolean,
     onRefresh: () -> Unit,
     onArmHome: () -> Unit,
     onArmAway: () -> Unit,
@@ -171,6 +353,12 @@ private fun AppScaffold(
     onImportPairing: (String) -> Unit,
     onScanQr: () -> Unit,
     onUnpair: () -> Unit,
+    onSetAppLockPin: (String) -> Unit,
+    onToggleBiometricLock: (Boolean) -> Unit,
+    onDisableAppLock: () -> Unit,
+    onLockNow: () -> Unit,
+    onPickAlarmSound: () -> Unit,
+    onSetAlarmVolume: (Int) -> Unit,
     onRequestPostNotifications: () -> Unit,
     onTestAlarmSound: () -> Unit
 ) {
@@ -232,9 +420,16 @@ private fun AppScaffold(
                 2 -> DevicesScreen(state.devices, state.busy, state.statusMessage, state.error, onRefresh, onTakePicture, onChirpSiren)
                 3 -> SetupTab(
                     state = state,
+                    biometricAvailable = biometricAvailable,
                     onImportPairing = onImportPairing,
                     onScanQr = onScanQr,
                     onUnpair = onUnpair,
+                    onSetAppLockPin = onSetAppLockPin,
+                    onToggleBiometricLock = onToggleBiometricLock,
+                    onDisableAppLock = onDisableAppLock,
+                    onLockNow = onLockNow,
+                    onPickAlarmSound = onPickAlarmSound,
+                    onSetAlarmVolume = onSetAlarmVolume,
                     onRequestPostNotifications = onRequestPostNotifications,
                     onTestAlarmSound = onTestAlarmSound
                 )
@@ -526,13 +721,33 @@ private fun ModeActionCard(
 @Composable
 private fun SetupTab(
     state: AlarmUiState,
+    biometricAvailable: Boolean,
     onImportPairing: (String) -> Unit,
     onScanQr: () -> Unit,
     onUnpair: () -> Unit,
+    onSetAppLockPin: (String) -> Unit,
+    onToggleBiometricLock: (Boolean) -> Unit,
+    onDisableAppLock: () -> Unit,
+    onLockNow: () -> Unit,
+    onPickAlarmSound: () -> Unit,
+    onSetAlarmVolume: (Int) -> Unit,
     onRequestPostNotifications: () -> Unit,
     onTestAlarmSound: () -> Unit
 ) {
     var rawJson by remember { mutableStateOf("") }
+    var showSetPinSheet by remember { mutableStateOf(false) }
+
+    if (showSetPinSheet) {
+        PinPadBottomSheet(
+            title = if (state.appLockPinSet) "Change App PIN" else "Set App PIN",
+            subtitle = "Choose a 4–8 digit PIN to lock OpenVerisure",
+            onSubmit = { newPin ->
+                showSetPinSheet = false
+                onSetAppLockPin(newPin)
+            },
+            onDismiss = { showSetPinSheet = false }
+        )
+    }
 
     Column(
         modifier = Modifier
@@ -542,6 +757,181 @@ private fun SetupTab(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         OnboardingPermissionsScreen(onRequestPostNotifications, onTestAlarmSound)
+        HorizontalDivider(
+            modifier = Modifier.padding(horizontal = 16.dp),
+            color = NordicColors.BorderSubtle
+        )
+
+        // Alarm Sound & Volume card
+        Column(
+            modifier = Modifier.padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(
+                "Alarm Sound & Volume",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold
+            )
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = NordicColors.SurfaceCard,
+                border = BorderStroke(1.dp, NordicColors.BorderSubtle),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                            Icon(Icons.Default.MusicNote, contentDescription = null, tint = NordicColors.TealBright)
+                            Spacer(Modifier.width(10.dp))
+                            Column {
+                                Text("Alarm Tone", fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    state.alarmSoundName,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = NordicColors.TextMuted
+                                )
+                            }
+                        }
+                        OutlinedButton(
+                            onClick = onPickAlarmSound,
+                            shape = RoundedCornerShape(10.dp)
+                        ) { Text("Change", color = NordicColors.TealBright) }
+                    }
+
+                    Column {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.VolumeUp, contentDescription = null, tint = NordicColors.TealBright)
+                                Spacer(Modifier.width(8.dp))
+                                Text("Alarm Volume", fontWeight = FontWeight.SemiBold)
+                            }
+                            Text(
+                                "${state.alarmVolumePct}%",
+                                fontWeight = FontWeight.Bold,
+                                color = NordicColors.TealBright
+                            )
+                        }
+                        Slider(
+                            value = state.alarmVolumePct.toFloat(),
+                            onValueChange = { onSetAlarmVolume(it.toInt()) },
+                            valueRange = 10f..100f,
+                            steps = 8,
+                            colors = SliderDefaults.colors(
+                                thumbColor = NordicColors.TealBright,
+                                activeTrackColor = NordicColors.TealPrimary,
+                                inactiveTrackColor = NordicColors.BorderSubtle
+                            )
+                        )
+                        Text(
+                            "Overrides phone silent/vibrate on the alarm channel and restores your previous volume when silenced.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = NordicColors.TextMuted
+                        )
+                    }
+                }
+            }
+        }
+
+        HorizontalDivider(
+            modifier = Modifier.padding(horizontal = 16.dp),
+            color = NordicColors.BorderSubtle
+        )
+
+        // App Lock (PIN & Biometrics) card
+        Column(
+            modifier = Modifier.padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(
+                "App Lock (PIN & Biometrics)",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold
+            )
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = NordicColors.SurfaceCard,
+                border = BorderStroke(1.dp, NordicColors.BorderSubtle),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                            Icon(
+                                Icons.Default.Fingerprint,
+                                contentDescription = null,
+                                tint = NordicColors.TealBright
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            Column {
+                                Text("Biometric / Screen Lock", fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    if (biometricAvailable) "Unlock with fingerprint, face, or device lock"
+                                    else "Not configured on this device",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = NordicColors.TextMuted
+                                )
+                            }
+                        }
+                        Switch(
+                            checked = state.appLockBiometric,
+                            enabled = biometricAvailable,
+                            onCheckedChange = onToggleBiometricLock
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = { showSetPinSheet = true },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(
+                                if (state.appLockPinSet) "Change PIN" else "Set App PIN",
+                                color = NordicColors.TealBright
+                            )
+                        }
+                        if (state.appLockPinSet || state.appLockBiometric) {
+                            OutlinedButton(
+                                onClick = onLockNow,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.weight(1f)
+                            ) { Text("Lock Now", color = NordicColors.TextSecondary) }
+                        }
+                    }
+
+                    if (state.appLockPinSet || state.appLockBiometric) {
+                        OutlinedButton(
+                            onClick = onDisableAppLock,
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, NordicColors.StatusAlarm.copy(alpha = 0.45f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("Disable App Lock", color = Color(0xFFFCA5A5)) }
+                    }
+                }
+            }
+        }
+
         HorizontalDivider(
             modifier = Modifier.padding(horizontal = 16.dp),
             color = NordicColors.BorderSubtle
