@@ -13,6 +13,7 @@
 #include "portal_util.h"     // hostOnly, jsonGetString, jsonGetInt
 #include "ota_update.h"
 #include "alarm_engine.h"
+#include "e2e_crypto.h"
 #include <WiFi.h>
 #include <GuardedWebServer.h>   // not the core's <WebServer.h>: bounded run time per request (lib/GuardedWebServer)
 #include <ESPmDNS.h>
@@ -1235,6 +1236,94 @@ static void handleApiAlarmUser() {
     s_server.send(200, "application/json", "{\"ok\":true}");
 }
 
+static void handleApiE2eStatus() {
+    if (!authorize(ACCESS_READ)) return;
+    char gwHex[33] = {0};
+    e2eGetGatewayIdHex(gwHex);
+    const bool pairingActive = e2eIsPairingActive((uint32_t)millis());
+
+    String json;
+    json.reserve(512);
+    json += "{\"gateway_id\":\"" + String(gwHex) + "\",\"clients\":[";
+    bool first = true;
+    for (uint8_t slot = 1; slot <= E2E_MAX_CLIENTS; slot++) {
+        char cname[25] = {0};
+        if (!e2eGetClientName(slot, cname, sizeof(cname))) continue;
+        if (!first) json += ",";
+        first = false;
+        json += "{\"slot\":" + String((unsigned)slot) + ",\"name\":\"" + jsonEscape(cname) + "\"}";
+    }
+    json += "],\"pairing_active\":" + String(pairingActive ? "true" : "false") + "}";
+    s_server.send(200, "application/json", json);
+}
+
+static void handleApiE2ePair() {
+    if (!authorize(ACCESS_WRITE)) return;
+    if (!s_server.hasArg("plain")) {
+        s_server.send(400, "application/json", "{\"ok\":false,\"error\":\"No payload\"}");
+        return;
+    }
+    String body = s_server.arg("plain");
+    String name = jsonGetString(body, "name");
+    String cloudUrl = jsonGetString(body, "cloud_url");
+    if (cloudUrl.length() == 0 || cloudUrl.length() > 200 || !cloudUrl.startsWith("https://")) {
+        s_server.send(400, "application/json",
+                      "{\"ok\":false,\"error\":\"invalid_cloud_url\",\"message\":\"cloud_url must start with https://\"}");
+        return;
+    }
+
+    uint8_t slot = 0;
+    char tokHex[33] = {0};
+    if (!e2eStartPairing((uint32_t)millis(), name.c_str(), &slot, tokHex, sizeof(tokHex))) {
+        s_server.send(503, "application/json", "{\"ok\":false,\"error\":\"All client slots full\"}");
+        return;
+    }
+    volatile uint8_t* tp = reinterpret_cast<volatile uint8_t*>(tokHex);
+    for (size_t i = 0; i < sizeof(tokHex); i++) tp[i] = 0;
+
+    char qrJson[512];
+    if (!e2eBuildPairingPayload(cloudUrl.c_str(), qrJson, sizeof(qrJson))) {
+        e2eCancelPairing();
+        s_server.send(500, "application/json", "{\"ok\":false,\"error\":\"Failed to build pairing payload\"}");
+        return;
+    }
+    char resp[640];
+    int rn = snprintf(resp, sizeof(resp),
+                      "{\"ok\":true,\"slot\":%u,\"expires_sec\":120,\"qr_payload\":%s}",
+                      (unsigned)slot, qrJson);
+    volatile uint8_t* qp = reinterpret_cast<volatile uint8_t*>(qrJson);
+    for (size_t i = 0; i < sizeof(qrJson); i++) qp[i] = 0;
+    if (rn < 0 || static_cast<size_t>(rn) >= sizeof(resp)) {
+        volatile uint8_t* rp = reinterpret_cast<volatile uint8_t*>(resp);
+        for (size_t i = 0; i < sizeof(resp); i++) rp[i] = 0;
+        e2eCancelPairing();
+        s_server.send(500, "application/json", "{\"ok\":false,\"error\":\"Payload overflow\"}");
+        return;
+    }
+    s_server.send(200, "application/json", resp);
+    volatile uint8_t* rp = reinterpret_cast<volatile uint8_t*>(resp);
+    for (size_t i = 0; i < sizeof(resp); i++) rp[i] = 0;
+}
+
+static void handleApiE2eRevoke() {
+    if (!authorize(ACCESS_WRITE)) return;
+    if (!s_server.hasArg("plain")) {
+        s_server.send(400, "application/json", "{\"ok\":false,\"error\":\"No payload\"}");
+        return;
+    }
+    String body = s_server.arg("plain");
+    long slot = jsonGetInt(body, "slot", -1);
+    if (slot < 1 || slot > E2E_MAX_CLIENTS) {
+        s_server.send(400, "application/json", "{\"ok\":false,\"error\":\"slot must be 1..8\"}");
+        return;
+    }
+    if (!e2eRevokeClient((uint8_t)slot)) {
+        s_server.send(404, "application/json", "{\"ok\":false,\"error\":\"Client slot not active\"}");
+        return;
+    }
+    s_server.send(200, "application/json", "{\"ok\":true}");
+}
+
 /* POST /api/ota: firmware update. The image is the raw request body (Content-Type
  * application/octet-stream, Content-Length required), optional header X-OTA-MD5: <32 hex>.
  * The GuardedWebServer hands the body over in ~1.4 kB pieces (handleApiOtaBody) and calls
@@ -1390,6 +1479,9 @@ void webPortalInit() {
     s_server.on("/api/alarm/config", HTTP_POST, handleApiAlarmConfig);
     s_server.on("/api/alarm/zone", HTTP_POST, handleApiAlarmZone);
     s_server.on("/api/alarm/user", HTTP_POST, handleApiAlarmUser);
+    s_server.on("/api/e2e/status", HTTP_GET, handleApiE2eStatus);
+    s_server.on("/api/e2e/pair", HTTP_POST, handleApiE2ePair);
+    s_server.on("/api/e2e/revoke", HTTP_POST, handleApiE2eRevoke);
     s_server.onRawUpload("/api/ota", HTTP_POST, handleApiOta, handleApiOtaBody);   // the only route exempt from the 3 s request deadline
 
     // Captive portal probes

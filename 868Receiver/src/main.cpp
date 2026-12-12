@@ -47,6 +47,7 @@
 #include "smoke_packet.h"
 #include "gateway_diag.h"
 #include "alarm_engine.h"
+#include "e2e_crypto.h"
 #include "radio_task.h"
 #include "rx_frame.h"
 #ifdef RADIO_EVAL
@@ -756,7 +757,11 @@ void setup() {
     delay(2000);
 
     Serial.println("\n=======================================================");
+#if defined(CONFIG_IDF_TARGET_ESP32S3)
+    Serial.println("  ESP32-S3 VERISURE GATEWAY & RECEIVER (868.950 MHz)   ");
+#else
     Serial.println("  ESP32-S2 VERISURE GATEWAY & RECEIVER (868.950 MHz)   ");
+#endif
     Serial.println("=======================================================\n");
     // a watchdog reboot of a hung loop() shows up here as "task_wdt" (also in 'status' and /api/status)
     Serial.printf("[System] Last reset reason: %s\n", gatewayDiagSample().resetReason);
@@ -765,6 +770,7 @@ void setup() {
     webPortalInit();
     downlinkInit();
     alarmEngineInit((uint32_t)millis());
+    e2eCryptoInit();
     {
         AlarmStatus ast = {};
         alarmEngineGetStatus((uint32_t)millis(), &ast);

@@ -235,6 +235,7 @@ void world(bool apMode, bool password) {
     g_smokeMuteId.clear();
     downlinkInit();
     alarmEngineInit(0);
+    e2eCryptoInit();
     dutyCycleInit();
     g_radioStatus.online = false;
     g_radioStatus.version = 0;
@@ -1304,4 +1305,48 @@ TEST(web_api_alarm_endpoints_and_pin_security) {
     CHECK_EQ(r.code, 200);
     CHECK(r.bodyHas("\"state\":\"disarmed\""));
     CHECK(!downlinkArmed());
+}
+
+TEST(web_api_e2e_pairing_status_and_revoke) {
+    world(false, true);
+
+    char gwHex[33] = {0};
+    REQUIRE(e2eGetGatewayIdHex(gwHex));
+
+    // Status exposes gateway_id and empty client list, never secret or group key
+    Reply r = get("/api/e2e/status");
+    CHECK_EQ(r.code, 200);
+    CHECK(r.bodyHas(std::string("\"gateway_id\":\"") + gwHex + "\""));
+    CHECK(r.bodyHas("\"pairing_active\":false"));
+
+    char secretHex[65] = {0};
+    REQUIRE(e2eGetGatewaySecretHex(secretHex));
+    CHECK(!r.bodyHas(secretHex));
+
+    // Start pairing -> rejects non-https URLs, returns QR payload once and marks pairing active
+    CHECK_EQ(post("/api/e2e/pair", "{\"name\":\"Phone\"}").code, 400);
+    r = post("/api/e2e/pair", "{\"name\":\"Phone\",\"cloud_url\":\"http://relay.example.com\"}");
+    CHECK_EQ(r.code, 400);
+    CHECK(r.bodyHas("invalid_cloud_url"));
+    r = post("/api/e2e/pair", "{\"name\":\"Bjorn Phone\",\"cloud_url\":\"https://relay.example.com\"}");
+    CHECK_EQ(r.code, 200);
+    CHECK(r.bodyHas("\"ok\":true"));
+    CHECK(r.bodyHas("\"slot\":1"));
+    CHECK(r.bodyHas("\"expires_sec\":120"));
+    CHECK(r.bodyHas("\"url\":\"https://relay.example.com\""));
+    CHECK(r.bodyHas("\"ck\":\""));
+
+    r = get("/api/e2e/status");
+    CHECK(r.bodyHas("\"pairing_active\":true"));
+
+    // Confirm pairing -> client appears in status, pairing_active becomes false
+    REQUIRE(e2eConfirmPairing(1, (uint32_t)millis()));
+    r = get("/api/e2e/status");
+    CHECK(r.bodyHas("\"slot\":1,\"name\":\"Bjorn Phone\""));
+    CHECK(r.bodyHas("\"pairing_active\":false"));
+
+    // Revoke client -> removed, second revoke returns 404
+    CHECK_EQ(post("/api/e2e/revoke", "{\"slot\":0}").code, 400);
+    CHECK_EQ(post("/api/e2e/revoke", "{\"slot\":1}").code, 200);
+    CHECK_EQ(post("/api/e2e/revoke", "{\"slot\":1}").code, 404);
 }

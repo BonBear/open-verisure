@@ -20,8 +20,14 @@ cross-room smoke alarm, and dedicated `GW-SVK` keypad entities), answers camera,
 | GPIO 9 | MISO / GDO1 | SPI data in (shared) |
 
 > [!IMPORTANT]
-> Use these ADC1-domain pins. The default FSPI pins (GPIO 11/12) put SPI noise into the
-> ESP32-S2's Wi-Fi receiver. Background: [gateway hardware](../documentation/hardware_gateway_esp32s2.md).
+> On ESP32-S2, use these ADC1-domain pins. The default FSPI pins (GPIO 11/12) put SPI noise into
+> the ESP32-S2's Wi-Fi receiver. Background: [gateway hardware](../documentation/hardware_gateway_esp32s2.md).
+>
+> **ESP32-S3 target (`-e esp32_s3` / `-e esp32_s3_eval`):** Recommended for standalone alarm +
+> Cloudflare TLS relay (dual-core with `radio_task` pinned to Core 1, 16 MB Flash / 6.25 MB OTA
+> slots, 8 MB OPI PSRAM). Pin mapping (`hardware_pins.h`): `CSN #1 = GPIO 10`, `CSN #2 = GPIO 4`,
+> `MOSI = GPIO 5`, `SCK = GPIO 7`, `MISO = GPIO 9` (avoids S3 strapping pins 0/3/45/46, USB 19/20,
+> and Flash/OPI PSRAM pins 26–37).
 
 ![Gateway wiring](../documentation/images/wiring_gateway_s2mini_cc1101.jpg)
 
@@ -172,6 +178,9 @@ More: [Home Assistant & MQTT](../documentation/homeassistant_mqtt.md).
   `/api/alarm/config` (POST: mode `gateway`|`external`, delays, siren duration, auto-rearm, delay beeps),
   `/api/alarm/zone` (POST: per-sensor name & zone `perimeter`|`entry`|`interior`|`24h`|`disabled`),
   `/api/alarm/user` (POST: add/update/delete up to 8 named 4–8 digit PIN users; salted SHA-256 in NVS, never exposed),
+  `/api/e2e/status` (GET: anonymous 32-hex `gateway_id`, paired client slots, pairing window status — never exposes keys/secrets),
+  `/api/e2e/pair` (POST: opens 2-min local QR pairing window with per-slot AES-256-GCM `clientKey` and `groupKey`),
+  `/api/e2e/revoke` (POST: revokes a paired client slot, destroys its `clientKey`, and rotates `groupKey`),
   `/api/camera.jpg` (newest 320x240 picture, colour or flash), `/api/camera_large.jpg` (640x480; both take `?id=<camera ID>`, default the camera with the newest picture),
   `/api/camera_test?id=<ID>` (POST: publishes a small test JPEG to MQTT), `/api/picture?id=<ID>&cmd=D1`
   (POST: picture request), `/api/siren?id=<ID>&state=ON|OFF[&tone=...][&duration=0..180]` (POST: siren control),
@@ -233,6 +242,7 @@ More: [Home Assistant & MQTT](../documentation/homeassistant_mqtt.md).
 | `crypto.cpp/h` | Key derivation, AES, packet parsing, replay filter |
 | `downlink.cpp/h` | Alarm state and queued picture commands for the cameras |
 | `alarm_engine.cpp/h` | Standalone intrusion/fire alarm state machine, NVS zones/users (salted SHA-256 PINs + lockout), and event log (heap-allocated, 4 B `.dram0.bss`) |
+| `e2e_crypto.cpp/h` | Zero-knowledge AES-256-GCM E2E v1 envelope (`mbedtls_gcm`), per-slot `clientKey`, `groupKey` rotation on revoke, monotonic NVS replay protection, and 2-min local QR pairing |
 | `picture_token.h/.cpp` | Serializes multi-camera picture bursts (`0xBB` token request / `0xB1` release) |
 | `duty_cycle.h/.cpp` | Rolling 1 h band-50 / band-54 airtime and fallback accounting |
 | `image_receiver.cpp/h`, `jpeg_splice.cpp/h` | Per-camera picture reassembly and delta splicing |
