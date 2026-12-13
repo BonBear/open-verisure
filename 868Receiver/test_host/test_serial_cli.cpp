@@ -77,6 +77,7 @@ static void resetCliStubs() {
     ConfigManager::begin();
     downlinkInit();
     alarmEngineInit(0);
+    cloudClientInit();
     serialCliInit();
 }
 
@@ -368,4 +369,38 @@ TEST(serial_cli_alarm_engine_commands) {
     CHECK(out.find("external") != std::string::npos);
     out = runCmd("alarm mode invalid");
     CHECK(out.find("Usage") != std::string::npos);
+}
+
+TEST(serial_cli_cloud_commands) {
+    resetCliStubs();
+    std::string out = runCmd("cloud");
+    CHECK(out.find("disabled") != std::string::npos);
+    CHECK(out.find("(unset)") != std::string::npos);
+
+    out = runCmd("cloud on");
+    CHECK(out.find("Error") != std::string::npos);
+
+    out = runCmd("cloud url http://bad.example.com");
+    CHECK(out.find("Error") != std::string::npos);
+
+    out = runCmd("cloud url https://relay.example.com");
+    CHECK(out.find("https://relay.example.com") != std::string::npos);
+
+    out = runCmd("cloud secret top-secret-prov");
+    CHECK(out.find("saved") != std::string::npos);
+    CHECK(out.find("top-secret-prov") == std::string::npos);
+
+    out = runCmd("cloud on");
+    CHECK(out.find("enabled") != std::string::npos);
+
+    out = runCmd("cloud status");
+    CHECK(out.find("ENABLED") != std::string::npos);
+    CHECK(out.find("prov_secret: SET") != std::string::npos);
+    CHECK(out.find("top-secret-prov") == std::string::npos);
+
+    out = runCmd("cloud off");
+    CHECK(out.find("disabled") != std::string::npos);
+
+    out = runCmd("cloud clear");
+    CHECK(out.find("cleared") != std::string::npos);
 }

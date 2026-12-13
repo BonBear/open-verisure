@@ -53,11 +53,12 @@ void e2eCryptoReset();
 bool e2eEncryptFromGateway(const uint8_t* plain, size_t plainLen,
                            uint8_t* outBuf, size_t outCap, size_t* outLen);
 
-/** Open an app->gateway packet, verify active client slot 1..8 (using its per-slot clientKey),
+/** Open an app->gateway packet, verify active client slot 1..8 (or confirm a pending
+ *  pairing slot within the active 2-minute window when authenticated with pairingClientKey),
  *  and enforce strict seq > lastRxSeq. */
 bool e2eDecryptFromClient(const uint8_t* packet, size_t packetLen,
                           uint8_t* outPlain, size_t outCap, size_t* outPlainLen,
-                          uint8_t* outSlot);
+                          uint8_t* outSlot, uint32_t nowMs = 0);
 
 /** Start a 2-minute pairing window for a free client slot (1..8) and generate a 16-byte token
  *  plus a fresh 32-byte per-slot clientKey. */

@@ -328,3 +328,76 @@ TEST(e2e_pairing_window_expiry_and_wraparound) {
     CHECK_EQ(e2eGetClientCount(), 0U);
 }
 
+TEST(e2e_auto_confirm_on_first_valid_packet) {
+    hostNvsWipe();
+    e2eCryptoInit();
+
+    char gwHex[33] = {0};
+    REQUIRE(e2eGetGatewayIdHex(gwHex));
+    uint8_t gwId[16] = {0};
+    for (size_t i = 0; i < 16; ++i) {
+        unsigned v = 0;
+        sscanf(gwHex + i * 2, "%2x", &v);
+        gwId[i] = static_cast<uint8_t>(v);
+    }
+
+    uint8_t slot = 0;
+    char tok[33] = {0};
+    char qr[512] = {0};
+    REQUIRE(e2eStartPairing(10000U, "AutoPhone", &slot, tok, sizeof(tok)));
+    REQUIRE(e2eBuildPairingPayload("https://relay.example.com", qr, sizeof(qr)));
+    const char* ckPos = strstr(qr, "\"ck\":\"");
+    REQUIRE(ckPos != nullptr);
+    uint8_t clientKey[32] = {0};
+    for (size_t i = 0; i < 32; ++i) {
+        unsigned v = 0;
+        sscanf(ckPos + 6 + i * 2, "%2x", &v);
+        clientKey[i] = static_cast<uint8_t>(v);
+    }
+
+    uint8_t badKey[32];
+    memset(badKey, 0x5A, sizeof(badKey));
+    uint8_t pkt[128] = {0}, dec[128] = {0};
+    size_t pktLen = 0, decLen = 0;
+    uint8_t rxSlot = 0;
+
+    // Wrong key must not confirm the slot and must leave pairing open
+    REQUIRE(e2eSeal(badKey, gwId, E2E_DIR_APP_TO_GW, slot, 1ULL,
+                    reinterpret_cast<const uint8_t*>("hi"), 2, pkt, sizeof(pkt), &pktLen));
+    CHECK(!e2eDecryptFromClient(pkt, pktLen, dec, sizeof(dec), &decLen, &rxSlot, 12000U));
+    CHECK_EQ(e2eGetClientCount(), 0U);
+    CHECK(e2eIsPairingActive(12000U));
+
+    // Expired pairing window rejects even the right pairingClientKey
+    REQUIRE(e2eSeal(clientKey, gwId, E2E_DIR_APP_TO_GW, slot, 1ULL,
+                    reinterpret_cast<const uint8_t*>("get_status"), 10, pkt, sizeof(pkt), &pktLen));
+    CHECK(!e2eDecryptFromClient(pkt, pktLen, dec, sizeof(dec), &decLen, &rxSlot, 10000U + E2E_PAIRING_TTL_MS));
+    CHECK_EQ(e2eGetClientCount(), 0U);
+
+    // Start fresh pairing and send valid packet within 2-minute window -> auto-activates slot
+    REQUIRE(e2eStartPairing(20000U, "AutoPhone", &slot, tok, sizeof(tok)));
+    REQUIRE(e2eBuildPairingPayload("https://relay.example.com", qr, sizeof(qr)));
+    ckPos = strstr(qr, "\"ck\":\"");
+    REQUIRE(ckPos != nullptr);
+    for (size_t i = 0; i < 32; ++i) {
+        unsigned v = 0;
+        sscanf(ckPos + 6 + i * 2, "%2x", &v);
+        clientKey[i] = static_cast<uint8_t>(v);
+    }
+
+    REQUIRE(e2eSeal(clientKey, gwId, E2E_DIR_APP_TO_GW, slot, 1ULL,
+                    reinterpret_cast<const uint8_t*>("get_status"), 10, pkt, sizeof(pkt), &pktLen));
+    REQUIRE(e2eDecryptFromClient(pkt, pktLen, dec, sizeof(dec), &decLen, &rxSlot, 25000U));
+    CHECK_EQ(rxSlot, slot);
+    CHECK_EQ(decLen, 10U);
+    CHECK_EQ(e2eGetClientCount(), 1U);
+    CHECK(!e2eIsPairingActive(25000U));
+
+    // Replay of seq=1 must fail, seq=2 must succeed
+    CHECK(!e2eDecryptFromClient(pkt, pktLen, dec, sizeof(dec), &decLen, &rxSlot, 26000U));
+    REQUIRE(e2eSeal(clientKey, gwId, E2E_DIR_APP_TO_GW, slot, 2ULL,
+                    reinterpret_cast<const uint8_t*>("ping2"), 5, pkt, sizeof(pkt), &pktLen));
+    REQUIRE(e2eDecryptFromClient(pkt, pktLen, dec, sizeof(dec), &decLen, &rxSlot, 26000U));
+    CHECK_EQ(decLen, 5U);
+}
+

@@ -238,3 +238,4 @@ GatewayDiagSample gatewayDiagSample() {
 
 struct AlarmActions;
 __attribute__((weak)) void alarmApplyActions(const AlarmActions&) {}
+__attribute__((weak)) void cloudClientNotifyImage(const char*, const uint8_t*, size_t) {}
