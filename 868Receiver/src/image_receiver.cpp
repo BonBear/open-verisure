@@ -12,6 +12,7 @@
 #include "downlink.h"
 #include "picture_token.h"
 #include "duty_cycle.h"
+#include "cloud_client.h"
 
 /* --------------------------- JPEG chunks (type 0x82) ---------------------------
  * Chunk n carries bytes 40n .. 40n+len-1 of the JPEG (40-byte chunks in 56-byte packets), the
@@ -175,6 +176,7 @@ static void publishPending(CamPic* c) {
     c->pubActive = false;
     if (!mqttPublishCameraImage(c->deviceId, c->pubBuf, c->pubLen))
         Serial.printf("[ImageReceiver] Failed to publish image to MQTT broker.\n");
+    cloudClientNotifyImage(c->deviceId, c->pubBuf, c->pubLen);
 }
 
 // A picture with holes is held while its resend runs: the camera resends and polls again ~60-80 ms
@@ -197,6 +199,7 @@ static void queuePublish(CamPic* c, const uint8_t* stable, size_t len) {
         if (!c->pubImg) {
             if (!mqttPublishCameraImage(c->deviceId, c->imgBuf, len))
                 Serial.printf("[ImageReceiver] Failed to publish image to MQTT broker.\n");
+            cloudClientNotifyImage(c->deviceId, c->imgBuf, len);
             return;
         }
         memcpy(c->pubImg, c->imgBuf, len);

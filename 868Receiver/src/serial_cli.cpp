@@ -16,6 +16,7 @@
 #include "image_receiver.h"
 #include "gateway_diag.h"
 #include "alarm_engine.h"
+#include "cloud_client.h"
 #include "radio_task.h"
 #ifdef RADIO_EVAL
 #include "sniff_format.h"
@@ -44,6 +45,7 @@ static void printHelp() {
     Serial.println("  setkey <32-hex-characters> - Configure Master AES Key");
     Serial.println("  setmqtt <host> <port> [user] [pass] [topic] - Configure MQTT broker");
     Serial.println("  alarm [home|away|disarm|silence|trigger|mode <gateway|external>|on|off] - Alarm engine & camera armed state");
+    Serial.println("  cloud [status|url <url>|secret <val>|on|off|clear] - Cloud relay configuration & status");
     Serial.println("  drop <n>                   - Test: drop every n-th camera picture chunk (0 = off)");
     Serial.println("  replay reset <ID> [block]  - Forget a device's replay counter (after an unseeded reflash);");
     Serial.println("                               then only its boot packet of blocks 1..block (default 8) is taken");
@@ -587,6 +589,68 @@ static void processCommand(char* cmd) {
                 Serial.printf("[CLI] Alarm mode set to %s\n", alarmModeName(mode));
             }
         }
+    } else if (strcmp(cmd, "cloud") == 0 || strcmp(cmd, "cloud status") == 0) {
+        CloudStatus cst = {};
+        cloudClientGetStatus(&cst);
+        Serial.printf("[CLI] Cloud: %s | connected: %s | url: %s | prov_secret: %s | tx: %lu | rx: %lu | reconnects: %lu\n",
+                      cst.enabled ? "ENABLED" : "disabled",
+                      cst.connected ? "YES" : "no",
+                      cst.url[0] ? cst.url : "(unset)",
+                      cst.provSecretSet ? "SET" : "unset",
+                      (unsigned long)cst.txCount,
+                      (unsigned long)cst.rxCount,
+                      (unsigned long)cst.reconnectCount);
+        if (cst.lastError[0]) {
+            Serial.printf("      Last error: %s\n", cst.lastError);
+        }
+    } else if (strncmp(cmd, "cloud url ", 10) == 0) {
+        const char* url = cmd + 10;
+        while (*url == ' ') url++;
+        if (strlen(url) > CLOUD_MAX_URL_LEN) {
+            Serial.println("[CLI] Error: URL too long (max 128 chars).");
+        } else {
+            CloudConfig cfg = cloudClientGetConfig();
+            snprintf(cfg.url, sizeof(cfg.url), "%s", url);
+            if (!cloudClientSetConfig(cfg)) {
+                Serial.println("[CLI] Error: URL must start with https:// or wss://");
+            } else {
+                Serial.printf("[CLI] Cloud URL set to %s\n", cfg.url);
+            }
+            memset(&cfg, 0, sizeof(cfg));
+        }
+    } else if (strncmp(cmd, "cloud secret ", 13) == 0) {
+        const char* sec = cmd + 13;
+        while (*sec == ' ') sec++;
+        if (strlen(sec) > CLOUD_PROV_SECRET_MAX_LEN) {
+            Serial.println("[CLI] Error: provision secret too long (max 64 chars).");
+        } else {
+            CloudConfig cfg = cloudClientGetConfig();
+            snprintf(cfg.provSecret, sizeof(cfg.provSecret), "%s", sec);
+            if (!cloudClientSetConfig(cfg)) {
+                Serial.println("[CLI] Error: failed to save provision secret.");
+            } else {
+                Serial.println("[CLI] Cloud provision secret saved.");
+            }
+            memset(&cfg, 0, sizeof(cfg));
+        }
+    } else if (strcmp(cmd, "cloud on") == 0) {
+        CloudConfig cfg = cloudClientGetConfig();
+        cfg.enabled = true;
+        if (!cloudClientSetConfig(cfg)) {
+            Serial.println("[CLI] Error: configure a valid https:// or wss:// URL first.");
+        } else {
+            Serial.println("[CLI] Cloud relay enabled.");
+        }
+        memset(&cfg, 0, sizeof(cfg));
+    } else if (strcmp(cmd, "cloud off") == 0) {
+        CloudConfig cfg = cloudClientGetConfig();
+        cfg.enabled = false;
+        cloudClientSetConfig(cfg);
+        memset(&cfg, 0, sizeof(cfg));
+        Serial.println("[CLI] Cloud relay disabled.");
+    } else if (strcmp(cmd, "cloud clear") == 0) {
+        cloudClientReset();
+        Serial.println("[CLI] Cloud relay configuration cleared.");
     } else if (strncmp(cmd, "drop ", 5) == 0) {
         unsigned long n = strtoul(cmd + 5, nullptr, 10);
         imageReceiverSetDrop((uint32_t)n);

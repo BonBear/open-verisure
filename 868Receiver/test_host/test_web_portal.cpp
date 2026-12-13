@@ -236,6 +236,7 @@ void world(bool apMode, bool password) {
     downlinkInit();
     alarmEngineInit(0);
     e2eCryptoInit();
+    cloudClientInit();
     dutyCycleInit();
     g_radioStatus.online = false;
     g_radioStatus.version = 0;
@@ -1349,4 +1350,30 @@ TEST(web_api_e2e_pairing_status_and_revoke) {
     CHECK_EQ(post("/api/e2e/revoke", "{\"slot\":0}").code, 400);
     CHECK_EQ(post("/api/e2e/revoke", "{\"slot\":1}").code, 200);
     CHECK_EQ(post("/api/e2e/revoke", "{\"slot\":1}").code, 404);
+}
+
+TEST(web_portal_cloud_api) {
+    world(false, true);
+
+    Reply r = get("/api/cloud");
+    CHECK_EQ(r.code, 200);
+    CHECK(r.bodyHas("\"enabled\":false"));
+    CHECK(r.bodyHas("\"configured\":false"));
+    CHECK(r.bodyHas("\"prov_secret_set\":false"));
+
+    // Reject insecure URL when enabling
+    r = post("/api/cloud", "{\"url\":\"http://bad.example.com\",\"enabled\":true}");
+    CHECK_EQ(r.code, 400);
+
+    // Save valid cloud URL + provision secret
+    r = post("/api/cloud", "{\"url\":\"https://relay.example.com\",\"provision_secret\":\"my-prov-sec\",\"enabled\":true}");
+    CHECK_EQ(r.code, 200);
+
+    r = get("/api/cloud");
+    CHECK_EQ(r.code, 200);
+    CHECK(r.bodyHas("\"enabled\":true"));
+    CHECK(r.bodyHas("\"configured\":true"));
+    CHECK(r.bodyHas("\"prov_secret_set\":true"));
+    CHECK(r.bodyHas("\"url\":\"https://relay.example.com\""));
+    CHECK(!r.bodyHas("my-prov-sec"));  // never expose provision_secret!
 }

@@ -395,21 +395,39 @@ bool e2eEncryptFromGateway(const uint8_t* plain, size_t plainLen,
 
 bool e2eDecryptFromClient(const uint8_t* packet, size_t packetLen,
                           uint8_t* outPlain, size_t outCap, size_t* outPlainLen,
-                          uint8_t* outSlot) {
+                          uint8_t* outSlot, uint32_t nowMs) {
     if (!s_e2e || !packet || !outPlainLen || packetLen < E2E_OVERHEAD) return false;
     const uint8_t hdrSlot = packet[2];
     if (hdrSlot < 1 || hdrSlot > E2E_MAX_CLIENTS) return false;
     E2eClientSlot& c = s_e2e->clients[hdrSlot - 1];
-    if (!c.active) return false;
+
+    bool pendingActivation = false;
+    const uint8_t* key = nullptr;
+    uint64_t minSeqExclusive = 0;
+    if (c.active) {
+        key = c.clientKey;
+        minSeqExclusive = c.lastRxSeq;
+    } else if (nowMs != 0 && e2eIsPairingActive(nowMs) && hdrSlot == s_e2e->pairingSlot) {
+        pendingActivation = true;
+        key = s_e2e->pairingClientKey;
+        minSeqExclusive = 0;
+    } else {
+        return false;
+    }
 
     uint8_t slot = 0;
     uint64_t seq = 0;
-    if (!e2eOpen(c.clientKey, s_e2e->gatewayId,
+    if (!e2eOpen(key, s_e2e->gatewayId,
                  E2E_DIR_APP_TO_GW, packet, packetLen,
                  outPlain, outCap, outPlainLen, &slot, &seq)) {
         return false;
     }
-    if (slot != hdrSlot || seq <= c.lastRxSeq) {
+    if (slot != hdrSlot || seq <= minSeqExclusive) {
+        if (outPlain && *outPlainLen > 0) wipeBuffer(outPlain, *outPlainLen);
+        *outPlainLen = 0;
+        return false;
+    }
+    if (pendingActivation && !e2eConfirmPairing(slot, nowMs)) {
         if (outPlain && *outPlainLen > 0) wipeBuffer(outPlain, *outPlainLen);
         *outPlainLen = 0;
         return false;

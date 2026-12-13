@@ -179,8 +179,9 @@ More: [Home Assistant & MQTT](../documentation/homeassistant_mqtt.md).
   `/api/alarm/zone` (POST: per-sensor name & zone `perimeter`|`entry`|`interior`|`24h`|`disabled`),
   `/api/alarm/user` (POST: add/update/delete up to 8 named 4–8 digit PIN users; salted SHA-256 in NVS, never exposed),
   `/api/e2e/status` (GET: anonymous 32-hex `gateway_id`, paired client slots, pairing window status — never exposes keys/secrets),
-  `/api/e2e/pair` (POST: opens 2-min local QR pairing window with per-slot AES-256-GCM `clientKey` and `groupKey`),
-  `/api/e2e/revoke` (POST: revokes a paired client slot, destroys its `clientKey`, and rotates `groupKey`),
+  `/api/e2e/pair` (POST: opens 2-min local QR pairing window with per-slot AES-256-GCM `clientKey` and `groupKey`, and syncs `pairing_open` over WSS when cloud relay is active),
+  `/api/e2e/revoke` (POST: revokes a paired client slot, destroys its `clientKey`, rotates `groupKey`, and notifies cloud relay),
+  `/api/cloud` (GET: Cloudflare WSS relay status, URL, counters, and last error — never exposes secrets; POST: configure `url`, optional `provision_secret`, and `enabled` in NVS namespace `"cloud"`),
   `/api/camera.jpg` (newest 320x240 picture, colour or flash), `/api/camera_large.jpg` (640x480; both take `?id=<camera ID>`, default the camera with the newest picture),
   `/api/camera_test?id=<ID>` (POST: publishes a small test JPEG to MQTT), `/api/picture?id=<ID>&cmd=D1`
   (POST: picture request), `/api/siren?id=<ID>&state=ON|OFF[&tone=...][&duration=0..180]` (POST: siren control),
@@ -200,6 +201,7 @@ More: [Home Assistant & MQTT](../documentation/homeassistant_mqtt.md).
 * **Serial console** (USB, 115200): `help`, `status`, `testspi [1|2]`, `scan`,
   `connect <ssid> [password]` (join Wi-Fi and save it), `setkey <32 hex characters>` (master key),
   `setmqtt <host> <port> [user] [pass] [topic]`, `alarm [on|off|home|away|disarm|silence|trigger|mode gateway|external]`,
+  `cloud [status|url <https://...>|secret <val>|on|off|clear]` (configure the ESP32-S3 outbound Cloudflare WSS relay; secrets are never printed),
   `drop <n>` (test: drop every n-th picture chunk to exercise the resend),
   `replay reset <ID> [block]` (forget a device's counter after it was flashed without the
   gateway; then only its boot packet of counter blocks 1..block, default 8, is taken; the waiting
@@ -242,7 +244,9 @@ More: [Home Assistant & MQTT](../documentation/homeassistant_mqtt.md).
 | `crypto.cpp/h` | Key derivation, AES, packet parsing, replay filter |
 | `downlink.cpp/h` | Alarm state and queued picture commands for the cameras |
 | `alarm_engine.cpp/h` | Standalone intrusion/fire alarm state machine, NVS zones/users (salted SHA-256 PINs + lockout), and event log (heap-allocated, 4 B `.dram0.bss`) |
-| `e2e_crypto.cpp/h` | Zero-knowledge AES-256-GCM E2E v1 envelope (`mbedtls_gcm`), per-slot `clientKey`, `groupKey` rotation on revoke, monotonic NVS replay protection, and 2-min local QR pairing |
+| `e2e_crypto.cpp/h` | Zero-knowledge AES-256-GCM E2E v1 envelope (`mbedtls_gcm`), per-slot `clientKey`, `groupKey` rotation on revoke, monotonic NVS replay protection, and 2-min local QR pairing (auto-confirms on first `pairingClientKey`-authenticated command) |
+| `cloud_protocol.cpp/h` | Pure C++17 RFC 6455 WebSocket frame encoder/decoder, URL/Base64/SHA-1 helpers, and Cloudflare Worker JSON envelope builders/parsers (host-tested) |
+| `cloud_client.cpp/h` | Outbound verified-TLS (`esp_tls` + `esp_crt_bundle_attach`) Cloudflare WSS client on Core 0 (`ENABLE_CLOUD_WSS` on `esp32_s3`), bridging `AlarmEngine`, `e2e_crypto`, and encrypted `MD_CAM` JPEG uploads |
 | `picture_token.h/.cpp` | Serializes multi-camera picture bursts (`0xBB` token request / `0xB1` release) |
 | `duty_cycle.h/.cpp` | Rolling 1 h band-50 / band-54 airtime and fallback accounting |
 | `image_receiver.cpp/h`, `jpeg_splice.cpp/h` | Per-camera picture reassembly and delta splicing |

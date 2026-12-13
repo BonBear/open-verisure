@@ -14,6 +14,7 @@
 #include "ota_update.h"
 #include "alarm_engine.h"
 #include "e2e_crypto.h"
+#include "cloud_client.h"
 #include <WiFi.h>
 #include <GuardedWebServer.h>   // not the core's <WebServer.h>: bounded run time per request (lib/GuardedWebServer)
 #include <ESPmDNS.h>
@@ -1257,6 +1258,11 @@ static void handleApiE2eStatus() {
     s_server.send(200, "application/json", json);
 }
 
+static void wpWipe(void* p, size_t n) {
+    volatile uint8_t* vp = reinterpret_cast<volatile uint8_t*>(p);
+    while (n--) *vp++ = 0;
+}
+
 static void handleApiE2ePair() {
     if (!authorize(ACCESS_WRITE)) return;
     if (!s_server.hasArg("plain")) {
@@ -1266,6 +1272,11 @@ static void handleApiE2ePair() {
     String body = s_server.arg("plain");
     String name = jsonGetString(body, "name");
     String cloudUrl = jsonGetString(body, "cloud_url");
+    if (cloudUrl.length() == 0) {
+        CloudConfig ccfg = cloudClientGetConfig();
+        if (ccfg.url[0] != '\0') cloudUrl = String(ccfg.url);
+        wpWipe(&ccfg, sizeof(ccfg));
+    }
     if (cloudUrl.length() == 0 || cloudUrl.length() > 200 || !cloudUrl.startsWith("https://")) {
         s_server.send(400, "application/json",
                       "{\"ok\":false,\"error\":\"invalid_cloud_url\",\"message\":\"cloud_url must start with https://\"}");
@@ -1278,11 +1289,11 @@ static void handleApiE2ePair() {
         s_server.send(503, "application/json", "{\"ok\":false,\"error\":\"All client slots full\"}");
         return;
     }
-    volatile uint8_t* tp = reinterpret_cast<volatile uint8_t*>(tokHex);
-    for (size_t i = 0; i < sizeof(tokHex); i++) tp[i] = 0;
 
     char qrJson[512];
     if (!e2eBuildPairingPayload(cloudUrl.c_str(), qrJson, sizeof(qrJson))) {
+        volatile uint8_t* tp = reinterpret_cast<volatile uint8_t*>(tokHex);
+        for (size_t i = 0; i < sizeof(tokHex); i++) tp[i] = 0;
         e2eCancelPairing();
         s_server.send(500, "application/json", "{\"ok\":false,\"error\":\"Failed to build pairing payload\"}");
         return;
@@ -1294,11 +1305,18 @@ static void handleApiE2ePair() {
     volatile uint8_t* qp = reinterpret_cast<volatile uint8_t*>(qrJson);
     for (size_t i = 0; i < sizeof(qrJson); i++) qp[i] = 0;
     if (rn < 0 || static_cast<size_t>(rn) >= sizeof(resp)) {
+        volatile uint8_t* tp = reinterpret_cast<volatile uint8_t*>(tokHex);
+        for (size_t i = 0; i < sizeof(tokHex); i++) tp[i] = 0;
         volatile uint8_t* rp = reinterpret_cast<volatile uint8_t*>(resp);
         for (size_t i = 0; i < sizeof(resp); i++) rp[i] = 0;
         e2eCancelPairing();
         s_server.send(500, "application/json", "{\"ok\":false,\"error\":\"Payload overflow\"}");
         return;
+    }
+    cloudClientNotifyPairingOpen(slot, tokHex);
+    {
+        volatile uint8_t* tp = reinterpret_cast<volatile uint8_t*>(tokHex);
+        for (size_t i = 0; i < sizeof(tokHex); i++) tp[i] = 0;
     }
     s_server.send(200, "application/json", resp);
     volatile uint8_t* rp = reinterpret_cast<volatile uint8_t*>(resp);
@@ -1319,6 +1337,74 @@ static void handleApiE2eRevoke() {
     }
     if (!e2eRevokeClient((uint8_t)slot)) {
         s_server.send(404, "application/json", "{\"ok\":false,\"error\":\"Client slot not active\"}");
+        return;
+    }
+    cloudClientNotifyRevoke((uint8_t)slot);
+    s_server.send(200, "application/json", "{\"ok\":true}");
+}
+
+static void handleApiCloudGet() {
+    if (!authorize(ACCESS_READ)) return;
+    CloudStatus st = {};
+    cloudClientGetStatus(&st);
+
+    String json;
+    json.reserve(320);
+    json += "{";
+    json += "\"enabled\":" + String(st.enabled ? "true" : "false") + ",";
+    json += "\"configured\":" + String(st.configured ? "true" : "false") + ",";
+    json += "\"connected\":" + String(st.connected ? "true" : "false") + ",";
+    json += "\"prov_secret_set\":" + String(st.provSecretSet ? "true" : "false") + ",";
+    json += "\"url\":\"" + jsonEscape(st.url) + "\",";
+    json += "\"last_error\":\"" + jsonEscape(st.lastError) + "\",";
+    json += "\"tx_count\":" + String((unsigned long)st.txCount) + ",";
+    json += "\"rx_count\":" + String((unsigned long)st.rxCount) + ",";
+    json += "\"reconnect_count\":" + String((unsigned long)st.reconnectCount) + ",";
+    json += "\"last_connect_uptime_sec\":" + String((unsigned long)st.lastConnectUptimeSec);
+    json += "}";
+    s_server.send(200, "application/json", json);
+}
+
+static void handleApiCloudPost() {
+    if (!authorize(ACCESS_WRITE)) return;
+    if (!s_server.hasArg("plain")) {
+        s_server.send(400, "application/json", "{\"ok\":false,\"error\":\"No payload\"}");
+        return;
+    }
+    String body = s_server.arg("plain");
+    CloudConfig cfg = cloudClientGetConfig();
+
+    if (jsonValueStart(body, "url") >= 0) {
+        String u = jsonGetString(body, "url");
+        if (u.length() > CLOUD_MAX_URL_LEN) {
+            wpWipe(&cfg, sizeof(cfg));
+            s_server.send(400, "application/json", "{\"ok\":false,\"error\":\"URL too long\"}");
+            return;
+        }
+        snprintf(cfg.url, sizeof(cfg.url), "%s", u.c_str());
+    }
+    if (jsonValueStart(body, "provision_secret") >= 0) {
+        String s = jsonGetString(body, "provision_secret");
+        if (s.length() > CLOUD_PROV_SECRET_MAX_LEN) {
+            wpWipe(&cfg, sizeof(cfg));
+            s_server.send(400, "application/json", "{\"ok\":false,\"error\":\"Provision secret too long\"}");
+            return;
+        }
+        snprintf(cfg.provSecret, sizeof(cfg.provSecret), "%s", s.c_str());
+    }
+    bool okBool = true;
+    cfg.enabled = jsonGetBool(body, "enabled", cfg.enabled, &okBool);
+    if (!okBool) {
+        wpWipe(&cfg, sizeof(cfg));
+        s_server.send(400, "application/json", "{\"ok\":false,\"error\":\"Invalid enabled\"}");
+        return;
+    }
+
+    const bool saved = cloudClientSetConfig(cfg);
+    wpWipe(&cfg, sizeof(cfg));
+    if (!saved) {
+        s_server.send(400, "application/json",
+                      "{\"ok\":false,\"error\":\"invalid_cloud_config\",\"message\":\"URL must start with https:// or wss://\"}");
         return;
     }
     s_server.send(200, "application/json", "{\"ok\":true}");
@@ -1482,6 +1568,8 @@ void webPortalInit() {
     s_server.on("/api/e2e/status", HTTP_GET, handleApiE2eStatus);
     s_server.on("/api/e2e/pair", HTTP_POST, handleApiE2ePair);
     s_server.on("/api/e2e/revoke", HTTP_POST, handleApiE2eRevoke);
+    s_server.on("/api/cloud", HTTP_GET, handleApiCloudGet);
+    s_server.on("/api/cloud", HTTP_POST, handleApiCloudPost);
     s_server.onRawUpload("/api/ota", HTTP_POST, handleApiOta, handleApiOtaBody);   // the only route exempt from the 3 s request deadline
 
     // Captive portal probes

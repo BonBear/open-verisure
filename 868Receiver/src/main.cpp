@@ -48,6 +48,7 @@
 #include "gateway_diag.h"
 #include "alarm_engine.h"
 #include "e2e_crypto.h"
+#include "cloud_client.h"
 #include "radio_task.h"
 #include "rx_frame.h"
 #ifdef RADIO_EVAL
@@ -471,6 +472,12 @@ void alarmApplyActions(const AlarmActions& act) {
     if (act.publishMqttState || act.stateChanged) {
         mqttPublishAlarmState();
     }
+    if (act.stateChanged) {
+        AlarmStatus st = {};
+        alarmEngineGetStatus((uint32_t)millis(), &st);
+        const bool urgent = (st.state == ALARM_TRIGGERED || st.state == ALARM_PENDING);
+        cloudClientNotifyAlarm(st, st.changedBy, urgent);
+    }
 }
 
 #ifdef RADIO_EVAL
@@ -666,6 +673,13 @@ static void handleRadioFrame(const RadioFrame& item) {
                 alarmEngineOnTelemetry(telem, haIsMotionCameraSensor(telem.deviceId),
                                        haIsSirenSensor(telem.deviceId), (uint32_t)now, &act);
                 alarmApplyActions(act);
+                if (!act.stateChanged && telem.isButton) {
+                    AlarmStatus ast = {};
+                    alarmEngineGetStatus((uint32_t)now, &ast);
+                    if (ast.mode == ALARM_MODE_GATEWAY) {
+                        cloudClientNotifyAlarm(ast, telem.deviceId, false);
+                    }
+                }
             }
             if (telem.isSmoke) {
                 smokeCrossRoomCheck((uint32_t)now);
@@ -771,11 +785,15 @@ void setup() {
     downlinkInit();
     alarmEngineInit((uint32_t)millis());
     e2eCryptoInit();
+    cloudClientInit();
     {
         AlarmStatus ast = {};
         alarmEngineGetStatus((uint32_t)millis(), &ast);
         if (ast.mode == ALARM_MODE_GATEWAY) {
             downlinkSetArmed(ast.state == ALARM_ARMED_HOME || ast.state == ALARM_ARMED_AWAY);
+            if (ast.state == ALARM_ARMED_HOME || ast.state == ALARM_ARMED_AWAY) {
+                cloudClientNotifyAlarm(ast, "reboot", false);
+            }
         }
     }
     pictureTokenInit();
@@ -866,6 +884,7 @@ void loop() {
     radioDrainQueue(0);
     serialCliLoop();
     mqttLoop(cachedRssi, cachedMarc, packetCount);
+    cloudClientLoop();
     // mandatory drain: imageReceiverLoop closes a picture after JPEG_QUIET_MS without a chunk,
     // which must not happen while chunks are still queued
     radioDrainQueue(0);
