@@ -177,6 +177,9 @@ TEST(cloud_json_builders_and_parsers) {
     CHECK(strcmp(buf, "{\"type\":\"push\",\"urgency\":\"alarm\",\"payload_b64\":\"YWJj\",\"image_id\":\"img_12345678\"}") == 0);
     CHECK(!cloudBuildPushJson("bad_urgency", "YWJj", nullptr, buf, sizeof(buf)));
 
+    REQUIRE(cloudBuildPushJson("info", "UkVLRVk=", nullptr, buf, sizeof(buf), 3));
+    CHECK(strcmp(buf, "{\"type\":\"push\",\"urgency\":\"info\",\"payload_b64\":\"UkVLRVk=\",\"target_slot\":3}") == 0);
+
     REQUIRE(cloudBuildCmdReplyJson("req-42", "ZGVm", buf, sizeof(buf)));
     CHECK(strcmp(buf, "{\"type\":\"cmd_reply\",\"req_id\":\"req-42\",\"payload_b64\":\"ZGVm\"}") == 0);
 
@@ -221,6 +224,19 @@ TEST(cloud_json_builders_and_parsers) {
     CHECK(strcmp(e2eCmd.action, "disarm") == 0);
     CHECK(strcmp(e2eCmd.pin, "1234") == 0);
     CHECK(strcmp(e2eCmd.deviceId, "2JHL2MVN") == 0);
+    CHECK_EQ(e2eCmd.slot, 0U);
+
+    const char* inviteJson = "{\"action\":\"invite_client\",\"name\":\"Alice Phone\",\"role\":\"admin\",\"slot\":4}";
+    REQUIRE(cloudParseE2eCommand(inviteJson, strlen(inviteJson), &e2eCmd));
+    CHECK(strcmp(e2eCmd.action, "invite_client") == 0);
+    CHECK(strcmp(e2eCmd.name, "Alice Phone") == 0);
+    CHECK(strcmp(e2eCmd.role, "admin") == 0);
+    CHECK_EQ(e2eCmd.slot, 4U);
+
+    const char* badCmdSlot = "{\"action\":\"revoke_client\",\"slot\":99}";
+    REQUIRE(cloudParseE2eCommand(badCmdSlot, strlen(badCmdSlot), &e2eCmd));
+    CHECK(strcmp(e2eCmd.action, "revoke_client") == 0);
+    CHECK_EQ(e2eCmd.slot, 0U);
 }
 
 TEST(cloud_client_config_nvs_persistence) {

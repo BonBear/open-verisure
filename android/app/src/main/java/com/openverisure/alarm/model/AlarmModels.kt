@@ -21,6 +21,12 @@ data class SensorDeviceItem(
     val rssiDbm: Int?
 )
 
+data class PairedClientItem(
+    val slot: Int,
+    val name: String,
+    val role: String
+)
+
 data class AlarmSnapshot(
     val state: String,
     val mode: String,
@@ -29,6 +35,7 @@ data class AlarmSnapshot(
     val triggerDevice: String,
     val changedBy: String,
     val sirenActive: Boolean,
+    val selfRole: String = "member",
     val events: List<AlarmEventItem>,
     val devices: List<SensorDeviceItem>
 )
@@ -117,9 +124,28 @@ object AlarmModels {
             triggerDevice = triggerDevice,
             changedBy = changedBy,
             sirenActive = sirenActive,
+            selfRole = root.optNonNullString("self_role", "member").lowercase(),
             events = events,
             devices = devices
         )
+    }
+
+    fun parseClientsList(root: JSONObject): List<PairedClientItem> {
+        val arr = root.optJSONArray("clients") ?: return emptyList()
+        val out = mutableListOf<PairedClientItem>()
+        for (i in 0 until arr.length()) {
+            val obj = arr.optJSONObject(i) ?: continue
+            val slot = obj.optInt("slot", 0)
+            if (slot !in 1..8) continue
+            out.add(
+                PairedClientItem(
+                    slot = slot,
+                    name = obj.optNonNullString("name", "Phone #$slot"),
+                    role = obj.optNonNullString("role", "member").lowercase()
+                )
+            )
+        }
+        return out
     }
 
     fun inferKind(deviceId: String, explicitKind: String): String {

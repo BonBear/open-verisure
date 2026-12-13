@@ -401,3 +401,94 @@ TEST(e2e_auto_confirm_on_first_valid_packet) {
     CHECK_EQ(decLen, 5U);
 }
 
+TEST(e2e_roles_persistence_and_unicast_encrypt_for_client) {
+    hostNvsWipe();
+    e2eCryptoInit();
+
+    uint8_t s1 = 0, s2 = 0, s3 = 0;
+    char tok[33] = {0};
+    char qr1[512] = {0}, qr2[512] = {0}, qr3[512] = {0};
+
+    // First client (slot 1) MUST be promoted to ADMIN even if MEMBER is requested
+    REQUIRE(e2eStartPairing(1000U, "Owner", &s1, tok, sizeof(tok), E2E_ROLE_MEMBER));
+    CHECK_EQ(s1, 1U);
+    REQUIRE(e2eBuildPairingPayload("https://relay.example.com", qr1, sizeof(qr1)));
+    REQUIRE(e2eConfirmPairing(s1, 1100U));
+    CHECK(e2eIsClientAdmin(1));
+    CHECK_EQ(e2eGetClientRole(1), E2E_ROLE_ADMIN);
+
+    // Second client defaults to MEMBER
+    REQUIRE(e2eStartPairing(2000U, "Guest", &s2, tok, sizeof(tok)));
+    CHECK_EQ(s2, 2U);
+    REQUIRE(e2eBuildPairingPayload("https://relay.example.com", qr2, sizeof(qr2)));
+    REQUIRE(e2eConfirmPairing(s2, 2100U));
+    CHECK(!e2eIsClientAdmin(2));
+    CHECK_EQ(e2eGetClientRole(2), E2E_ROLE_MEMBER);
+
+    // Third client explicitly invited as ADMIN
+    REQUIRE(e2eStartPairing(3000U, "CoAdmin", &s3, tok, sizeof(tok), E2E_ROLE_ADMIN));
+    CHECK_EQ(s3, 3U);
+    REQUIRE(e2eBuildPairingPayload("https://relay.example.com", qr3, sizeof(qr3)));
+    REQUIRE(e2eConfirmPairing(s3, 3100U));
+    CHECK(e2eIsClientAdmin(3));
+
+    // Persistence across simulated reboot
+    e2eCryptoInit();
+    CHECK(e2eIsClientAdmin(1));
+    CHECK(!e2eIsClientAdmin(2));
+    CHECK(e2eIsClientAdmin(3));
+    CHECK(!e2eIsClientAdmin(4));
+
+    // Unicast e2eEncryptForClient seals with slot's individual clientKey (NOT groupKey or another slot's key)
+    auto extractHex = [](const char* json, const char* key, uint8_t* out, size_t nBytes) {
+        const char* p = strstr(json, key);
+        REQUIRE(p != nullptr);
+        p += strlen(key);
+        for (size_t i = 0; i < nBytes; ++i) {
+            unsigned v = 0;
+            sscanf(p + i * 2, "%2x", &v);
+            out[i] = static_cast<uint8_t>(v);
+        }
+    };
+
+    uint8_t gwId[16] = {0}, ck1[32] = {0}, ck2[32] = {0}, gk[32] = {0};
+    char gwHex[33] = {0}, gkHex[65] = {0};
+    REQUIRE(e2eGetGatewayIdHex(gwHex));
+    REQUIRE(e2eGetGroupKeyHex(gkHex));
+    for (size_t i = 0; i < 16; ++i) {
+        unsigned v = 0;
+        sscanf(gwHex + i * 2, "%2x", &v);
+        gwId[i] = static_cast<uint8_t>(v);
+    }
+    for (size_t i = 0; i < 32; ++i) {
+        unsigned v = 0;
+        sscanf(gkHex + i * 2, "%2x", &v);
+        gk[i] = static_cast<uint8_t>(v);
+    }
+    extractHex(qr1, "\"ck\":\"", ck1, 32);
+    extractHex(qr2, "\"ck\":\"", ck2, 32);
+
+    const char* rekeyMsg = "{\"type\":\"rekey\",\"group_key\":\"abcd\"}";
+    uint8_t pkt[256] = {0}, dec[256] = {0};
+    size_t pktLen = 0, decLen = 0;
+    uint8_t sender = 0;
+    uint64_t seq = 0;
+
+    REQUIRE(e2eEncryptForClient(2, reinterpret_cast<const uint8_t*>(rekeyMsg), strlen(rekeyMsg),
+                                pkt, sizeof(pkt), &pktLen));
+    CHECK(!e2eOpen(gk, gwId, E2E_DIR_GW_TO_APP, pkt, pktLen, dec, sizeof(dec), &decLen, &sender, &seq));
+    CHECK(!e2eOpen(ck1, gwId, E2E_DIR_GW_TO_APP, pkt, pktLen, dec, sizeof(dec), &decLen, &sender, &seq));
+    REQUIRE(e2eOpen(ck2, gwId, E2E_DIR_GW_TO_APP, pkt, pktLen, dec, sizeof(dec), &decLen, &sender, &seq));
+    CHECK_EQ(decLen, strlen(rekeyMsg));
+    CHECK(memcmp(dec, rekeyMsg, decLen) == 0);
+
+    // Backward-compatible load of legacy 66-byte V1 NVS blobs: slot 1 -> ADMIN, slot 2 -> MEMBER
+    hostNvs()["e2e"]["cli_1"].data.resize(66);
+    hostNvs()["e2e"]["cli_2"].data.resize(66);
+    hostNvs()["e2e"]["cli_3"].data.resize(66);
+    e2eCryptoInit();
+    CHECK(e2eIsClientAdmin(1));
+    CHECK(!e2eIsClientAdmin(2));
+    CHECK(!e2eIsClientAdmin(3));
+}
+

@@ -57,6 +57,46 @@ class AlarmFirebaseMessagingService : FirebaseMessagingService() {
             }
 
             "e2e_event" -> handleEncryptedEvent(ks, data)
+            "e2e_rekey" -> handleEncryptedRekey(ks, data)
+        }
+    }
+
+    /**
+     * Handles a targeted seamless `groupKey` rotation sent by the gateway after another
+     * client slot was revoked. The payload is sealed with this phone's individual `clientKey`.
+     */
+    private fun handleEncryptedRekey(ks: KeyStoreManager, data: Map<String, String>) {
+        val payloadB64 = data["payload_b64"] ?: return
+        val paired = ks.loadPairing() ?: return
+        val opened = try {
+            val raw = Base64.decode(payloadB64, Base64.DEFAULT)
+            E2eCrypto.open(
+                key = paired.clientKey,
+                gatewayId = E2eCrypto.hexToBytes(paired.gatewayIdHex),
+                expectedDirection = E2eCrypto.DIR_GW_TO_APP,
+                packet = raw
+            )
+        } catch (_: Exception) {
+            return // tampered, wrong clientKey, or corrupted
+        }
+        try {
+            if (opened.senderSlot != 0 || !ks.acceptGwRxSeq(opened.seq)) {
+                return // non-gateway sender or replayed rekey
+            }
+            val json = runCatching { JSONObject(String(opened.plaintext, Charsets.UTF_8)) }.getOrNull() ?: return
+            if (json.optString("type", "") != "rekey") return
+            val newKeyHex = json.optString("group_key", "").trim()
+            if (newKeyHex.length != 64) return
+            val newKeyBytes = runCatching { E2eCrypto.hexToBytes(newKeyHex) }.getOrNull() ?: return
+            try {
+                if (newKeyBytes.size == 32) {
+                    ks.updateGroupKey(newKeyBytes)
+                }
+            } finally {
+                newKeyBytes.fill(0)
+            }
+        } finally {
+            opened.plaintext.fill(0)
         }
     }
 

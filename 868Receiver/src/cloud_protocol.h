@@ -40,6 +40,9 @@ struct CloudE2eCommand {
     char action[24];
     char pin[16];
     char deviceId[12];
+    char name[25];
+    char role[12];
+    uint8_t slot;
 };
 
 // Parse https:// or wss:// URL and append /ws/gateway/<gwIdHex> (32 hex chars).
@@ -96,7 +99,8 @@ bool cloudBuildPushJson(const char* urgency,
                         const char* payloadB64,
                         const char* imageId,
                         char* out,
-                        size_t outCap);
+                        size_t outCap,
+                        uint8_t targetSlot = 0);
 bool cloudBuildCmdReplyJson(const char* reqId, const char* payloadB64, char* out, size_t outCap);
 bool cloudBuildPairingOpenJson(uint8_t slot,
                                const char* tokenHashHex,

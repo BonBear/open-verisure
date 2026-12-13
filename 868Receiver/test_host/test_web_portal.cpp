@@ -1343,7 +1343,7 @@ TEST(web_api_e2e_pairing_status_and_revoke) {
     // Confirm pairing -> client appears in status, pairing_active becomes false
     REQUIRE(e2eConfirmPairing(1, (uint32_t)millis()));
     r = get("/api/e2e/status");
-    CHECK(r.bodyHas("\"slot\":1,\"name\":\"Bjorn Phone\""));
+    CHECK(r.bodyHas("\"slot\":1,\"name\":\"Bjorn Phone\",\"role\":\"admin\""));
     CHECK(r.bodyHas("\"pairing_active\":false"));
 
     // Revoke client -> removed, second revoke returns 404
@@ -1376,4 +1376,11 @@ TEST(web_portal_cloud_api) {
     CHECK(r.bodyHas("\"prov_secret_set\":true"));
     CHECK(r.bodyHas("\"url\":\"https://relay.example.com\""));
     CHECK(!r.bodyHas("my-prov-sec"));  // never expose provision_secret!
+
+    // Fallback when cloud_url is omitted with wss:// configured normalizes to https:// in QR payload
+    r = post("/api/cloud", "{\"url\":\"wss://relay.example.com:8443\",\"enabled\":true}");
+    CHECK_EQ(r.code, 200);
+    r = post("/api/e2e/pair", "{\"name\":\"WssFallback\"}");
+    CHECK_EQ(r.code, 200);
+    CHECK(r.bodyHas("\"url\":\"https://relay.example.com:8443\""));
 }

@@ -44,7 +44,7 @@ constexpr size_t CLOUD_IMG_CIPHER_CAP = 65536 + E2E_OVERHEAD;
 constexpr size_t CLOUD_IMG_B64_CAP = 90000;
 constexpr size_t CLOUD_WS_RX_CAP = 8192;
 constexpr size_t CLOUD_WS_TX_CAP = 100000;
-constexpr size_t CLOUD_TX_QUEUE_CAP = 8;
+constexpr size_t CLOUD_TX_QUEUE_CAP = 12;
 constexpr size_t CLOUD_RX_QUEUE_CAP = 4;
 
 struct CloudTxMsg {
@@ -324,13 +324,14 @@ const char* sensorTypeStr(const char* devId, bool isSmoke, bool isSvk) {
     return "contact";
 }
 
-bool buildStatusSnapshotJson(uint32_t nowMs, char* out, size_t outCap) {
+bool buildStatusSnapshotJson(uint32_t nowMs, uint8_t selfSlot, char* out, size_t outCap) {
     AlarmStatus ast = {};
     alarmEngineGetStatus(nowMs, &ast);
     const AlarmConfig acfg = alarmEngineGetConfig();
 
     JsonBuf jb = {out, outCap, 0, false};
-    jbRaw(&jb, "{\"ok\":true,\"status\":{\"state\":");
+    jbFmt(&jb, "{\"ok\":true,\"self_slot\":%u,\"self_role\":\"%s\",\"status\":{\"state\":",
+          (unsigned)selfSlot, e2eIsClientAdmin(selfSlot) ? "admin" : "member");
     jbQuoted(&jb, alarmStateName(ast.state));
     jbRaw(&jb, ",\"target_state\":");
     jbQuoted(&jb, alarmStateName(ast.targetState));
@@ -467,6 +468,39 @@ void sendCmdReply(const char* reqId, const char* replyPlainJson) {
     queueTxJson(s_cloud->loopWsJson, strlen(s_cloud->loopWsJson));
 }
 
+void sendCmdReplyForClient(const char* reqId, uint8_t slot, const char* replyPlainJson) {
+    if (!s_cloud || !reqId || !replyPlainJson) return;
+    size_t plainLen = strlen(replyPlainJson);
+    size_t cipherLen = 0;
+    if (!e2eEncryptForClient(slot, reinterpret_cast<const uint8_t*>(replyPlainJson), plainLen,
+                             s_cloud->loopCipher, sizeof(s_cloud->loopCipher), &cipherLen)) {
+        return;
+    }
+    if (!cloudBase64Encode(s_cloud->loopCipher, cipherLen, s_cloud->loopB64, sizeof(s_cloud->loopB64))) {
+        wipeBuf(s_cloud->loopCipher, sizeof(s_cloud->loopCipher));
+        return;
+    }
+    if (cloudBuildCmdReplyJson(reqId, s_cloud->loopB64, s_cloud->loopWsJson, sizeof(s_cloud->loopWsJson))) {
+        queueTxJson(s_cloud->loopWsJson, strlen(s_cloud->loopWsJson));
+    }
+    wipeBuf(s_cloud->loopCipher, sizeof(s_cloud->loopCipher));
+    wipeBuf(s_cloud->loopB64, sizeof(s_cloud->loopB64));
+}
+
+bool normalizeHttpsUrl(char* url, size_t cap) {
+    if (!url || cap < 9) return false;
+    if ((url[0] == 'w' || url[0] == 'W') &&
+        (url[1] == 's' || url[1] == 'S') &&
+        (url[2] == 's' || url[2] == 'S') &&
+        url[3] == ':' && url[4] == '/' && url[5] == '/') {
+        const size_t restLen = strlen(url + 6);
+        if (8U + restLen >= cap) return false;
+        memmove(url + 8, url + 6, restLen + 1);
+        memcpy(url, "https://", 8);
+    }
+    return true;
+}
+
 void handleCloudCommand(const CloudRxCmd& rx) {
     if (!s_cloud) return;
     size_t cipherLen = 0;
@@ -501,11 +535,152 @@ void handleCloudCommand(const CloudRxCmd& rx) {
 
     if (strcmp(cmd.action, "get_status") == 0) {
         wipeBuf(&cmd, sizeof(cmd));
-        if (!buildStatusSnapshotJson(nowMs, reply, CLOUD_STATUS_PLAIN_CAP)) {
+        if (!buildStatusSnapshotJson(nowMs, openedSlot, reply, CLOUD_STATUS_PLAIN_CAP)) {
             sendCmdReply(rx.reqId, "{\"ok\":false,\"error\":\"snapshot_too_large\"}");
             return;
         }
         sendCmdReply(rx.reqId, reply);
+        return;
+    }
+
+    if (strcmp(cmd.action, "list_clients") == 0) {
+        wipeBuf(&cmd, sizeof(cmd));
+        if (!e2eIsClientAdmin(openedSlot)) {
+            sendCmdReply(rx.reqId, "{\"ok\":false,\"error\":\"forbidden\"}");
+            return;
+        }
+        JsonBuf jb = {reply, CLOUD_STATUS_PLAIN_CAP, 0, false};
+        jbFmt(&jb, "{\"ok\":true,\"self_slot\":%u,\"self_role\":\"admin\",\"clients\":[",
+              (unsigned)openedSlot);
+        bool first = true;
+        for (uint8_t s = 1; s <= E2E_MAX_CLIENTS && !jb.overflow; ++s) {
+            char cname[25] = {0};
+            if (!e2eGetClientName(s, cname, sizeof(cname))) continue;
+            if (!first) jbRaw(&jb, ",");
+            first = false;
+            jbFmt(&jb, "{\"slot\":%u,\"name\":", (unsigned)s);
+            jbQuoted(&jb, cname);
+            jbFmt(&jb, ",\"role\":\"%s\"}", e2eIsClientAdmin(s) ? "admin" : "member");
+        }
+        jbRaw(&jb, "]}");
+        if (jb.overflow) {
+            sendCmdReply(rx.reqId, "{\"ok\":false,\"error\":\"snapshot_too_large\"}");
+            return;
+        }
+        sendCmdReply(rx.reqId, reply);
+        return;
+    }
+
+    if (strcmp(cmd.action, "invite_client") == 0) {
+        char nameBuf[25];
+        char roleBuf[12];
+        copyBounded(nameBuf, sizeof(nameBuf), cmd.name);
+        copyBounded(roleBuf, sizeof(roleBuf), cmd.role);
+        wipeBuf(&cmd, sizeof(cmd));
+
+        if (!e2eIsClientAdmin(openedSlot)) {
+            sendCmdReply(rx.reqId, "{\"ok\":false,\"error\":\"forbidden\"}");
+            return;
+        }
+        bool nameOk = (nameBuf[0] != '\0');
+        for (size_t i = 0; nameOk && nameBuf[i] != '\0'; ++i) {
+            const unsigned char ch = static_cast<unsigned char>(nameBuf[i]);
+            if (ch < 0x20U || ch > 0x7EU) nameOk = false;
+        }
+        if (!nameOk) {
+            sendCmdReply(rx.reqId, "{\"ok\":false,\"error\":\"invalid_name\"}");
+            return;
+        }
+
+        const E2eClientRole role = (strcmp(roleBuf, "admin") == 0) ? E2E_ROLE_ADMIN : E2E_ROLE_MEMBER;
+        char cloudUrl[CLOUD_MAX_URL_LEN + 4] = {0};
+        if (s_cloud->lock && xSemaphoreTake(s_cloud->lock, pdMS_TO_TICKS(50)) == pdTRUE) {
+            copyBounded(cloudUrl, sizeof(cloudUrl), s_cloud->cfg.url);
+            xSemaphoreGive(s_cloud->lock);
+        }
+        if (cloudUrl[0] == '\0' || !normalizeHttpsUrl(cloudUrl, sizeof(cloudUrl))) {
+            sendCmdReply(rx.reqId, "{\"ok\":false,\"error\":\"cloud_not_configured\"}");
+            return;
+        }
+
+        uint8_t newSlot = 0;
+        char tokHex[33] = {0};
+        if (!e2eStartPairing(nowMs, nameBuf, &newSlot, tokHex, sizeof(tokHex), role)) {
+            wipeBuf(tokHex, sizeof(tokHex));
+            sendCmdReply(rx.reqId, "{\"ok\":false,\"error\":\"slots_full\"}");
+            return;
+        }
+
+        char qrBuf[512] = {0};
+        if (!e2eBuildPairingPayload(cloudUrl, qrBuf, sizeof(qrBuf))) {
+            e2eCancelPairing();
+            wipeBuf(tokHex, sizeof(tokHex));
+            wipeBuf(qrBuf, sizeof(qrBuf));
+            sendCmdReply(rx.reqId, "{\"ok\":false,\"error\":\"internal_error\"}");
+            return;
+        }
+
+        const int rn = snprintf(reply, CLOUD_PLAIN_CAP,
+                                "{\"ok\":true,\"slot\":%u,\"role\":\"%s\",\"qr_payload\":%s}",
+                                (unsigned)newSlot,
+                                (role == E2E_ROLE_ADMIN) ? "admin" : "member",
+                                qrBuf);
+        wipeBuf(qrBuf, sizeof(qrBuf));
+        if (rn < 0 || static_cast<size_t>(rn) >= CLOUD_PLAIN_CAP) {
+            e2eCancelPairing();
+            wipeBuf(tokHex, sizeof(tokHex));
+            wipeBuf(s_cloud->loopPlain, sizeof(s_cloud->loopPlain));
+            sendCmdReply(rx.reqId, "{\"ok\":false,\"error\":\"internal_error\"}");
+            return;
+        }
+
+        cloudClientNotifyPairingOpen(newSlot, tokHex);
+        wipeBuf(tokHex, sizeof(tokHex));
+        sendCmdReply(rx.reqId, reply);
+        wipeBuf(s_cloud->loopPlain, sizeof(s_cloud->loopPlain));
+        wipeBuf(s_cloud->loopCipher, sizeof(s_cloud->loopCipher));
+        wipeBuf(s_cloud->loopB64, sizeof(s_cloud->loopB64));
+        return;
+    }
+
+    if (strcmp(cmd.action, "revoke_client") == 0) {
+        const uint8_t targetSlot = cmd.slot;
+        wipeBuf(&cmd, sizeof(cmd));
+        if (!e2eIsClientAdmin(openedSlot)) {
+            sendCmdReply(rx.reqId, "{\"ok\":false,\"error\":\"forbidden\"}");
+            return;
+        }
+        if (targetSlot < 1U || targetSlot > E2E_MAX_CLIENTS) {
+            sendCmdReply(rx.reqId, "{\"ok\":false,\"error\":\"invalid_slot\"}");
+            return;
+        }
+        if (targetSlot == openedSlot) {
+            sendCmdReply(rx.reqId, "{\"ok\":false,\"error\":\"cannot_revoke_self\"}");
+            return;
+        }
+        if (!e2eRevokeClient(targetSlot)) {
+            sendCmdReply(rx.reqId, "{\"ok\":false,\"error\":\"not_found\"}");
+            return;
+        }
+        cloudClientNotifyRevoke(targetSlot);
+        cloudClientBroadcastRekey(openedSlot);
+
+        char gkHex[65] = {0};
+        if (!e2eGetGroupKeyHex(gkHex)) {
+            sendCmdReplyForClient(rx.reqId, openedSlot, "{\"ok\":false,\"error\":\"internal_error\"}");
+            return;
+        }
+        const int rn = snprintf(reply, CLOUD_PLAIN_CAP,
+                                "{\"ok\":true,\"revoked_slot\":%u,\"group_key\":\"%s\"}",
+                                (unsigned)targetSlot, gkHex);
+        wipeBuf(gkHex, sizeof(gkHex));
+        if (rn < 0 || static_cast<size_t>(rn) >= CLOUD_PLAIN_CAP) {
+            wipeBuf(s_cloud->loopPlain, sizeof(s_cloud->loopPlain));
+            sendCmdReplyForClient(rx.reqId, openedSlot, "{\"ok\":false,\"error\":\"internal_error\"}");
+            return;
+        }
+        sendCmdReplyForClient(rx.reqId, openedSlot, reply);
+        wipeBuf(s_cloud->loopPlain, sizeof(s_cloud->loopPlain));
         return;
     }
 
@@ -1317,6 +1492,49 @@ void cloudClientNotifyRevoke(uint8_t slot) {
     }
 #else
     (void)slot;
+#endif
+}
+
+void cloudClientBroadcastRekey(uint8_t skipSlot) {
+#ifdef ENABLE_CLOUD_WSS
+    if (!s_cloud || !s_cloud->initialized || !s_cloud->cfg.enabled || s_cloud->cfg.url[0] == '\0') {
+        return;
+    }
+    char gkHex[65] = {0};
+    if (!e2eGetGroupKeyHex(gkHex)) return;
+
+    char rekeyJson[112] = {0};
+    const int rn = snprintf(rekeyJson, sizeof(rekeyJson),
+                            "{\"type\":\"rekey\",\"group_key\":\"%s\"}", gkHex);
+    wipeBuf(gkHex, sizeof(gkHex));
+    if (rn <= 0 || static_cast<size_t>(rn) >= sizeof(rekeyJson)) {
+        wipeBuf(rekeyJson, sizeof(rekeyJson));
+        return;
+    }
+
+    for (uint8_t s = 1; s <= E2E_MAX_CLIENTS; ++s) {
+        if (s == skipSlot || !e2eGetClientName(s, nullptr, 0)) continue;
+        size_t cipherLen = 0;
+        if (!e2eEncryptForClient(s, reinterpret_cast<const uint8_t*>(rekeyJson),
+                                 static_cast<size_t>(rn),
+                                 s_cloud->loopCipher, sizeof(s_cloud->loopCipher), &cipherLen)) {
+            continue;
+        }
+        if (!cloudBase64Encode(s_cloud->loopCipher, cipherLen,
+                               s_cloud->loopB64, sizeof(s_cloud->loopB64))) {
+            continue;
+        }
+        if (cloudBuildPushJson("info", s_cloud->loopB64, nullptr,
+                               s_cloud->loopWsJson, sizeof(s_cloud->loopWsJson), s)) {
+            queueTxJson(s_cloud->loopWsJson, strlen(s_cloud->loopWsJson));
+        }
+    }
+
+    wipeBuf(rekeyJson, sizeof(rekeyJson));
+    wipeBuf(s_cloud->loopCipher, sizeof(s_cloud->loopCipher));
+    wipeBuf(s_cloud->loopB64, sizeof(s_cloud->loopB64));
+#else
+    (void)skipSlot;
 #endif
 }
 

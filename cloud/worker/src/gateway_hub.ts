@@ -283,6 +283,29 @@ export class GatewayHub {
       const payloadB64 = typeof msg.payload_b64 === "string" ? msg.payload_b64 : "";
       if (!isValidBase64(payloadB64, MAX_PUSH_B64_LEN)) return;
 
+      if (msg.target_slot !== undefined) {
+        if (!isValidSlot(msg.target_slot)) return;
+        const client = await this.state.storage.get<PairedClient>(clientKey(msg.target_slot));
+        const fcm = this.getFcm();
+        if (!client || !client.fcmToken || !fcm) return;
+        const data: Record<string, string> = {
+          kind: "e2e_rekey",
+          urgency: "info",
+          payload_b64: payloadB64,
+          ts: String(Math.floor(this.nowFn() / 1000)),
+        };
+        try {
+          const res = await fcm.sendDataMessage(client.fcmToken, data, "info");
+          if (!res.ok && res.unregistered) {
+            client.fcmToken = "";
+            await this.state.storage.put(clientKey(msg.target_slot), client);
+          }
+        } catch {
+          // Non-fatal; gateway reconnect or next rekey can retry.
+        }
+        return;
+      }
+
       const data: Record<string, string> = {
         kind: "e2e_event",
         urgency,

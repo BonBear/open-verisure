@@ -11,6 +11,7 @@ import com.openverisure.alarm.crypto.KeyStoreManager
 import com.openverisure.alarm.model.AlarmEventItem
 import com.openverisure.alarm.model.AlarmModels
 import com.openverisure.alarm.model.AlarmModels.optNonNullString
+import com.openverisure.alarm.model.PairedClientItem
 import com.openverisure.alarm.model.SensorDeviceItem
 import com.openverisure.alarm.network.CloudRelayClient
 import kotlinx.coroutines.Dispatchers
@@ -36,6 +37,11 @@ data class AlarmUiState(
     val appLockBiometric: Boolean = false,
     val alarmSoundName: String = "Default alarm sound",
     val alarmVolumePct: Int = 100,
+    val isAdmin: Boolean = false,
+    val pairedClients: List<PairedClientItem> = emptyList(),
+    val inviteQrJson: String? = null,
+    val inviteSlot: Int = 0,
+    val inviteRole: String = "member",
     val busy: Boolean = false,
     val error: String? = null
 )
@@ -56,6 +62,7 @@ class AlarmViewModel(application: Application) : AndroidViewModel(application) {
                 isPaired = true,
                 gatewayIdShort = paired.gatewayIdHex.take(8),
                 clientSlot = paired.slot,
+                isAdmin = paired.slot == 1,
                 lanHost = keyStore.getLocalLanHost(),
                 appLockPinSet = hasPin,
                 appLockBiometric = hasBio,
@@ -141,9 +148,15 @@ class AlarmViewModel(application: Application) : AndroidViewModel(application) {
                         isPaired = true,
                         gatewayIdShort = payload.gatewayIdHex.take(8),
                         clientSlot = payload.slot,
+                        isAdmin = payload.slot == 1,
                         busy = false,
                         statusMessage = "Paired on slot ${payload.slot}"
                     )
+                }
+                // Immediately send an encrypted get_status so the gateway confirms the pending
+                // pairing slot via zero-trust clientKey authentication within the 2-min window.
+                if (payload.cloudUrl.isNotEmpty()) {
+                    refreshSnapshot()
                 }
             } catch (e: Exception) {
                 _ui.update { it.copy(busy = false, error = e.message ?: "Pairing failed") }
@@ -177,6 +190,7 @@ class AlarmViewModel(application: Application) : AndroidViewModel(application) {
                         busy = false,
                         alarmState = snap.state,
                         remainingSec = snap.remainingSec,
+                        isAdmin = snap.selfRole == "admin",
                         events = snap.events,
                         devices = snap.devices,
                         statusMessage = "Synced (${snap.mode} mode)"
@@ -248,6 +262,132 @@ class AlarmViewModel(application: Application) : AndroidViewModel(application) {
 
     companion object {
         private const val MAX_CACHED_BITMAPS = 8
+    }
+
+    fun loadPairedClients() {
+        val paired = keyStore.loadPairing() ?: return
+        if (paired.cloudUrl.isEmpty()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            _ui.update { it.copy(busy = true, error = null) }
+            try {
+                val reply = CloudRelayClient(paired.cloudUrl).sendEncryptedCommand(
+                    keyStore,
+                    paired,
+                    JSONObject().put("action", "list_clients")
+                )
+                if (!reply.optBoolean("ok", true)) {
+                    val errMsg = reply.optNonNullString("error", "Failed to load users")
+                    _ui.update { it.copy(busy = false, error = errMsg) }
+                    return@launch
+                }
+                val clients = AlarmModels.parseClientsList(reply)
+                _ui.update {
+                    it.copy(
+                        busy = false,
+                        pairedClients = clients,
+                        isAdmin = reply.optNonNullString("self_role", "admin") == "admin",
+                        statusMessage = "Loaded ${clients.size} paired user(s)"
+                    )
+                }
+            } catch (e: Exception) {
+                _ui.update { it.copy(busy = false, error = e.message ?: "Failed to load users") }
+            }
+        }
+    }
+
+    fun inviteClient(name: String, asAdmin: Boolean) {
+        val cleanName = name.trim()
+        if (cleanName.isEmpty() || cleanName.length > 24) {
+            _ui.update { it.copy(error = "User name must be 1–24 characters") }
+            return
+        }
+        val paired = keyStore.loadPairing() ?: return
+        if (paired.cloudUrl.isEmpty()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            _ui.update { it.copy(busy = true, error = null) }
+            try {
+                val roleStr = if (asAdmin) "admin" else "member"
+                val cmd = JSONObject()
+                    .put("action", "invite_client")
+                    .put("name", cleanName)
+                    .put("role", roleStr)
+                val reply = CloudRelayClient(paired.cloudUrl).sendEncryptedCommand(keyStore, paired, cmd)
+                if (!reply.optBoolean("ok", false)) {
+                    val errMsg = reply.optNonNullString("error", "Invite rejected")
+                    _ui.update { it.copy(busy = false, error = errMsg) }
+                    return@launch
+                }
+                val qrObj = reply.optJSONObject("qr_payload")
+                val qrStr = qrObj?.toString()
+                    ?: throw IllegalStateException("Gateway did not return qr_payload")
+                val slot = reply.optInt("slot", 0)
+                _ui.update {
+                    it.copy(
+                        busy = false,
+                        inviteQrJson = qrStr,
+                        inviteSlot = slot,
+                        inviteRole = reply.optNonNullString("role", roleStr),
+                        statusMessage = "Invite QR ready for slot $slot (valid 2 min)"
+                    )
+                }
+            } catch (e: Exception) {
+                _ui.update { it.copy(busy = false, error = e.message ?: "Invite failed") }
+            }
+        }
+    }
+
+    fun revokeClient(slot: Int) {
+        val paired = keyStore.loadPairing() ?: return
+        if (paired.cloudUrl.isEmpty()) return
+        if (slot == paired.slot) {
+            _ui.update { it.copy(error = "Cannot revoke your own phone from the app") }
+            return
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            _ui.update { it.copy(busy = true, error = null) }
+            try {
+                val cmd = JSONObject()
+                    .put("action", "revoke_client")
+                    .put("slot", slot)
+                // Gateway rotates groupKey before replying and seals the revoke reply
+                // with this Admin phone's individual clientKey (containing the new group_key).
+                val reply = CloudRelayClient(paired.cloudUrl).sendEncryptedCommand(
+                    keyStore,
+                    paired,
+                    cmd,
+                    decryptWithClientKey = true
+                )
+                if (!reply.optBoolean("ok", false)) {
+                    val errMsg = reply.optNonNullString("error", "Revoke rejected")
+                    _ui.update { it.copy(busy = false, error = errMsg) }
+                    return@launch
+                }
+                val newKeyHex = reply.optNonNullString("group_key", "").trim()
+                if (newKeyHex.length == 64) {
+                    val newKeyBytes = E2eCrypto.hexToBytes(newKeyHex)
+                    try {
+                        if (newKeyBytes.size == 32) {
+                            keyStore.updateGroupKey(newKeyBytes)
+                        }
+                    } finally {
+                        newKeyBytes.fill(0)
+                    }
+                }
+                _ui.update {
+                    it.copy(
+                        busy = false,
+                        pairedClients = it.pairedClients.filterNot { c -> c.slot == slot },
+                        statusMessage = "Removed phone #$slot & rotated group key"
+                    )
+                }
+            } catch (e: Exception) {
+                _ui.update { it.copy(busy = false, error = e.message ?: "Revoke failed") }
+            }
+        }
+    }
+
+    fun clearInviteQr() {
+        _ui.update { it.copy(inviteQrJson = null, inviteSlot = 0) }
     }
 
     fun triggerLocalAlarmTest() {

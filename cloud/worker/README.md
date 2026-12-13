@@ -16,6 +16,10 @@ Zero-knowledge HTTPS/WSS relay and Firebase Cloud Messaging (FCM v1) push bridge
   (`OFFLINE_TIMEOUT_MS`, default 3 minutes). If the gateway stops heartbeating (power cut or
   cut internet), the Durable Object pushes a high-priority `gateway_offline` FCM alert to all
   paired phones.
+- **Targeted Rekey Routing:** Outbound gateway `push` frames with an optional `target_slot`
+  (`1..8`) are delivered exclusively to that slot's FCM token (`kind: "e2e_rekey"`), enabling
+  per-client `clientKey`-sealed `groupKey` rotation after a revocation without leaking ciphertext
+  to other slots.
 
 ## Local Tests
 

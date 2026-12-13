@@ -22,7 +22,8 @@ Native Android client for the OpenVerisure standalone gateway (`868Receiver` + `
   - **Alarm:** Arm Home / Arm Away / Disarm / Silence Siren with PIN input, countdown, and LAN status.
   - **Events:** Chronological event timeline with on-demand decryption and display of `MD_CAM` JPEGs (also displayed directly on `AlarmFullScreenActivity` when triggered).
   - **Devices:** Discovered sensors (`GW-MC-SHOCK`, `MD_CAM`, `GW-SI`, `GW-SD3`, `GW-SVK`) with battery %, RSSI, zone badge, and quick **Request Picture** / **Chirp Test** actions.
-  - **Setup:** Guided critical-permission checklist (`POST_NOTIFICATIONS`, `USE_FULL_SCREEN_INTENT`, `Bypass DND`, `Ignore Battery Optimizations`), **Test Breakthrough Alarm Sound**, and CameraX + ML Kit **QR Code Scanner** (with manual JSON paste fallback).
+  - **Setup:** Guided critical-permission checklist (`POST_NOTIFICATIONS`, `USE_FULL_SCREEN_INTENT`, `Bypass DND`, `Ignore Battery Optimizations`), **Users & Paired Phones** (Admin-only: list paired phones, mobile-to-mobile QR invitations protected by `FLAG_SECURE`, and one-tap revocation with automatic `groupKey` rotation), **App Lock** (PIN + Biometric), **Alarm Sound & Volume**, **Test Breakthrough Alarm Sound**, and CameraX + ML Kit **QR Code Scanner** (with manual JSON paste fallback).
+  - **Seamless `groupKey` Rekey:** When an Admin revokes a lost phone, the gateway seals the new `groupKey` individually with each remaining phone's `clientKey` (delivered silently via `e2e_rekey` FCM push or unicast reply) so family members never need to re-pair.
 - **Local LAN Discovery (`network/LocalLanDiscovery.kt`):** Discovers `verisure-gateway.local`
   via Android NSD (mDNS).
 

@@ -687,7 +687,8 @@ bool cloudBuildPushJson(const char* urgency,
                         const char* payloadB64,
                         const char* imageId,
                         char* out,
-                        size_t outCap) {
+                        size_t outCap,
+                        uint8_t targetSlot) {
     if (!out || outCap == 0 || !urgency || !payloadB64 || payloadB64[0] == '\0') return false;
     if (strcmp(urgency, "alarm") != 0 && strcmp(urgency, "info") != 0) return false;
 
@@ -701,6 +702,13 @@ bool cloudBuildPushJson(const char* urgency,
     if (imageId && imageId[0] != '\0') {
         if (!appendRaw(out, outCap, &pos, ",\"image_id\":") ||
             !appendJsonQuoted(out, outCap, &pos, imageId)) {
+            return false;
+        }
+    }
+    if (targetSlot >= 1U && targetSlot <= 8U) {
+        char slotFrag[20];
+        snprintf(slotFrag, sizeof(slotFrag), ",\"target_slot\":%u", (unsigned)targetSlot);
+        if (!appendRaw(out, outCap, &pos, slotFrag)) {
             return false;
         }
     }
@@ -814,6 +822,12 @@ bool cloudParseE2eCommand(const char* json, size_t jsonLen, CloudE2eCommand* out
     }
     cloudJsonExtractString(json, jsonLen, "pin", outCmd->pin, sizeof(outCmd->pin));
     cloudJsonExtractString(json, jsonLen, "device_id", outCmd->deviceId, sizeof(outCmd->deviceId));
+    cloudJsonExtractString(json, jsonLen, "name", outCmd->name, sizeof(outCmd->name));
+    cloudJsonExtractString(json, jsonLen, "role", outCmd->role, sizeof(outCmd->role));
+    uint64_t slotVal = 0;
+    if (cloudJsonExtractUint(json, jsonLen, "slot", &slotVal) && slotVal >= 1ULL && slotVal <= 8ULL) {
+        outCmd->slot = static_cast<uint8_t>(slotVal);
+    }
     return true;
 }
 
