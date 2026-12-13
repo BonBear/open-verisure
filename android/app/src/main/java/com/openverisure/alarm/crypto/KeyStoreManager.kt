@@ -86,6 +86,12 @@ class KeyStoreManager private constructor(context: Context) {
         true
     }
 
+    /** Atomically replace `groupKey` after a gateway-authenticated seamless rekey. */
+    fun updateGroupKey(newGroupKey: ByteArray): Boolean = synchronized(seqLock) {
+        if (newGroupKey.size != 32 || !isPaired()) return@synchronized false
+        prefs.edit().putString(KEY_GROUP_KEY, E2eCrypto.bytesToHex(newGroupKey)).commit()
+    }
+
     fun saveLocalLanHost(host: String) {
         prefs.edit().putString(KEY_LAN_HOST, host).apply()
     }

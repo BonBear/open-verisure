@@ -64,5 +64,33 @@ class AlarmModelsTest {
         assertEquals(1, snap.devices.size)
         assertEquals("DEV00001", snap.devices[0].name)
         assertEquals("perimeter", snap.devices[0].zone)
+        assertEquals("member", snap.selfRole)
+    }
+
+    @Test
+    fun parseClientsListAndSelfRole() {
+        val snap = AlarmModels.parseSnapshot(JSONObject("""{"self_role":"ADMIN","status":{"state":"armed_home"}}"""))
+        assertEquals("admin", snap.selfRole)
+
+        val clientsJson = JSONObject(
+            """
+            {
+              "ok": true,
+              "clients": [
+                {"slot": 1, "name": "Bjorn", "role": "ADMIN"},
+                {"slot": 2, "name": "Anna", "role": "member"},
+                {"slot": 0, "name": "InvalidLow", "role": "member"},
+                {"slot": 9, "name": "InvalidHigh", "role": "admin"}
+              ]
+            }
+            """.trimIndent()
+        )
+        val clients = AlarmModels.parseClientsList(clientsJson)
+        assertEquals(2, clients.size)
+        assertEquals(1, clients[0].slot)
+        assertEquals("Bjorn", clients[0].name)
+        assertEquals("admin", clients[0].role)
+        assertEquals(2, clients[1].slot)
+        assertEquals("member", clients[1].role)
     }
 }

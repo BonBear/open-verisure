@@ -39,4 +39,5 @@ void cloudClientNotifyAlarm(const AlarmStatus& st, const char* detail, bool isAl
 void cloudClientNotifyImage(const char* deviceId, const uint8_t* jpeg, size_t len);
 void cloudClientNotifyPairingOpen(uint8_t slot, const char* pairingTokenHex);
 void cloudClientNotifyRevoke(uint8_t slot);
+void cloudClientBroadcastRekey(uint8_t skipSlot = 0);
 

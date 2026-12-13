@@ -578,3 +578,63 @@ test("GatewayHub isolates FCM throws across clients and retries offline watchdog
   await hub.alarm();
   assert.deepEqual(deliveredTokens, ["fcm-token-client-2"]);
 });
+
+/* ---- 7. Targeted Slot Push (e2e_rekey) ---- */
+
+test("GatewayHub delivers targeted target_slot push only to that client slot as e2e_rekey", async () => {
+  const { state, fcm, hub } = makeHub();
+  const gwWs = new MockWebSocket();
+  state.acceptWebSocket(gwWs);
+  await hub.webSocketMessage(gwWs as unknown as WebSocket, JSON.stringify({ type: "ping" }));
+
+  // Pair two clients: slot 1 and slot 2
+  for (const [slot, fcmTok] of [
+    [1, "fcm-slot-1"],
+    [2, "fcm-slot-2"],
+  ] as const) {
+    const pt = `${slot}`.repeat(32);
+    await hub.webSocketMessage(
+      gwWs as unknown as WebSocket,
+      JSON.stringify({ type: "pairing_open", slot, token_hash: await sha256Hex(pt), ttl_sec: 120 })
+    );
+    const r = await hub.fetch(
+      new Request("https://relay.test/pair", {
+        method: "POST",
+        body: JSON.stringify({
+          slot,
+          pairing_token: pt,
+          client_secret: `${slot}`.repeat(48),
+          fcm_token: fcmTok,
+        }),
+      })
+    );
+    assert.equal(r.status, 200);
+  }
+
+  // Targeted push for slot 2 only -> delivered exclusively to fcm-slot-2 with kind=e2e_rekey
+  await hub.webSocketMessage(
+    gwWs as unknown as WebSocket,
+    JSON.stringify({
+      type: "push",
+      urgency: "alarm",
+      payload_b64: "UkVLRVlfUEFZTE9BRA==",
+      target_slot: 2,
+    })
+  );
+  assert.equal(fcm.calls.length, 1);
+  assert.equal(fcm.calls[0]!.token, "fcm-slot-2");
+  assert.equal(fcm.calls[0]!.urgency, "info");
+  assert.equal(fcm.calls[0]!.data.kind, "e2e_rekey");
+  assert.equal(fcm.calls[0]!.data.payload_b64, "UkVLRVlfUEFZTE9BRA==");
+
+  // Invalid target_slot values must be dropped silently
+  await hub.webSocketMessage(
+    gwWs as unknown as WebSocket,
+    JSON.stringify({ type: "push", urgency: "info", payload_b64: "AAAA", target_slot: 0 })
+  );
+  await hub.webSocketMessage(
+    gwWs as unknown as WebSocket,
+    JSON.stringify({ type: "push", urgency: "info", payload_b64: "AAAA", target_slot: 9 })
+  );
+  assert.equal(fcm.calls.length, 1);
+});

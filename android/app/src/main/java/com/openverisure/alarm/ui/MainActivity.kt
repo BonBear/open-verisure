@@ -65,6 +65,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -167,6 +168,10 @@ class MainActivity : FragmentActivity() {
         setContent {
             NordicShieldTheme {
                 val state by vm.ui.collectAsState()
+                LaunchedEffect(state.appLockPinSet, state.appLockBiometric, state.inviteQrJson) {
+                    val keepSecure = state.appLockPinSet || state.appLockBiometric || state.inviteQrJson != null
+                    applySecureWindowFlag(keepSecure)
+                }
                 if (isAppLocked) {
                     AppLockScreen(
                         hasPin = state.appLockPinSet,
@@ -225,7 +230,11 @@ class MainActivity : FragmentActivity() {
                                 notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                             }
                         },
-                        onTestAlarmSound = { vm.triggerLocalAlarmTest() }
+                        onTestAlarmSound = { vm.triggerLocalAlarmTest() },
+                        onRefreshClients = { vm.loadPairedClients() },
+                        onInviteClient = { name, asAdmin -> vm.inviteClient(name, asAdmin) },
+                        onRevokeClient = { slot -> vm.revokeClient(slot) },
+                        onDismissInviteQr = { vm.clearInviteQr() }
                     )
                 }
             }
@@ -379,7 +388,11 @@ private fun AppScaffold(
     onPickAlarmSound: () -> Unit,
     onSetAlarmVolume: (Int) -> Unit,
     onRequestPostNotifications: () -> Unit,
-    onTestAlarmSound: () -> Unit
+    onTestAlarmSound: () -> Unit,
+    onRefreshClients: () -> Unit,
+    onInviteClient: (String, Boolean) -> Unit,
+    onRevokeClient: (Int) -> Unit,
+    onDismissInviteQr: () -> Unit
 ) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
 
@@ -450,7 +463,11 @@ private fun AppScaffold(
                     onPickAlarmSound = onPickAlarmSound,
                     onSetAlarmVolume = onSetAlarmVolume,
                     onRequestPostNotifications = onRequestPostNotifications,
-                    onTestAlarmSound = onTestAlarmSound
+                    onTestAlarmSound = onTestAlarmSound,
+                    onRefreshClients = onRefreshClients,
+                    onInviteClient = onInviteClient,
+                    onRevokeClient = onRevokeClient,
+                    onDismissInviteQr = onDismissInviteQr
                 )
             }
         }
@@ -751,7 +768,11 @@ private fun SetupTab(
     onPickAlarmSound: () -> Unit,
     onSetAlarmVolume: (Int) -> Unit,
     onRequestPostNotifications: () -> Unit,
-    onTestAlarmSound: () -> Unit
+    onTestAlarmSound: () -> Unit,
+    onRefreshClients: () -> Unit,
+    onInviteClient: (String, Boolean) -> Unit,
+    onRevokeClient: (Int) -> Unit,
+    onDismissInviteQr: () -> Unit
 ) {
     var rawJson by remember { mutableStateOf("") }
     var showSetPinSheet by rememberSaveable { mutableStateOf(false) }
@@ -777,6 +798,20 @@ private fun SetupTab(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         OnboardingPermissionsScreen(onRequestPostNotifications, onTestAlarmSound)
+        if (state.isPaired && state.isAdmin) {
+            UsersManagementCard(
+                clients = state.pairedClients,
+                selfSlot = state.clientSlot,
+                busy = state.busy,
+                inviteQrJson = state.inviteQrJson,
+                inviteSlot = state.inviteSlot,
+                inviteRole = state.inviteRole,
+                onRefreshClients = onRefreshClients,
+                onInviteClient = onInviteClient,
+                onRevokeClient = onRevokeClient,
+                onDismissInviteQr = onDismissInviteQr
+            )
+        }
         HorizontalDivider(
             modifier = Modifier.padding(horizontal = 16.dp),
             color = NordicColors.BorderSubtle

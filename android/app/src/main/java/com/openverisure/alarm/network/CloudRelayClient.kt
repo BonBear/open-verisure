@@ -79,7 +79,8 @@ class CloudRelayClient(baseUrl: String) {
     fun sendEncryptedCommand(
         ks: KeyStoreManager,
         paired: KeyStoreManager.PairedGateway,
-        commandJson: JSONObject
+        commandJson: JSONObject,
+        decryptWithClientKey: Boolean = false
     ): JSONObject {
         val gwIdBytes = E2eCrypto.hexToBytes(paired.gatewayIdHex)
         val seq = ks.nextTxSeq()
@@ -110,15 +111,19 @@ class CloudRelayClient(baseUrl: String) {
             val replyB64 = respJson.getString("payload_b64")
             val replyRaw = Base64.decode(replyB64, Base64.DEFAULT)
             val opened = E2eCrypto.open(
-                key = paired.groupKey,
+                key = if (decryptWithClientKey) paired.clientKey else paired.groupKey,
                 gatewayId = gwIdBytes,
                 expectedDirection = E2eCrypto.DIR_GW_TO_APP,
                 packet = replyRaw
             )
-            if (!ks.acceptGwRxSeq(opened.seq)) {
-                throw SecurityException("Replayed gateway reply")
+            try {
+                if (!ks.acceptGwRxSeq(opened.seq)) {
+                    throw SecurityException("Replayed gateway reply")
+                }
+                return JSONObject(String(opened.plaintext, Charsets.UTF_8))
+            } finally {
+                opened.plaintext.fill(0)
             }
-            return JSONObject(String(opened.plaintext, Charsets.UTF_8))
         }
     }
 

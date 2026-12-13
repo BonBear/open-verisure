@@ -1252,7 +1252,9 @@ static void handleApiE2eStatus() {
         if (!e2eGetClientName(slot, cname, sizeof(cname))) continue;
         if (!first) json += ",";
         first = false;
-        json += "{\"slot\":" + String((unsigned)slot) + ",\"name\":\"" + jsonEscape(cname) + "\"}";
+        json += "{\"slot\":" + String((unsigned)slot) +
+                ",\"name\":\"" + jsonEscape(cname) + "\"" +
+                ",\"role\":\"" + String(e2eIsClientAdmin(slot) ? "admin" : "member") + "\"}";
     }
     json += "],\"pairing_active\":" + String(pairingActive ? "true" : "false") + "}";
     s_server.send(200, "application/json", json);
@@ -1274,7 +1276,16 @@ static void handleApiE2ePair() {
     String cloudUrl = jsonGetString(body, "cloud_url");
     if (cloudUrl.length() == 0) {
         CloudConfig ccfg = cloudClientGetConfig();
-        if (ccfg.url[0] != '\0') cloudUrl = String(ccfg.url);
+        if (ccfg.url[0] != '\0') {
+            if ((ccfg.url[0] == 'w' || ccfg.url[0] == 'W') &&
+                (ccfg.url[1] == 's' || ccfg.url[1] == 'S') &&
+                (ccfg.url[2] == 's' || ccfg.url[2] == 'S') &&
+                ccfg.url[3] == ':' && ccfg.url[4] == '/' && ccfg.url[5] == '/') {
+                cloudUrl = String("https://") + String(ccfg.url + 6);
+            } else {
+                cloudUrl = String(ccfg.url);
+            }
+        }
         wpWipe(&ccfg, sizeof(ccfg));
     }
     if (cloudUrl.length() == 0 || cloudUrl.length() > 200 || !cloudUrl.startsWith("https://")) {
@@ -1340,6 +1351,7 @@ static void handleApiE2eRevoke() {
         return;
     }
     cloudClientNotifyRevoke((uint8_t)slot);
+    cloudClientBroadcastRekey();
     s_server.send(200, "application/json", "{\"ok\":true}");
 }
 

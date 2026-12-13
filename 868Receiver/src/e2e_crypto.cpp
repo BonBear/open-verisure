@@ -20,7 +20,8 @@
 namespace {
 
 constexpr const char* NVS_NS = "e2e";
-constexpr size_t CLIENT_BLOB_LEN = 66; // 1 active + 25 name + 8 lastRxSeq BE + 32 clientKey
+constexpr size_t CLIENT_BLOB_LEN_V1 = 66; // 1 active + 25 name + 8 lastRxSeq BE + 32 clientKey
+constexpr size_t CLIENT_BLOB_LEN = 67;    // v1 + 1 role
 constexpr uint64_t SEQ_BLOCK_STEP = 64ULL;
 
 struct E2eClientSlot {
@@ -28,6 +29,7 @@ struct E2eClientSlot {
     char name[25];
     uint64_t lastRxSeq;
     uint8_t clientKey[32];
+    E2eClientRole role;
 };
 
 struct E2eState {
@@ -44,6 +46,7 @@ struct E2eState {
     uint8_t pairingToken[16];
     uint8_t pairingClientKey[32];
     uint32_t pairingStartMs;
+    E2eClientRole pairingRole;
 };
 
 // Single 4-byte pointer in .dram0.bss; allocated once in e2eCryptoInit().
@@ -156,6 +159,7 @@ void nvsSaveClient(uint8_t slot, const E2eClientSlot& c) {
     memcpy(blob + 1, c.name, 25);
     writeU64BE(blob + 26, c.lastRxSeq);
     memcpy(blob + 34, c.clientKey, 32);
+    blob[66] = static_cast<uint8_t>(c.role);
     Preferences prefs;
     if (prefs.begin(NVS_NS, false)) {
         prefs.putBytes(key, blob, sizeof(blob));
@@ -195,13 +199,21 @@ void loadOrCreateIdentityAndKeys() {
             char key[16];
             makeClientKey(slot, key);
             uint8_t blob[CLIENT_BLOB_LEN];
-            if (prefs.getBytes(key, blob, sizeof(blob)) == sizeof(blob) && blob[0] == 1U) {
+            const size_t got = prefs.getBytes(key, blob, sizeof(blob));
+            if ((got == CLIENT_BLOB_LEN || got == CLIENT_BLOB_LEN_V1) && blob[0] == 1U) {
                 E2eClientSlot& c = s_e2e->clients[slot - 1];
                 c.active = true;
                 memcpy(c.name, blob + 1, 25);
                 c.name[24] = '\0';
                 c.lastRxSeq = readU64BE(blob + 26);
                 memcpy(c.clientKey, blob + 34, 32);
+                if (got == CLIENT_BLOB_LEN) {
+                    c.role = (blob[66] == static_cast<uint8_t>(E2E_ROLE_ADMIN))
+                                 ? E2E_ROLE_ADMIN
+                                 : E2E_ROLE_MEMBER;
+                } else {
+                    c.role = (slot == 1) ? E2E_ROLE_ADMIN : E2E_ROLE_MEMBER;
+                }
             }
             wipeBuffer(blob, sizeof(blob));
         }
@@ -393,6 +405,26 @@ bool e2eEncryptFromGateway(const uint8_t* plain, size_t plainLen,
                    plain, plainLen, outBuf, outCap, outLen);
 }
 
+bool e2eEncryptForClient(uint8_t slot, const uint8_t* plain, size_t plainLen,
+                         uint8_t* outBuf, size_t outCap, size_t* outLen) {
+    if (!s_e2e || slot < 1 || slot > E2E_MAX_CLIENTS) return false;
+    const E2eClientSlot& c = s_e2e->clients[slot - 1];
+    if (!c.active) return false;
+    if (s_e2e->txSeq == UINT64_MAX) return false;
+    const uint64_t nextSeq = s_e2e->txSeq + 1ULL;
+    if (nextSeq > s_e2e->txSeqFloor) {
+        const uint64_t nextFloor = (nextSeq > UINT64_MAX - SEQ_BLOCK_STEP)
+                                       ? UINT64_MAX
+                                       : (nextSeq + SEQ_BLOCK_STEP - 1ULL);
+        s_e2e->txSeqFloor = nextFloor;
+        nvsSaveTxFloor(s_e2e->txSeqFloor);
+    }
+    s_e2e->txSeq = nextSeq;
+    return e2eSeal(c.clientKey, s_e2e->gatewayId,
+                   E2E_DIR_GW_TO_APP, 0, nextSeq,
+                   plain, plainLen, outBuf, outCap, outLen);
+}
+
 bool e2eDecryptFromClient(const uint8_t* packet, size_t packetLen,
                           uint8_t* outPlain, size_t outCap, size_t* outPlainLen,
                           uint8_t* outSlot, uint32_t nowMs) {
@@ -439,7 +471,8 @@ bool e2eDecryptFromClient(const uint8_t* packet, size_t packetLen,
 }
 
 bool e2eStartPairing(uint32_t nowMs, const char* clientName,
-                     uint8_t* outSlot, char* outPairingTokenHex, size_t tokenCap) {
+                     uint8_t* outSlot, char* outPairingTokenHex, size_t tokenCap,
+                     E2eClientRole role) {
     if (!s_e2e) return false;
     if (outPairingTokenHex && tokenCap < 33) return false;
 
@@ -454,6 +487,9 @@ bool e2eStartPairing(uint32_t nowMs, const char* clientName,
 
     s_e2e->pairingActive = true;
     s_e2e->pairingSlot = freeSlot;
+    s_e2e->pairingRole = (e2eGetClientCount() == 0)
+                             ? E2E_ROLE_ADMIN
+                             : ((role == E2E_ROLE_ADMIN) ? E2E_ROLE_ADMIN : E2E_ROLE_MEMBER);
     copyStr(s_e2e->pairingName, sizeof(s_e2e->pairingName),
             (clientName && clientName[0]) ? clientName : "App Client");
     fillRandomBytes(s_e2e->pairingToken, sizeof(s_e2e->pairingToken));
@@ -518,6 +554,7 @@ void e2eCancelPairing() {
     if (!s_e2e) return;
     s_e2e->pairingActive = false;
     s_e2e->pairingSlot = 0;
+    s_e2e->pairingRole = E2E_ROLE_MEMBER;
     wipeBuffer(s_e2e->pairingName, sizeof(s_e2e->pairingName));
     wipeBuffer(s_e2e->pairingToken, sizeof(s_e2e->pairingToken));
     wipeBuffer(s_e2e->pairingClientKey, sizeof(s_e2e->pairingClientKey));
@@ -529,6 +566,7 @@ bool e2eConfirmPairing(uint8_t slot, uint32_t nowMs) {
 
     E2eClientSlot& c = s_e2e->clients[slot - 1];
     c.active = true;
+    c.role = s_e2e->pairingRole;
     copyStr(c.name, sizeof(c.name), s_e2e->pairingName);
     c.lastRxSeq = 0;
     memcpy(c.clientKey, s_e2e->pairingClientKey, sizeof(c.clientKey));
@@ -568,6 +606,12 @@ bool e2eGetGatewaySecretHex(char out[65]) {
     return true;
 }
 
+bool e2eGetGroupKeyHex(char out[65]) {
+    if (!s_e2e || !out) return false;
+    bytesToHexLower(s_e2e->groupKey, 32, out);
+    return true;
+}
+
 uint8_t e2eGetClientCount() {
     if (!s_e2e) return 0;
     uint8_t count = 0;
@@ -586,5 +630,18 @@ bool e2eGetClientName(uint8_t slot, char* out, size_t cap) {
         copyStr(out, cap, s_e2e->clients[slot - 1].name);
     }
     return true;
+}
+
+E2eClientRole e2eGetClientRole(uint8_t slot) {
+    if (!s_e2e || slot < 1 || slot > E2E_MAX_CLIENTS || !s_e2e->clients[slot - 1].active) {
+        return E2E_ROLE_MEMBER;
+    }
+    return s_e2e->clients[slot - 1].role;
+}
+
+bool e2eIsClientAdmin(uint8_t slot) {
+    if (!s_e2e || slot < 1 || slot > E2E_MAX_CLIENTS) return false;
+    const E2eClientSlot& c = s_e2e->clients[slot - 1];
+    return c.active && c.role == E2E_ROLE_ADMIN;
 }
 

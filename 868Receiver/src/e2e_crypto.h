@@ -31,6 +31,11 @@
 #define E2E_MAX_CLIENTS    8
 #define E2E_PAIRING_TTL_MS 120000UL
 
+enum E2eClientRole : uint8_t {
+    E2E_ROLE_MEMBER = 0,
+    E2E_ROLE_ADMIN = 1,
+};
+
 /** Seal plaintext into the OpenVerisure E2E v1 binary envelope using AES-256-GCM. */
 bool e2eSeal(const uint8_t key[32], const uint8_t gatewayId[16],
              uint8_t direction, uint8_t senderSlot, uint64_t seq,
@@ -49,9 +54,14 @@ void e2eCryptoInit();
 /** Wipe NVS namespace "e2e" and regenerate fresh gatewayId, gatewaySecret, and groupKey. */
 void e2eCryptoReset();
 
-/** Increment txSeq, persist floor, and seal a gateway->app packet (senderSlot = 0). */
+/** Increment txSeq, persist floor, and seal a gateway->app broadcast packet with groupKey (senderSlot = 0). */
 bool e2eEncryptFromGateway(const uint8_t* plain, size_t plainLen,
                            uint8_t* outBuf, size_t outCap, size_t* outLen);
+
+/** Increment txSeq, persist floor, and seal a unicast gateway->app packet for an active
+ *  client slot (1..8) using that slot's individual clientKey (senderSlot = 0). */
+bool e2eEncryptForClient(uint8_t slot, const uint8_t* plain, size_t plainLen,
+                         uint8_t* outBuf, size_t outCap, size_t* outLen);
 
 /** Open an app->gateway packet, verify active client slot 1..8 (or confirm a pending
  *  pairing slot within the active 2-minute window when authenticated with pairingClientKey),
@@ -61,9 +71,10 @@ bool e2eDecryptFromClient(const uint8_t* packet, size_t packetLen,
                           uint8_t* outSlot, uint32_t nowMs = 0);
 
 /** Start a 2-minute pairing window for a free client slot (1..8) and generate a 16-byte token
- *  plus a fresh 32-byte per-slot clientKey. */
+ *  plus a fresh 32-byte per-slot clientKey. Slot 0 active count forces E2E_ROLE_ADMIN. */
 bool e2eStartPairing(uint32_t nowMs, const char* clientName,
-                     uint8_t* outSlot, char* outPairingTokenHex, size_t tokenCap);
+                     uint8_t* outSlot, char* outPairingTokenHex, size_t tokenCap,
+                     E2eClientRole role = E2E_ROLE_MEMBER);
 
 /** Format local QR pairing JSON (including groupKey "k" and per-slot clientKey "ck") while
  *  the pairing window is active (false if inactive/expired). */
@@ -88,9 +99,18 @@ bool e2eGetGatewayIdHex(char out[33]);
 /** Write lowercase 64-char hex gatewaySecret (for cloud relay auth) + NUL into out[65]. */
 bool e2eGetGatewaySecretHex(char out[65]);
 
+/** Write lowercase 64-char hex groupKey (for targeted client rekeying only!) + NUL into out[65]. */
+bool e2eGetGroupKeyHex(char out[65]);
+
 /** Return number of active paired clients (0..E2E_MAX_CLIENTS). */
 uint8_t e2eGetClientCount();
 
 /** Copy active client name for slot (1..8) into out; returns false if slot is invalid or inactive. */
 bool e2eGetClientName(uint8_t slot, char* out, size_t cap);
+
+/** Return role for active slot (1..8), or E2E_ROLE_MEMBER if invalid/inactive. */
+E2eClientRole e2eGetClientRole(uint8_t slot);
+
+/** True only if slot (1..8) is active and has role E2E_ROLE_ADMIN. */
+bool e2eIsClientAdmin(uint8_t slot);
 
