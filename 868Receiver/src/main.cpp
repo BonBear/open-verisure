@@ -475,8 +475,11 @@ void alarmApplyActions(const AlarmActions& act) {
     if (act.stateChanged) {
         AlarmStatus st = {};
         alarmEngineGetStatus((uint32_t)millis(), &st);
-        const bool urgent = (st.state == ALARM_TRIGGERED || st.state == ALARM_PENDING);
-        cloudClientNotifyAlarm(st, st.changedBy, urgent);
+        // Only push real alarm triggers (intrusion / 24h fire); routine arm/disarm/pending
+        // transitions are polled live when the app is open in the foreground.
+        if (st.state == ALARM_TRIGGERED) {
+            cloudClientNotifyAlarm(st, st.changedBy, true);
+        }
     }
 }
 
