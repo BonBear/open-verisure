@@ -739,6 +739,73 @@ code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; font-
       </div>
     </div>
 
+    <div id="cloud-pairing-card" class="card">
+      <h2>&#9729;&#65039; Cloud Relay &amp; Mobile Pairing</h2>
+      <div class="form-section">
+        <h3>Cloudflare Zero-Knowledge Relay</h3>
+        <div id="cloud-status-line" class="status-line">Loading cloud status...</div>
+        <div class="form-grid">
+          <div class="form-group">
+            <label for="cl-url">Cloud Relay URL (<code>https://...</code>)</label>
+            <input type="text" id="cl-url" maxlength="128" placeholder="https://openverisure-relay.yourname.workers.dev">
+          </div>
+          <div class="form-group">
+            <label for="cl-secret">Provision Secret (optional)</label>
+            <input type="password" id="cl-secret" maxlength="64" autocomplete="new-password" placeholder="Leave blank to keep stored">
+          </div>
+          <div class="form-group">
+            <label for="cl-enabled">Cloud Relay</label>
+            <select id="cl-enabled">
+              <option value="false">Disabled</option>
+              <option value="true">Enabled</option>
+            </select>
+          </div>
+        </div>
+        <div id="cl-msg" class="msg-line" style="margin-top:10px;"></div>
+        <div class="btn-bar">
+          <button type="button" onclick="saveCloudConfig()">Save Cloud Config</button>
+          <button type="button" class="secondary" onclick="fetchCloud()">Refresh</button>
+        </div>
+      </div>
+
+      <div class="form-section">
+        <h3>Paired Phones (E2E AES-256-GCM)</h3>
+        <div id="e2e-gw-line" class="status-line">Loading E2E status...</div>
+        <div class="table-wrap" style="margin-bottom:12px;">
+          <table>
+            <thead>
+              <tr><th>Slot</th><th>Name</th><th>Role</th><th></th></tr>
+            </thead>
+            <tbody id="e2e-clients-body">
+              <tr><td colspan="4" class="muted">No phones paired yet.</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="form-grid">
+          <div class="form-group">
+            <label for="e2e-name">New Phone Name</label>
+            <input type="text" id="e2e-name" maxlength="24" placeholder="e.g. My Phone">
+          </div>
+        </div>
+        <div id="e2e-msg" class="msg-line" style="margin-top:10px;"></div>
+        <div class="btn-bar">
+          <button type="button" onclick="startE2ePair()">Generate Pairing QR</button>
+          <button type="button" class="secondary" onclick="fetchE2e()">Refresh</button>
+        </div>
+        <div id="e2e-qr-box" style="display:none; margin-top:14px; padding:16px; border:1px solid var(--border); border-radius:10px; background:var(--bg); text-align:center;">
+          <div id="e2e-qr-title" style="font-weight:600; margin-bottom:10px;">Scan in OpenVerisure Android App</div>
+          <div style="display:inline-block; background:#fff; padding:12px; border-radius:10px;">
+            <canvas id="e2e-qr-canvas" width="260" height="260" style="display:block;"></canvas>
+          </div>
+          <div id="e2e-qr-timer" class="hint" style="margin-top:10px;"></div>
+          <div class="btn-bar" style="justify-content:center; margin-top:10px;">
+            <button type="button" class="secondary sm" onclick="copyPairingJson()">Copy JSON</button>
+            <button type="button" class="secondary sm" onclick="hidePairingQr()">Close</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <div class="card">
       <h2>&#11014;&#65039; Firmware Update (OTA)</h2>
       <div id="fw-info" class="status-line">Loading firmware info...</div>
@@ -827,6 +894,7 @@ function switchTab(tab, updateHash) {
   }
   if (tab === 'devices' && camId) refreshCameraImage(false);
   if (tab === 'overview' || tab === 'settings') fetchAlarm();
+  if (tab === 'settings') { fetchCloud(); fetchE2e(); }
 }
 
 function jumpToDevice(type, id) {
@@ -1894,6 +1962,323 @@ async function addAlarmZone() {
   await saveAlarmZone(id, name, zone);
   document.getElementById('az-id').value = '';
   document.getElementById('az-name').value = '';
+}
+
+/* ==================== CLOUD RELAY & MOBILE PAIRING ==================== */
+let cloudConfigSynced = false;
+let e2eQrPayloadStr = '';
+let e2eQrTimerHandle = null;
+
+async function fetchCloud() {
+  try {
+    const res = await fetch('/api/cloud', { cache: 'no-store' });
+    if (!res.ok) return;
+    const d = await res.json();
+    const line = document.getElementById('cloud-status-line');
+    const stateTxt = !d.enabled ? 'Disabled'
+      : (d.connected ? 'Connected (WSS TLS)' : 'Disconnected');
+    let summary = 'Status: ' + stateTxt + ' | TX: ' + (d.tx_count || 0) + ' | RX: ' + (d.rx_count || 0);
+    if (d.reconnect_count) summary += ' | Reconnects: ' + d.reconnect_count;
+    if (d.last_error) summary += ' | Last error: ' + d.last_error;
+    line.textContent = summary;
+    line.style.color = d.connected ? 'var(--success)' : (d.enabled ? 'var(--warn)' : 'var(--muted)');
+    if (!cloudConfigSynced) {
+      document.getElementById('cl-url').value = d.url || '';
+      document.getElementById('cl-enabled').value = d.enabled ? 'true' : 'false';
+      document.getElementById('cl-secret').placeholder = d.prov_secret_set
+        ? '(saved - leave blank to keep)' : 'Optional X-Provision-Secret';
+      cloudConfigSynced = true;
+    }
+  } catch (e) {}
+}
+
+async function saveCloudConfig() {
+  const msg = document.getElementById('cl-msg');
+  const body = {
+    url: document.getElementById('cl-url').value.trim(),
+    enabled: document.getElementById('cl-enabled').value === 'true'
+  };
+  const sec = document.getElementById('cl-secret').value;
+  if (sec.length > 0) body.provision_secret = sec;
+  try {
+    const res = await post('/api/cloud', body);
+    const reply = await res.json();
+    if (res.ok && reply.ok) {
+      document.getElementById('cl-secret').value = '';
+      cloudConfigSynced = false;
+      msg.style.color = 'var(--success)';
+      msg.textContent = 'Cloud configuration saved.';
+      fetchCloud();
+    } else {
+      msg.style.color = 'var(--danger)';
+      msg.textContent = reply.message || reply.error || 'Failed to save cloud config.';
+    }
+  } catch (e) {
+    msg.style.color = 'var(--danger)';
+    msg.textContent = 'Request failed.';
+  }
+}
+
+async function fetchE2e() {
+  try {
+    const res = await fetch('/api/e2e/status', { cache: 'no-store' });
+    if (!res.ok) return;
+    const d = await res.json();
+    const gwLine = document.getElementById('e2e-gw-line');
+    gwLine.textContent = 'Gateway ID: ' + (d.gateway_id || '-') + ' | Paired: ' + (d.clients ? d.clients.length : 0) + '/8'
+      + (d.pairing_active ? ' | Pairing window OPEN' : '');
+    const tbody = document.getElementById('e2e-clients-body');
+    tbody.innerHTML = '';
+    const clients = d.clients || [];
+    if (!clients.length) {
+      const tr = document.createElement('tr');
+      const td = document.createElement('td');
+      td.colSpan = 4; td.className = 'muted'; td.textContent = 'No phones paired yet (first phone becomes ADMIN).';
+      tr.appendChild(td); tbody.appendChild(tr);
+      return;
+    }
+    clients.forEach(c => {
+      const tr = document.createElement('tr');
+      const c1 = document.createElement('td'); c1.className = 'mono'; c1.textContent = '#' + c.slot;
+      const c2 = document.createElement('td'); c2.textContent = c.name || ('Phone ' + c.slot);
+      const c3 = document.createElement('td'); c3.className = 'mono'; c3.textContent = (c.role || 'member').toUpperCase();
+      const c4 = document.createElement('td'); c4.style.textAlign = 'right';
+      const btn = document.createElement('button');
+      btn.type = 'button'; btn.className = 'sm danger'; btn.textContent = 'Revoke';
+      btn.addEventListener('click', () => revokeE2eClient(c.slot, c.name));
+      c4.appendChild(btn);
+      tr.appendChild(c1); tr.appendChild(c2); tr.appendChild(c3); tr.appendChild(c4);
+      tbody.appendChild(tr);
+    });
+  } catch (e) {}
+}
+
+async function startE2ePair() {
+  const msg = document.getElementById('e2e-msg');
+  const name = document.getElementById('e2e-name').value.trim() || 'Phone';
+  const cloudUrl = document.getElementById('cl-url').value.trim();
+  const body = { name: name };
+  if (cloudUrl) body.cloud_url = cloudUrl.replace(/^wss:\/\//i, 'https://');
+  msg.textContent = '';
+  try {
+    const res = await post('/api/e2e/pair', body);
+    const reply = await res.json();
+    if (!res.ok || !reply.ok || !reply.qr_payload) {
+      msg.style.color = 'var(--danger)';
+      msg.textContent = reply.message || reply.error || 'Could not start pairing (configure Cloud Relay URL first).';
+      return;
+    }
+    e2eQrPayloadStr = JSON.stringify(reply.qr_payload);
+    const canvas = document.getElementById('e2e-qr-canvas');
+    if (!renderQrToCanvas(canvas, e2eQrPayloadStr)) {
+      msg.style.color = 'var(--danger)';
+      msg.textContent = 'QR render failed; use Copy JSON.';
+    }
+    document.getElementById('e2e-qr-title').textContent = 'Scan in OpenVerisure App (Slot #' + reply.slot + ')';
+    document.getElementById('e2e-qr-box').style.display = 'block';
+    if (e2eQrTimerHandle) clearInterval(e2eQrTimerHandle);
+    let left = reply.expires_sec || 120;
+    const tEl = document.getElementById('e2e-qr-timer');
+    tEl.textContent = 'Valid for ' + left + ' s. Keep this QR private - it contains your E2E keys.';
+    e2eQrTimerHandle = setInterval(() => {
+      left--;
+      if (left <= 0) {
+        hidePairingQr();
+        fetchE2e();
+      } else {
+        tEl.textContent = 'Valid for ' + left + ' s. Keep this QR private - it contains your E2E keys.';
+      }
+    }, 1000);
+    fetchE2e();
+  } catch (e) {
+    msg.style.color = 'var(--danger)';
+    msg.textContent = 'Pairing request failed.';
+  }
+}
+
+function hidePairingQr() {
+  if (e2eQrTimerHandle) { clearInterval(e2eQrTimerHandle); e2eQrTimerHandle = null; }
+  e2eQrPayloadStr = '';
+  const box = document.getElementById('e2e-qr-box');
+  if (box) box.style.display = 'none';
+  const canvas = document.getElementById('e2e-qr-canvas');
+  if (canvas) { const ctx = canvas.getContext('2d'); if (ctx) ctx.clearRect(0, 0, canvas.width, canvas.height); }
+}
+
+async function copyPairingJson() {
+  if (!e2eQrPayloadStr) return;
+  try {
+    await navigator.clipboard.writeText(e2eQrPayloadStr);
+    showToast('Pairing JSON copied.', false);
+  } catch (e) {
+    showToast('Copy failed (HTTP context); scan QR instead.', true);
+  }
+}
+
+async function revokeE2eClient(slot, name) {
+  if (!confirm('Revoke slot #' + slot + ' (' + (name || 'Phone') + ') and rotate the shared E2E group key?')) return;
+  try {
+    const res = await post('/api/e2e/revoke', { slot: slot });
+    const reply = await res.json();
+    if (res.ok && reply.ok) {
+      showToast('Slot #' + slot + ' revoked & group key rotated.', false);
+      fetchE2e();
+    } else {
+      showToast('Error: ' + (reply.error || 'Revoke failed'), true);
+    }
+  } catch (e) {
+    showToast('Revoke request failed.', true);
+  }
+}
+
+/* Minimal ISO/IEC 18004 QR Code encoder (Byte mode, EC Level L, Versions 1..16, offline) */
+function renderQrToCanvas(canvas, text) {
+  try {
+    const bytes = new TextEncoder().encode(text);
+    const EC_L = [
+      null,
+      [19,7,1,19,0,0],[34,10,1,34,0,0],[55,15,1,55,0,0],[80,20,1,80,0,0],
+      [108,26,1,108,0,0],[136,18,2,68,0,0],[156,20,2,78,0,0],[194,24,2,97,0,0],
+      [232,30,2,116,0,0],[274,18,2,68,2,69],[324,20,4,81,0,0],[370,24,2,92,2,93],
+      [428,26,4,107,0,0],[461,30,3,115,1,116],[523,22,5,87,1,88],[589,24,5,98,1,99]
+    ];
+    const ALIGN = [
+      null,[],[6,18],[6,22],[6,26],[6,30],[6,34],[6,22,38],[6,24,42],[6,26,46],
+      [6,28,50],[6,30,54],[6,32,58],[6,34,62],[6,26,46,66],[6,26,48,70],[6,26,50,74]
+    ];
+    let ver = 0;
+    for (let v = 1; v <= 16; v++) {
+      const cap = EC_L[v][0] - (v < 10 ? 2 : 3);
+      if (bytes.length <= cap) { ver = v; break; }
+    }
+    if (!ver) return false;
+    const spec = EC_L[ver];
+    const bits = [];
+    const pushBits = (val, n) => { for (let i = n - 1; i >= 0; i--) bits.push((val >>> i) & 1); };
+    pushBits(4, 4); // Byte mode
+    pushBits(bytes.length, ver < 10 ? 8 : 16);
+    for (let i = 0; i < bytes.length; i++) pushBits(bytes[i], 8);
+    const totalDataBits = spec[0] * 8;
+    pushBits(0, Math.min(4, totalDataBits - bits.length));
+    while (bits.length % 8 !== 0) bits.push(0);
+    const dataCW = [];
+    for (let i = 0; i < bits.length; i += 8) {
+      let b = 0; for (let j = 0; j < 8; j++) b = (b << 1) | bits[i + j];
+      dataCW.push(b);
+    }
+    let pad = 0;
+    while (dataCW.length < spec[0]) { dataCW.push(pad++ & 1 ? 0x11 : 0xEC); }
+    const gfMul = (a, b) => {
+      let r = 0;
+      for (let i = 0; i < 8; i++) {
+        if (b & 1) r ^= a;
+        const hi = a & 0x80; a = (a << 1) & 0xFF; if (hi) a ^= 0x1D; b >>>= 1;
+      }
+      return r;
+    };
+    const rsGen = (deg) => {
+      let p = [1];
+      let root = 1;
+      for (let i = 0; i < deg; i++) {
+        const np = new Array(p.length + 1).fill(0);
+        for (let j = 0; j < p.length; j++) { np[j] ^= p[j]; np[j + 1] ^= gfMul(p[j], root); }
+        p = np; root = gfMul(root, 2);
+      }
+      return p;
+    };
+    const rsRem = (data, gen) => {
+      const rem = new Array(gen.length - 1).fill(0);
+      for (let i = 0; i < data.length; i++) {
+        const f = data[i] ^ rem.shift(); rem.push(0);
+        for (let j = 0; j < rem.length; j++) rem[j] ^= gfMul(gen[j + 1], f);
+      }
+      return rem;
+    };
+    const gen = rsGen(spec[1]);
+    const blocks = [], ecs = [];
+    let pos = 0;
+    for (let g = 0; g < 2; g++) {
+      const nb = g === 0 ? spec[2] : spec[4], blen = g === 0 ? spec[3] : spec[5];
+      for (let b = 0; b < nb; b++) {
+        const blk = dataCW.slice(pos, pos + blen); pos += blen;
+        blocks.push(blk); ecs.push(rsRem(blk, gen));
+      }
+    }
+    const stream = [];
+    const maxBL = Math.max(spec[3], spec[5]);
+    for (let i = 0; i < maxBL; i++) blocks.forEach(b => { if (i < b.length) stream.push(b[i]); });
+    for (let i = 0; i < spec[1]; i++) ecs.forEach(e => stream.push(e[i]));
+    const sz = ver * 4 + 17;
+    const mat = Array.from({ length: sz }, () => new Uint8Array(sz));
+    const fn = Array.from({ length: sz }, () => new Uint8Array(sz));
+    const setFn = (r, c, v) => { if (r >= 0 && r < sz && c >= 0 && c < sz) { mat[r][c] = v ? 1 : 0; fn[r][c] = 1; } };
+    const drawFinder = (r0, c0) => {
+      for (let dr = -1; dr <= 7; dr++) for (let dc = -1; dc <= 7; dc++) {
+        const inB = dr >= 0 && dr <= 6 && dc >= 0 && dc <= 6;
+        const dark = inB && (dr === 0 || dr === 6 || dc === 0 || dc === 6 || (dr >= 2 && dr <= 4 && dc >= 2 && dc <= 4));
+        setFn(r0 + dr, c0 + dc, dark);
+      }
+    };
+    drawFinder(0, 0); drawFinder(0, sz - 7); drawFinder(sz - 7, 0);
+    for (let i = 8; i < sz - 8; i++) { setFn(6, i, (i & 1) === 0); setFn(i, 6, (i & 1) === 0); }
+    const ap = ALIGN[ver];
+    for (let i = 0; i < ap.length; i++) for (let j = 0; j < ap.length; j++) {
+      const r = ap[i], c = ap[j];
+      if ((r < 9 && c < 9) || (r < 9 && c >= sz - 8) || (r >= sz - 8 && c < 9)) continue;
+      for (let dr = -2; dr <= 2; dr++) for (let dc = -2; dc <= 2; dc++) {
+        setFn(r + dr, c + dc, Math.max(Math.abs(dr), Math.abs(dc)) !== 1);
+      }
+    }
+    for (let i = 0; i < 9; i++) { if (i !== 6) { setFn(8, i, 0); setFn(i, 8, 0); } }
+    for (let i = 0; i < 8; i++) { setFn(8, sz - 1 - i, 0); setFn(sz - 1 - i, 8, 0); }
+    setFn(sz - 8, 8, 1);
+    if (ver >= 7) {
+      let rem = ver;
+      for (let i = 0; i < 12; i++) rem = (rem << 1) ^ ((rem >>> 11) * 0x1F25);
+      const vb = (ver << 12) | rem;
+      for (let i = 0; i < 18; i++) {
+        const bit = (vb >>> i) & 1, a = Math.floor(i / 3), b = sz - 11 + (i % 3);
+        setFn(a, b, bit); setFn(b, a, bit);
+      }
+    }
+    let bi = 0;
+    for (let right = sz - 1; right >= 1; right -= 2) {
+      if (right === 6) right = 5;
+      for (let v = 0; v < sz; v++) {
+        const r = ((right + 1) & 2) === 0 ? sz - 1 - v : v;
+        for (let dx = 0; dx < 2; dx++) {
+          const c = right - dx;
+          if (fn[r][c]) continue;
+          const bit = bi < stream.length * 8 ? ((stream[bi >>> 3] >>> (7 - (bi & 7))) & 1) : 0;
+          bi++;
+          // Mask 0: (r + c) % 2 === 0
+          mat[r][c] = bit ^ (((r + c) & 1) === 0 ? 1 : 0);
+        }
+      }
+    }
+    // Format info for EC Level L (01) + Mask 0 (000) -> data = 0b01000 = 8
+    let fm = 8;
+    for (let i = 0; i < 10; i++) fm = (fm << 1) ^ ((fm >>> 9) * 0x537);
+    const fb = ((8 << 10) | fm) ^ 0x5412;
+    const f1 = [[8,0],[8,1],[8,2],[8,3],[8,4],[8,5],[8,7],[8,8],[7,8],[5,8],[4,8],[3,8],[2,8],[1,8],[0,8]];
+    const f2 = [[sz-1,8],[sz-2,8],[sz-3,8],[sz-4,8],[sz-5,8],[sz-6,8],[sz-7,8],[8,sz-8],[8,sz-7],[8,sz-6],[8,sz-5],[8,sz-4],[8,sz-3],[8,sz-2],[8,sz-1]];
+    for (let i = 0; i < 15; i++) {
+      const bit = (fb >>> (14 - i)) & 1;
+      mat[f1[i][0]][f1[i][1]] = bit;
+      mat[f2[i][0]][f2[i][1]] = bit;
+    }
+    const quiet = 2;
+    const scale = Math.max(2, Math.floor(260 / (sz + quiet * 2)));
+    const dim = (sz + quiet * 2) * scale;
+    canvas.width = dim; canvas.height = dim;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, dim, dim);
+    ctx.fillStyle = '#000000';
+    for (let r = 0; r < sz; r++) for (let c = 0; c < sz; c++) {
+      if (mat[r][c]) ctx.fillRect((c + quiet) * scale, (r + quiet) * scale, scale, scale);
+    }
+    return true;
+  } catch (e) { return false; }
 }
 
 const initHash = location.hash.replace('#', '');
