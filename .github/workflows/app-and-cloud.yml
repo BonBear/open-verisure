@@ -51,6 +51,15 @@ jobs:
             printf '%s' "$GOOGLE_SERVICES_B64" | base64 -d > android/app/google-services.json
             echo "Firebase google-services.json restored for build."
           fi
+      - name: Restore optional stable Android debug keystore
+        env:
+          DEBUG_KEYSTORE_B64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$DEBUG_KEYSTORE_B64" ]; then
+            mkdir -p ~/.android
+            printf '%s' "$DEBUG_KEYSTORE_B64" | base64 -d > ~/.android/debug.keystore
+            echo "Stable Android debug keystore restored for in-place APK upgrades."
+          fi
       - name: Build & test Android app (JDK 17 + Gradle 8.11.1)
         working-directory: android
         env:
