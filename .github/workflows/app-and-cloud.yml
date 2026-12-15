@@ -43,6 +43,14 @@ jobs:
           key: gradle-android-${{ hashFiles('android/**/*.gradle.kts', 'android/gradle.properties') }}
           restore-keys: |
             gradle-android-
+      - name: Restore optional Firebase google-services.json
+        env:
+          GOOGLE_SERVICES_B64: ${{ secrets.ANDROID_GOOGLE_SERVICES_JSON_B64 }}
+        run: |
+          if [ -n "$GOOGLE_SERVICES_B64" ]; then
+            printf '%s' "$GOOGLE_SERVICES_B64" | base64 -d > android/app/google-services.json
+            echo "Firebase google-services.json restored for build."
+          fi
       - name: Build & test Android app (JDK 17 + Gradle 8.11.1)
         working-directory: android
         env:

@@ -20,6 +20,7 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -30,12 +31,15 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -360,5 +364,109 @@ fun UsersManagementCard(
                 }
             }
         )
+    }
+}
+
+/**
+ * Admin-only Alarm Delays & Siren Duration card in the Setup tab.
+ */
+@Composable
+fun AlarmTimersCard(
+    exitDelaySec: Int,
+    entryDelaySec: Int,
+    sirenDurationSec: Int,
+    busy: Boolean,
+    onSaveTimers: (exitSec: Int, entrySec: Int, sirenSec: Int) -> Unit
+) {
+    var exitVal by remember(exitDelaySec) { mutableFloatStateOf(exitDelaySec.toFloat()) }
+    var entryVal by remember(entryDelaySec) { mutableFloatStateOf(entryDelaySec.toFloat()) }
+    var sirenVal by remember(sirenDurationSec) { mutableFloatStateOf(sirenDurationSec.toFloat()) }
+
+    val sliderColors = SliderDefaults.colors(
+        thumbColor = NordicColors.TealBright,
+        activeTrackColor = NordicColors.TealPrimary,
+        inactiveTrackColor = NordicColors.SurfaceElevated
+    )
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, NordicColors.BorderSubtle, RoundedCornerShape(16.dp)),
+        shape = RoundedCornerShape(16.dp),
+        color = NordicColors.SurfaceCard
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(Icons.Rounded.Timer, contentDescription = null, tint = NordicColors.TealPrimary)
+                Column {
+                    Text(
+                        text = "Alarm Delays & Siren",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = NordicColors.TextPrimary
+                    )
+                    Text(
+                        text = "Set Exit Delay to 0s for instant Arm Away",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = NordicColors.TextSecondary
+                    )
+                }
+            }
+
+            val exitInt = (exitVal / 5f).toInt() * 5
+            Text(
+                text = if (exitInt == 0) "Exit Delay: 0s (Instant)" else "Exit Delay: ${exitInt}s",
+                style = MaterialTheme.typography.bodyMedium,
+                color = NordicColors.TextPrimary
+            )
+            Slider(
+                value = exitVal,
+                onValueChange = { exitVal = it },
+                valueRange = 0f..180f,
+                colors = sliderColors
+            )
+
+            val entryInt = (entryVal / 5f).toInt() * 5
+            Text(
+                text = if (entryInt == 0) "Entry Delay: 0s (Instant)" else "Entry Delay: ${entryInt}s",
+                style = MaterialTheme.typography.bodyMedium,
+                color = NordicColors.TextPrimary
+            )
+            Slider(
+                value = entryVal,
+                onValueChange = { entryVal = it },
+                valueRange = 0f..180f,
+                colors = sliderColors
+            )
+
+            val sirenInt = ((sirenVal / 10f).toInt() * 10).coerceIn(10, 180)
+            Text(
+                text = "Siren Duration: ${sirenInt}s",
+                style = MaterialTheme.typography.bodyMedium,
+                color = NordicColors.TextPrimary
+            )
+            Slider(
+                value = sirenVal,
+                onValueChange = { sirenVal = it },
+                valueRange = 10f..180f,
+                colors = sliderColors
+            )
+
+            Button(
+                onClick = { onSaveTimers(exitInt, entryInt, sirenInt) },
+                enabled = !busy,
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = NordicColors.TealPrimary)
+            ) {
+                Text("Save Alarm Timers")
+            }
+        }
     }
 }

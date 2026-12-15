@@ -684,6 +684,41 @@ void handleCloudCommand(const CloudRxCmd& rx) {
         return;
     }
 
+    if (strcmp(cmd.action, "set_config") == 0) {
+        if (!e2eIsClientAdmin(openedSlot)) {
+            wipeBuf(&cmd, sizeof(cmd));
+            sendCmdReply(rx.reqId, "{\"ok\":false,\"error\":\"forbidden\"}");
+            return;
+        }
+        AlarmConfig ac = alarmEngineGetConfig();
+        uint64_t val = 0;
+        const char* inJson = reinterpret_cast<const char*>(s_cloud->loopPlain);
+        if (cloudJsonExtractUint(inJson, plainLen, "exit_delay", &val)) {
+            ac.exitDelaySec = (val > ALARM_MAX_DELAY_SEC) ? ALARM_MAX_DELAY_SEC : (uint16_t)val;
+        }
+        if (cloudJsonExtractUint(inJson, plainLen, "entry_delay", &val)) {
+            ac.entryDelaySec = (val > ALARM_MAX_DELAY_SEC) ? ALARM_MAX_DELAY_SEC : (uint16_t)val;
+        }
+        if (cloudJsonExtractUint(inJson, plainLen, "siren_duration", &val)) {
+            if (val < ALARM_MIN_SIREN_SEC) val = ALARM_MIN_SIREN_SEC;
+            if (val > ALARM_MAX_SIREN_SEC) val = ALARM_MAX_SIREN_SEC;
+            ac.sirenDurationSec = (uint8_t)val;
+        }
+        wipeBuf(&cmd, sizeof(cmd));
+        if (!alarmEngineSetConfig(ac)) {
+            sendCmdReply(rx.reqId, "{\"ok\":false,\"error\":\"save_failed\"}");
+            return;
+        }
+        const AlarmConfig saved = alarmEngineGetConfig();
+        snprintf(reply, CLOUD_PLAIN_CAP,
+                 "{\"ok\":true,\"exit_delay\":%u,\"entry_delay\":%u,\"siren_duration\":%u}",
+                 (unsigned)saved.exitDelaySec,
+                 (unsigned)saved.entryDelaySec,
+                 (unsigned)saved.sirenDurationSec);
+        sendCmdReply(rx.reqId, reply);
+        return;
+    }
+
     AlarmCommand aCmd = ACMD_DISARM;
     bool isAlarmCmd = true;
     if (strcmp(cmd.action, "arm_home") == 0) {

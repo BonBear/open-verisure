@@ -4,21 +4,31 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
+import android.media.AudioAttributes
+import android.net.Uri
+import com.openverisure.alarm.R
 
 /**
  * Notification channels for OpenVerisure Alarm.
  *
- * `CHANNEL_CRITICAL` is configured with `IMPORTANCE_HIGH` and `setBypassDnd(true)` so urgent
- * intrusion/fire/offline alerts wake the lock screen via FullScreenIntent. Its channel sound is
- * intentionally silent because `AlarmForegroundService` plays the siren loop directly on
- * `AudioAttributes.USAGE_ALARM` (so it sounds even when the phone is on silent/vibrate).
+ * `CHANNEL_CRITICAL` is configured with `IMPORTANCE_HIGH`, `setBypassDnd(true)`, vibration, and
+ * our built-in security siren on `AudioAttributes.USAGE_ALARM` so even if Android restricts a
+ * background foreground service, the notification itself still sounds and vibrates through silent/DND.
  */
 object AlarmNotificationChannels {
-    const val CHANNEL_CRITICAL = "openverisure_alarm_critical"
+    const val CHANNEL_CRITICAL = "openverisure_alarm_critical_v2"
     const val CHANNEL_INFO = "openverisure_alarm_info"
+
+    fun builtInSirenUri(context: Context): Uri =
+        Uri.parse("android.resource://${context.packageName}/${R.raw.openverisure_siren}")
 
     fun ensureCreated(context: Context) {
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+
+        val alarmAttrs = AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_ALARM)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+            .build()
 
         val critical = NotificationChannel(
             CHANNEL_CRITICAL,
@@ -29,8 +39,9 @@ object AlarmNotificationChannels {
             setBypassDnd(true)
             lockscreenVisibility = Notification.VISIBILITY_PUBLIC
             enableLights(true)
-            enableVibration(false) // handled by AlarmForegroundService waveform
-            setSound(null, null)   // handled by USAGE_ALARM MediaPlayer in AlarmForegroundService
+            enableVibration(true)
+            vibrationPattern = longArrayOf(0, 600, 300, 600, 300)
+            setSound(builtInSirenUri(context), alarmAttrs)
         }
 
         val info = NotificationChannel(

@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.json.JSONObject
+import java.util.concurrent.atomic.AtomicBoolean
 
 data class AlarmUiState(
     val isPaired: Boolean = false,
@@ -35,8 +36,11 @@ data class AlarmUiState(
     val decryptedImages: Map<String, Bitmap> = emptyMap(),
     val appLockPinSet: Boolean = false,
     val appLockBiometric: Boolean = false,
-    val alarmSoundName: String = "Default alarm sound",
+    val alarmSoundName: String = "Built-in Security Siren",
     val alarmVolumePct: Int = 100,
+    val exitDelaySec: Int = 30,
+    val entryDelaySec: Int = 20,
+    val sirenDurationSec: Int = 180,
     val isAdmin: Boolean = false,
     val pairedClients: List<PairedClientItem> = emptyList(),
     val inviteQrJson: String? = null,
@@ -48,6 +52,7 @@ data class AlarmUiState(
 
 class AlarmViewModel(application: Application) : AndroidViewModel(application) {
     private val keyStore = KeyStoreManager.getInstance(application)
+    private val syncInFlight = AtomicBoolean(false)
     private val _ui = MutableStateFlow(loadInitialState())
     val ui: StateFlow<AlarmUiState> = _ui.asStateFlow()
 
@@ -164,14 +169,19 @@ class AlarmViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun refreshSnapshot() {
+    fun refreshSnapshot(silent: Boolean = false) {
         val paired = keyStore.loadPairing()
         if (paired == null || paired.cloudUrl.isEmpty()) {
-            _ui.update { it.copy(error = "Gateway not paired with a cloud relay URL") }
+            if (!silent) {
+                _ui.update { it.copy(error = "Gateway not paired with a cloud relay URL") }
+            }
             return
         }
+        if (!syncInFlight.compareAndSet(false, true)) return
         viewModelScope.launch(Dispatchers.IO) {
-            _ui.update { it.copy(busy = true, error = null) }
+            if (!silent) {
+                _ui.update { it.copy(busy = true, error = null) }
+            }
             try {
                 val reply = CloudRelayClient(paired.cloudUrl).sendEncryptedCommand(
                     keyStore,
@@ -179,25 +189,34 @@ class AlarmViewModel(application: Application) : AndroidViewModel(application) {
                     JSONObject().put("action", "get_status")
                 )
                 if (!reply.optBoolean("ok", true) || (reply.has("error") && !reply.isNull("error"))) {
-                    val errMsg = reply.optNonNullString("message")
-                        .ifEmpty { reply.optNonNullString("error", "Sync rejected") }
-                    _ui.update { it.copy(busy = false, error = errMsg) }
+                    if (!silent) {
+                        val errMsg = reply.optNonNullString("message")
+                            .ifEmpty { reply.optNonNullString("error", "Sync rejected") }
+                        _ui.update { it.copy(busy = false, error = errMsg) }
+                    }
                     return@launch
                 }
                 val snap = AlarmModels.parseSnapshot(reply)
                 _ui.update {
                     it.copy(
-                        busy = false,
+                        busy = if (silent) it.busy else false,
                         alarmState = snap.state,
                         remainingSec = snap.remainingSec,
                         isAdmin = snap.selfRole == "admin",
+                        exitDelaySec = snap.exitDelaySec,
+                        entryDelaySec = snap.entryDelaySec,
+                        sirenDurationSec = snap.sirenDurationSec,
                         events = snap.events,
                         devices = snap.devices,
-                        statusMessage = "Synced (${snap.mode} mode)"
+                        statusMessage = if (silent) it.statusMessage else "Synced (${snap.mode} mode)"
                     )
                 }
             } catch (e: Exception) {
-                _ui.update { it.copy(busy = false, error = e.message ?: "Sync failed") }
+                if (!silent) {
+                    _ui.update { it.copy(busy = false, error = e.message ?: "Sync failed") }
+                }
+            } finally {
+                syncInFlight.set(false)
             }
         }
     }
@@ -382,6 +401,41 @@ class AlarmViewModel(application: Application) : AndroidViewModel(application) {
                 }
             } catch (e: Exception) {
                 _ui.update { it.copy(busy = false, error = e.message ?: "Revoke failed") }
+            }
+        }
+    }
+
+    fun saveAlarmTimers(exitDelaySec: Int, entryDelaySec: Int, sirenDurationSec: Int) {
+        val paired = keyStore.loadPairing() ?: return
+        if (paired.cloudUrl.isEmpty()) return
+        val exitClamped = exitDelaySec.coerceIn(0, 180)
+        val entryClamped = entryDelaySec.coerceIn(0, 180)
+        val sirenClamped = sirenDurationSec.coerceIn(10, 180)
+        viewModelScope.launch(Dispatchers.IO) {
+            _ui.update { it.copy(busy = true, error = null) }
+            try {
+                val cmd = JSONObject()
+                    .put("action", "set_config")
+                    .put("exit_delay", exitClamped)
+                    .put("entry_delay", entryClamped)
+                    .put("siren_duration", sirenClamped)
+                val reply = CloudRelayClient(paired.cloudUrl).sendEncryptedCommand(keyStore, paired, cmd)
+                if (!reply.optBoolean("ok", false)) {
+                    val errMsg = reply.optNonNullString("error", "Failed to save alarm timers")
+                    _ui.update { it.copy(busy = false, error = errMsg) }
+                    return@launch
+                }
+                _ui.update {
+                    it.copy(
+                        busy = false,
+                        exitDelaySec = reply.optInt("exit_delay", exitClamped),
+                        entryDelaySec = reply.optInt("entry_delay", entryClamped),
+                        sirenDurationSec = reply.optInt("siren_duration", sirenClamped),
+                        statusMessage = "Saved delays (Exit ${exitClamped}s, Entry ${entryClamped}s)"
+                    )
+                }
+            } catch (e: Exception) {
+                _ui.update { it.copy(busy = false, error = e.message ?: "Failed to save alarm timers") }
             }
         }
     }
