@@ -802,6 +802,7 @@ code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; font-
             <button type="button" class="secondary sm" onclick="copyPairingJson()">Copy JSON</button>
             <button type="button" class="secondary sm" onclick="hidePairingQr()">Close</button>
           </div>
+          <textarea id="e2e-qr-json" readonly rows="3" style="display:none; width:100%; margin-top:10px; font-family:monospace; font-size:11px; background:var(--card); color:var(--text); border:1px solid var(--border); border-radius:6px; padding:6px;"></textarea>
         </div>
       </div>
     </div>
@@ -2101,17 +2102,35 @@ function hidePairingQr() {
   e2eQrPayloadStr = '';
   const box = document.getElementById('e2e-qr-box');
   if (box) box.style.display = 'none';
+  const ta = document.getElementById('e2e-qr-json');
+  if (ta) { ta.value = ''; ta.style.display = 'none'; }
   const canvas = document.getElementById('e2e-qr-canvas');
   if (canvas) { const ctx = canvas.getContext('2d'); if (ctx) ctx.clearRect(0, 0, canvas.width, canvas.height); }
 }
 
 async function copyPairingJson() {
   if (!e2eQrPayloadStr) return;
-  try {
-    await navigator.clipboard.writeText(e2eQrPayloadStr);
-    showToast('Pairing JSON copied.', false);
-  } catch (e) {
-    showToast('Copy failed (HTTP context); scan QR instead.', true);
+  if (navigator.clipboard && window.isSecureContext) {
+    try {
+      await navigator.clipboard.writeText(e2eQrPayloadStr);
+      showToast('Pairing JSON copied.', false);
+      return;
+    } catch (e) {}
+  }
+  const ta = document.getElementById('e2e-qr-json');
+  if (ta) {
+    ta.value = e2eQrPayloadStr;
+    ta.style.display = 'block';
+    ta.focus();
+    ta.select();
+    ta.setSelectionRange(0, ta.value.length);
+    try {
+      if (document.execCommand('copy')) {
+        showToast('Pairing JSON copied.', false);
+        return;
+      }
+    } catch (e) {}
+    showToast('Text selected below - press Ctrl+C / Copy.', false);
   }
 }
 
