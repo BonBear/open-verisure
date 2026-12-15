@@ -39,6 +39,8 @@ class AlarmForegroundService : Service() {
         if (intent?.action == ACTION_SILENCE) {
             stopAlarmPlayback()
             stopForeground(STOP_FOREGROUND_REMOVE)
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+            nm.cancel(NOTIFICATION_ID)
             stopSelf()
             return START_NOT_STICKY
         }
@@ -49,13 +51,13 @@ class AlarmForegroundService : Service() {
         val imageId = intent?.getStringExtra(EXTRA_IMAGE_ID)
 
         AlarmNotificationChannels.ensureCreated(this)
-        val notification = buildAlarmNotification(title, message, kind, imageId)
+        val notification = buildAlarmNotification(this, title, message, kind, imageId, silentChannel = true)
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             startForeground(
                 NOTIFICATION_ID,
                 notification,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_SHORT_SERVICE
             )
         } else {
             startForeground(NOTIFICATION_ID, notification)
@@ -65,53 +67,15 @@ class AlarmForegroundService : Service() {
         return START_STICKY
     }
 
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        stopAlarmPlayback()
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf(startId)
+    }
+
     override fun onDestroy() {
         stopAlarmPlayback()
         super.onDestroy()
-    }
-
-    private fun buildAlarmNotification(
-        title: String,
-        message: String,
-        kind: String,
-        imageId: String?
-    ): Notification {
-        val fullScreenIntent = Intent(this, AlarmFullScreenActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-            putExtra(EXTRA_TITLE, title)
-            putExtra(EXTRA_MESSAGE, message)
-            putExtra(EXTRA_KIND, kind)
-            if (imageId != null) putExtra(EXTRA_IMAGE_ID, imageId)
-        }
-        val fullScreenPi = PendingIntent.getActivity(
-            this,
-            1001,
-            fullScreenIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-
-        val silenceIntent = Intent(this, AlarmForegroundService::class.java).apply {
-            action = ACTION_SILENCE
-        }
-        val silencePi = PendingIntent.getService(
-            this,
-            1002,
-            silenceIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-
-        return NotificationCompat.Builder(this, AlarmNotificationChannels.CHANNEL_CRITICAL)
-            .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
-            .setContentTitle(title)
-            .setContentText(message)
-            .setPriority(NotificationCompat.PRIORITY_MAX)
-            .setCategory(NotificationCompat.CATEGORY_ALARM)
-            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .setOngoing(true)
-            .setFullScreenIntent(fullScreenPi, true)
-            .setContentIntent(fullScreenPi)
-            .addAction(android.R.drawable.ic_lock_silent_mode, "Silence Phone", silencePi)
-            .build()
     }
 
     private fun startAlarmPlayback() {
@@ -138,6 +102,7 @@ class AlarmForegroundService : Service() {
 
         val candidateUris = listOfNotNull(
             customUri,
+            AlarmNotificationChannels.builtInSirenUri(this),
             RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM),
             RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
         )
@@ -211,6 +176,59 @@ class AlarmForegroundService : Service() {
         const val EXTRA_KIND = "kind"
         const val EXTRA_IMAGE_ID = "image_id"
 
+        private fun buildAlarmNotification(
+            context: Context,
+            title: String,
+            message: String,
+            kind: String,
+            imageId: String?,
+            silentChannel: Boolean
+        ): Notification {
+            val fullScreenIntent = Intent(context, AlarmFullScreenActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                putExtra(EXTRA_TITLE, title)
+                putExtra(EXTRA_MESSAGE, message)
+                putExtra(EXTRA_KIND, kind)
+                if (imageId != null) putExtra(EXTRA_IMAGE_ID, imageId)
+            }
+            val fullScreenPi = PendingIntent.getActivity(
+                context,
+                1001,
+                fullScreenIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+
+            val silenceIntent = Intent(context, AlarmForegroundService::class.java).apply {
+                action = ACTION_SILENCE
+            }
+            val silencePi = PendingIntent.getService(
+                context,
+                1002,
+                silenceIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+
+            val builder = NotificationCompat.Builder(context, AlarmNotificationChannels.CHANNEL_CRITICAL)
+                .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+                .setContentTitle(title)
+                .setContentText(message)
+                .setPriority(NotificationCompat.PRIORITY_MAX)
+                .setCategory(NotificationCompat.CATEGORY_ALARM)
+                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                .setOngoing(true)
+                .setAutoCancel(false)
+                .setFullScreenIntent(fullScreenPi, true)
+                .setContentIntent(fullScreenPi)
+                .addAction(android.R.drawable.ic_lock_silent_mode, "Silence Phone", silencePi)
+            if (silentChannel) {
+                builder.setSilent(true)
+            }
+            val notif = builder.build()
+            notif.flags = notif.flags or Notification.FLAG_NO_CLEAR or
+                (if (!silentChannel) Notification.FLAG_INSISTENT else 0)
+            return notif
+        }
+
         fun trigger(
             context: Context,
             title: String,
@@ -228,26 +246,29 @@ class AlarmForegroundService : Service() {
             try {
                 context.startForegroundService(intent)
             } catch (_: Exception) {
-                // Fallback if Android 12+ blocks background FGS start (e.g. NORMAL-priority push)
+                // Fallback if Android restricts background FGS start: post a sticky, insistent
+                // notification on CHANNEL_CRITICAL (which carries the built-in USAGE_ALARM siren).
                 AlarmNotificationChannels.ensureCreated(context)
                 val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
-                val fallback = NotificationCompat.Builder(context, AlarmNotificationChannels.CHANNEL_CRITICAL)
-                    .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
-                    .setContentTitle(title)
-                    .setContentText(message)
-                    .setPriority(NotificationCompat.PRIORITY_MAX)
-                    .setCategory(NotificationCompat.CATEGORY_ALARM)
-                    .setAutoCancel(true)
-                    .build()
+                val fallback = buildAlarmNotification(
+                    context,
+                    title,
+                    message,
+                    kind,
+                    imageId,
+                    silentChannel = false
+                )
                 nm.notify(NOTIFICATION_ID, fallback)
             }
         }
 
         fun silence(context: Context) {
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+            nm.cancel(NOTIFICATION_ID)
             val intent = Intent(context, AlarmForegroundService::class.java).apply {
                 action = ACTION_SILENCE
             }
-            context.startService(intent)
+            runCatching { context.startService(intent) }
         }
     }
 }

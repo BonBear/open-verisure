@@ -6,7 +6,6 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
@@ -48,11 +47,11 @@
             android:showWhenLocked="true"
             android:turnScreenOn="true" />
 
-        <!-- Foreground service playing USAGE_ALARM audio (audible even in silent mode) -->
+        <!-- Foreground service (shortService allowed from high-priority FCM on Android 14/15) -->
         <service
             android:name=".alarm.AlarmForegroundService"
             android:exported="false"
-            android:foregroundServiceType="mediaPlayback" />
+            android:foregroundServiceType="shortService" />
 
         <!-- High-priority data-only FCM receiver -->
         <service

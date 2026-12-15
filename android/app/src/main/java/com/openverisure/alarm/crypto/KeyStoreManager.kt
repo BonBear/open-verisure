@@ -102,7 +102,7 @@ class KeyStoreManager private constructor(context: Context) {
 
     fun getAlarmSoundUri(): String? = prefs.getString(KEY_ALARM_SOUND_URI, null)
 
-    fun getAlarmSoundName(): String = prefs.getString(KEY_ALARM_SOUND_NAME, null) ?: "Default alarm sound"
+    fun getAlarmSoundName(): String = prefs.getString(KEY_ALARM_SOUND_NAME, null) ?: "Built-in Security Siren"
 
     fun setAlarmSound(uri: String?, name: String) = synchronized(seqLock) {
         val editor = prefs.edit().putString(KEY_ALARM_SOUND_NAME, name)

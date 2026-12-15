@@ -243,7 +243,8 @@ class MainActivity : FragmentActivity() {
                         onRefreshClients = { vm.loadPairedClients() },
                         onInviteClient = { name, asAdmin -> vm.inviteClient(name, asAdmin) },
                         onRevokeClient = { slot -> vm.revokeClient(slot) },
-                        onDismissInviteQr = { vm.clearInviteQr() }
+                        onDismissInviteQr = { vm.clearInviteQr() },
+                        onSaveAlarmTimers = { ex, en, si -> vm.saveAlarmTimers(ex, en, si) }
                     )
                 }
             }
@@ -404,7 +405,8 @@ private fun AppScaffold(
     onRefreshClients: () -> Unit,
     onInviteClient: (String, Boolean) -> Unit,
     onRevokeClient: (Int) -> Unit,
-    onDismissInviteQr: () -> Unit
+    onDismissInviteQr: () -> Unit,
+    onSaveAlarmTimers: (Int, Int, Int) -> Unit
 ) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
 
@@ -479,7 +481,8 @@ private fun AppScaffold(
                     onRefreshClients = onRefreshClients,
                     onInviteClient = onInviteClient,
                     onRevokeClient = onRevokeClient,
-                    onDismissInviteQr = onDismissInviteQr
+                    onDismissInviteQr = onDismissInviteQr,
+                    onSaveAlarmTimers = onSaveAlarmTimers
                 )
             }
         }
@@ -784,7 +787,8 @@ private fun SetupTab(
     onRefreshClients: () -> Unit,
     onInviteClient: (String, Boolean) -> Unit,
     onRevokeClient: (Int) -> Unit,
-    onDismissInviteQr: () -> Unit
+    onDismissInviteQr: () -> Unit,
+    onSaveAlarmTimers: (Int, Int, Int) -> Unit
 ) {
     var rawJson by remember { mutableStateOf("") }
     var showSetPinSheet by rememberSaveable { mutableStateOf(false) }
@@ -822,6 +826,13 @@ private fun SetupTab(
                 onInviteClient = onInviteClient,
                 onRevokeClient = onRevokeClient,
                 onDismissInviteQr = onDismissInviteQr
+            )
+            AlarmTimersCard(
+                exitDelaySec = state.exitDelaySec,
+                entryDelaySec = state.entryDelaySec,
+                sirenDurationSec = state.sirenDurationSec,
+                busy = state.busy,
+                onSaveTimers = onSaveAlarmTimers
             )
         }
         HorizontalDivider(

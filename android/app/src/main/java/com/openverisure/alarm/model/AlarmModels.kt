@@ -36,6 +36,9 @@ data class AlarmSnapshot(
     val changedBy: String,
     val sirenActive: Boolean,
     val selfRole: String = "member",
+    val exitDelaySec: Int = 30,
+    val entryDelaySec: Int = 20,
+    val sirenDurationSec: Int = 180,
     val events: List<AlarmEventItem>,
     val devices: List<SensorDeviceItem>
 )
@@ -125,6 +128,9 @@ object AlarmModels {
             changedBy = changedBy,
             sirenActive = sirenActive,
             selfRole = root.optNonNullString("self_role", "member").lowercase(),
+            exitDelaySec = config?.optInt("exit_delay", 30)?.coerceIn(0, 180) ?: 30,
+            entryDelaySec = config?.optInt("entry_delay", 20)?.coerceIn(0, 180) ?: 20,
+            sirenDurationSec = config?.optInt("siren_duration", 180)?.coerceIn(10, 180) ?: 180,
             events = events,
             devices = devices
         )
