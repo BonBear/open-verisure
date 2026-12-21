@@ -54,7 +54,10 @@ Verified **MSP430F5435A (LQFP-80 PN)** debug pins (Pin 1 = bottom-left white dot
 
 Photo overlay (`docs/images/voicebox_overlay_msp430_on_front.jpg`, about ±1.5 mm): pins 71–76
 fall on the pad row next to the labels `51`/`54`/`56`, so beep those pads (and one row either side)
-against pins 71–76 first. SBW needs only pins 71 and 76 plus `DVCC`/`GND`, so the JTAG test below
+against pins 71–76 first. The microscope overlay
+(`docs/images/voicebox_overlay_msp430_pins_on_front.jpg`, about 0.1 mm) narrows this down: pin 71
+lies under the upper and pin 76 under the lower pad of the middle column of the right-hand group
+(below the label `56`); position only, confirm by continuity. SBW needs only pins 71 and 76 plus `DVCC`/`GND`, so the JTAG test below
 can use thin wires on the IC pins before this table is filled in.
 
 | Pad | Idle level (V) | Goes to (IC + pin) | Function |
