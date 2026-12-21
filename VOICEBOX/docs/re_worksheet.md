@@ -84,11 +84,13 @@ can use thin wires on the IC pins before this table is filled in.
 
 | Step | Result |
 | :--- | :--- |
-| Tool (MSP-FET / LaunchPad eZ-FET SBW / mspdebug) | |
-| Device ID read | |
-| JTAG locked? (F5xx electronic fuse: lock signature in flash) | |
-| Flash dump (file, size, SHA-256) | |
-| **Do not try the BSL**: a wrong password mass-erases the flash | ☐ read and understood |
+| Tool (MSP-FET / LaunchPad eZ-FET SBW / mspdebug) | 2026-12-21: MSP-EXP430FR4133 eZ-FET (fw `31501001`, jumpers `3V3`/`SBWTDIO`/`SBWTCK` removed), `mspdebug tilib` in WSL; board fed 3.3 V from the Otii Arc on a battery JST (200 mA trips on inrush, 500 mA is fine) |
+| Pin 71 / pin 76 board network (supply off) | Pin 71 has a ~10 kOhm pull-down to GND (10.0 / 9.3 kOhm both polarities). Pin 76 has a ~10 kOhm pull-up (blue part, 4.7 / 10 kOhm by polarity in circuit), a capacitor, and SOT-363 `21` pins 1+2; no resistive path to GND. Neither pin beeps to pogo pads A–F. Thin wires were soldered to the pull-down / pull-up pads |
+| Levels (powered, idle) | `DVCC` (pin 67) 3.3 V, pin 71 0 V, pin 76 3.3 V |
+| Device ID read | **No response**: `MSP430_OpenDevice: Unknown device (error = 5)` on every attempt. Saleae Logic 4 on pins 71/76: SBWTCK swings full rail (no capacitive loading as on the GW-SVK) and the burst structure matches a reference capture of the LaunchPad's own FR4133 (which connects, id `0x0187`), but in the first ID burst the target never drives the TDO slot low (FR4133 does) |
+| JTAG locked? (F5xx electronic fuse: lock signature in flash) | Likely, not proven: a locked F5xx disables JTAG/SBW in its boot code and then answers nothing, which matches the capture. Stopped here; next steps are the user's call |
+| Flash dump (file, size, SHA-256) | Not possible over SBW |
+| **Do not try the BSL**: a wrong password mass-erases the flash | ☑ read and understood |
 
 ## 4. Back test pads (`70–79`, `101–105`) & Si4460 SPI
 
@@ -193,7 +195,7 @@ capture with `python tools/si446x_spi_decode.py capture.csv`.
 - [ ] Are the three `CR-2/3AZ` battery bays parallel OR-ed to a single 3.0 V rail or split across MCU vs DCX81?
 - [ ] Which front pogo pads carry MSP430 JTAG/SBW (`pins 71–76`)?
 - [ ] Do back pads `70–79` / `101–105` expose the Si4460 SPI bus (`SCLK`, `SDI`, `SDO`, `nSEL`, `nIRQ`, `SDN`) for easy Saleae sniffing?
-- [ ] Is the MSP430 JTAG locked (electronic fuse)?
+- [ ] Is the MSP430 JTAG locked (electronic fuse)? 2026-12-21: no SBW response with clean signals, so likely locked (see section 3).
 - [ ] What is stored in the 1.8 V `W25Q16DW` (DCX81 firmware + voice prompts)?
 - [ ] Is the 868 MHz link the same PHY and packet format as the door sensor and siren?
 - [ ] Is the DCX81 used as a DECT radio or only as the voice DSP?
