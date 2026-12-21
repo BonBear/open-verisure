@@ -64,6 +64,8 @@ env/
 
 # --- Operating System & Temporary Files ---
 scratch/
+# Raw microscope photo sets (hundreds of MB); downscaled results go to */docs/images/
+VOICEBOX/pictures/
 Thumbs.db
 Desktop.ini
 .DS_Store

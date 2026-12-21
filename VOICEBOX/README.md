@@ -74,7 +74,13 @@ No labelled header is printed. Candidates:
   projects the MSP430 pins onto the front: the chip sits under the upper half of the cluster, and
   pins 71–76 fall on the pad row next to the labels `51`/`54`/`56` (accuracy about ±1.5 mm, about
   one pad row), so probe those pads first. The pads reach the pins through vias, so the exact
-  pad-to-pin mapping still needs continuity.
+  pad-to-pin mapping still needs continuity. The microscope mosaics (see [Photos](#photos)) refine
+  this to about 0.1 mm in
+  [voicebox_overlay_msp430_pins_on_front.jpg](docs/images/voicebox_overlay_msp430_pins_on_front.jpg):
+  pins 67–76 lie under the middle column of the right-hand pad group (below the label `56`), with
+  pin 71 on the lower half of the upper pad and pin 76 on the lower pad; pins 16–19 (`DVCC1`,
+  `DVSS1`, BSL) lie at the lower edge of the cluster above the tact switch `49`. This is position
+  only, not a connection: beep pins 71/76 against these two pads and their neighbours first.
 - **Numbered test pads around the MSP430** on the back: `70, 71, 72, 76, 77, 79, 101, 102, 104, 105`.
   In `voicebox_closeup_msp430.jpg`, pads `70/71/72/76/77/79` sit on a bundle of 6–8 parallel traces
   that leave the pin 21–40 edge (lower half, roughly `P1.4`–`P2.4`) and run towards the Si4460
@@ -133,7 +139,15 @@ when the photo is in `docs/images/`.
 
 ## Photos
 
-Photos with GPS/EXIF metadata removed and downscaled to 3264 px live in [docs/images/](docs/images/):
+Photos with GPS/EXIF metadata removed and downscaled to 3264 px live in [docs/images/](docs/images/).
+The microscope mosaics and their overlays are downscaled stitches of 112 (front) and 132 (back)
+overlapping microscope frames; the full-resolution originals (~21000 px wide) and raw frames stay
+outside Git (`VOICEBOX/pictures/` is ignored):
+
+* [docs/images/voicebox_mosaic_front.jpg](docs/images/voicebox_mosaic_front.jpg): front side microscope mosaic (antennas at the top, pogo cluster on the left).
+* [docs/images/voicebox_mosaic_back.jpg](docs/images/voicebox_mosaic_back.jpg): back side microscope mosaic, board turned over about its vertical axis (MSP430 on the right, test pads `70–79`/`101–105` readable).
+* [docs/images/voicebox_overlay_back_on_front.jpg](docs/images/voicebox_overlay_back_on_front.jpg): the mirrored back mosaic blended onto the front. Registered on 131 vias visible on both sides (median residual about 0.05 mm), so through-vias and traces can be followed across the board.
+* [docs/images/voicebox_overlay_msp430_pins_on_front.jpg](docs/images/voicebox_overlay_msp430_pins_on_front.jpg), [docs/images/voicebox_overlay_msp430_pins_on_front_blend.jpg](docs/images/voicebox_overlay_msp430_pins_on_front_blend.jpg): all 80 MSP430F5435A lead positions (detected on the back, pin 1 at the small mould dimple next to the white PCB dot, pins 13–14 to `DA609C`) projected onto the pogo pad cluster, with JTAG/SBW, BSL and supply pins labelled; the second image adds the translucent back side.
 
 * [docs/images/voicebox_board_front.jpg](docs/images/voicebox_board_front.jpg): front (component) side — Si4460, pogo pads, FPC, 3 battery JSTs, PIR, W25Q16DW, DCX81.
 * [docs/images/voicebox_board_front_in_housing.jpg](docs/images/voicebox_board_front_in_housing.jpg): front side in the housing over the speakers.
