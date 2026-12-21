@@ -92,6 +92,7 @@ plain text, followed by AES-128 with a per-device key derived from one master ke
 ├── VOICEBOX/             Voicebox research: hardware survey, RE worksheet → VOICEBOX/README.md
 ├── tools/                Host & bench tools (CC1101 SPI decoder,
 │                         ESP32-C3 MSP430 ROM BSL flasher, photo prep)     → tools/esp32_msp430_bsl/README.md
+│                         Otii Arc power on/off from a script              → tools/otii/README.md
 ├── documentation/        Shared docs: protocol & crypto, CC flasher, gateway hardware, HA/MQTT
 ├── derive_key.py         Master key generation and per-device key derivation (KDF)
 ├── cc1110_tools.py       Shared by the CC1110 flash scripts: config.h, counter seed, serial flashing
