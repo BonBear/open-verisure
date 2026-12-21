@@ -5,6 +5,7 @@ Step-by-step procedures and pin references for the devices in
 (CMSIS-DAP, SWD, 3.3 V), CJMCU FT232H (MPSSE SPI, 3.3 V IO), the USB-serial adapter (TXD, RXD, DTR,
 CTS: **no RTS**), Saleae Logic 4, DMM, PCBite probes, USB microscope, the 868 MHz receiver, the
 project gateway, the PS3005D and the Otii Arc. Results go in each device's `re_worksheet.md`.
+To power a board from the Otii Arc from a script, use [tools/otii/](../tools/otii/README.md).
 
 Pin numbers marked "unverified" come from reference schematics or secondary sources; check them
 against the datasheet before relying on them, and confirm every net by continuity.
