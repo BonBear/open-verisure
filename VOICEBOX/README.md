@@ -82,15 +82,12 @@ No labelled header is printed. Candidates:
   `DVSS1`, BSL) lie at the lower edge of the cluster above the tact switch `49`. This is position
   only, not a connection: beep pins 71/76 against these two pads and their neighbours first.
 - **Numbered test pads around the MSP430** on the back: `70, 71, 72, 76, 77, 79, 101, 102, 104, 105`.
-  In `voicebox_closeup_msp430.jpg`, pads `70/71/72/76/77/79` sit on a bundle of 6–8 parallel traces
-  that leave the pin 21–40 edge (lower half, roughly `P1.4`–`P2.4`) and run towards the Si4460
-  corner, so they are most likely Si4460 control lines (`nIRQ`, `SDN`, `GPIO0–3`); the hardware SPI
-  candidates `UCB0` are pins 35–38. Pads `104/105` sit by pins 41–50 (`P3.6`/`P3.7`/`P4.x`). The
-  overlay [voicebox_overlay_si4460_on_back.jpg](docs/images/voicebox_overlay_si4460_on_back.jpg)
-  projects the Si4460 onto the back: it lands on the 3×3 via field of its exposed pad, with pad `77`
-  over the chip and pads `70`/`72` just above its crystal side, which supports the Si4460 reading.
-  The board is multilayer with 0.5 mm pin pitch, so the exact pad-to-pin mapping needs continuity or
-  a logic capture.
+  Beeped 2026-12-22: `79` = Si4460 `nSEL` (MSP430 pin 35), `77` = `SDO` (pin 37), `76` = `SCLK` (pin 38)
+  and `72` = pin 28 (`SDN`; the Si4460 side is only traced in the image). `SDI` (pin 36) and `nIRQ`
+  (pin 25) have no pad, only vias. The radio is therefore on the hardware SPI `UCB0`; see section 4 of
+  the [worksheet](docs/re_worksheet.md). Pads `70`, `71`, `101`, `102`, `104` and `105` are not mapped.
+  The overlay [voicebox_overlay_si4460_on_back.jpg](docs/images/voicebox_overlay_si4460_on_back.jpg)
+  shows where the Si4460 sits behind the back side.
 - **MSP430F5435A programming:** supports both 4-wire JTAG and 2-wire Spy-Bi-Wire (`SBWTCK` = pin 71,
   `SBWTDIO` = pin 76). Unlike the siren's MSP430F149, a TI LaunchPad eZ-FET (SBW) *does* support the
   F5435A. The F5435A JTAG lock is an electronic fuse (a lock signature in flash), not a physical
