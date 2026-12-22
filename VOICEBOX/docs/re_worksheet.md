@@ -177,7 +177,7 @@ capture with `python tools/si446x_spi_decode.py capture.csv`.
 | Upper 2-pin `W B` JST (pad `45`) | 2 | Confirmed visually | Speaker 1 (`M36BN20-A 8Ω 0.5W`) |
 | Lower 2-pin `W B` JST (pad `28`) | 2 | Confirmed visually | Speaker 2 (`M36BN20-A 8Ω 0.5W`) |
 | 4-pin connector, back (R/B/W wires) | 4 (3 used) | Confirmed visually | PIR board `M1821` |
-| PIR output: MSP430 pin | — | White wire of the PIR connector: logic signal, 0 V idle, pulses to 3.25 V on motion (3.3 V supply); MSP430 pin not traced | Motion detect, active high |
+| PIR output: MSP430 pin | — | White wire of the PIR connector: logic signal, 0 V idle, pulses to 3.25 V on motion (3.3 V supply). Goes to **MSP430 pin 20 (`P1.3`/`TA0.2`)**, confirmed by continuity 2026-12-22 | Motion detect, active high, interrupt-capable pin |
 | MEMS microphone: analog → `NJM2732` → ? | — | | |
 | Tact switch (front, pad `49`) | 2 | | Tamper or pairing button? |
 | U.FL `F1` (back top) | 1 | Visually traced to DCX81 | 1.9 GHz DECT RF test point |
