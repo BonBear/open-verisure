@@ -120,27 +120,35 @@ MSP430F5435A serial-port candidates (USCI) for the Si4460 and DCX81 links:
 | `UCB1` / `UCA1` | 41, 42, 54, 55 | `P3.6` STE/`UCA1CLK`, `P3.7` SIMO/SDA, `P5.4` SOMI/SCL, `P5.5` `UCB1CLK`/`UCA1STE` |
 | `UCA1` UART/SPI | 56, 57 | `P5.6` TXD/SIMO, `P5.7` RXD/SOMI |
 
-Photo trace hint (`voicebox_closeup_msp430.jpg`): pads `70/71/72/76/77/79` sit on a bundle of 6–8
-traces leaving the pin 21–40 edge (lower half, roughly `P1.4`–`P2.4`) towards the Si4460 corner, so
-they are probably Si4460 control lines rather than the SPI bus. Pads `104/105` sit by pins 41–50.
-The Si4460 overlay (`docs/images/voicebox_overlay_si4460_on_back.jpg`) puts pad `77` over the chip
-and pads `70`/`72` next to it. Confirm each row by continuity or a Saleae capture, and decode the
-capture with `python tools/si446x_spi_decode.py capture.csv`.
+**Result (2026-12-22): the Si4460 is on `UCB0`.** The back traces were followed in the microscope mosaic
+and each via/pad was then beeped to its MSP430 pin. The front-side vias go straight through the board
+and surface around pad `77` on the back. `SDN` is only half confirmed: pad `72` to pin 28 is beeped, but
+the front trace from Si4460 pin 1 to that net is read from the image (partly under silkscreen).
+
+| Si4460 signal | MSP430 pin | Port / function | Back pad | Status |
+| :--- | :--- | :--- | :--- | :--- |
+| `nSEL` (15) | 35 | `P3.0` / `UCB0STE` | 79 | Beeped |
+| `SDI` (14) | 36 | `P3.1` / `UCB0SIMO` | none | Beeped |
+| `SDO` (13) | 37 | `P3.2` / `UCB0SOMI` | 77 | Beeped |
+| `SCLK` (12) | 38 | `P3.3` / `UCB0CLK` | 76 | Beeped |
+| `nIRQ` (11) | 25 | `P2.0` (interrupt-capable) | none | Beeped |
+| `SDN` (1) | 28 | `P2.3` | 72 | Pad to pin beeped; Si4460 side from image only |
+| `GPIO0` (9) | 27 | `P2.2` | none | Image only |
+| `GPIO1` (10) | 26 | `P2.1` | none | Image only |
 
 | Pad (back, around MSP430) | MSP430 pin | Si4460 pin (or other net) | Function |
 | :--- | :--- | :--- | :--- |
 | 70 | | | |
 | 71 | | | |
-| 72 | | | |
-| 76 | | | |
-| 77 | | | |
-| 79 | | | |
+| 72 | 28 (`P2.3`) | 1 (`SDN`, Si4460 side from image only) | Radio shutdown |
+| 76 | 38 (`P3.3`) | 12 (`SCLK`) | SPI clock |
+| 77 | 37 (`P3.2`) | 13 (`SDO`) | SPI MISO |
+| 79 | 35 (`P3.0`) | 15 (`nSEL`) | SPI chip select |
 | 101 | | | |
 | 102 | | | |
 | 104 | | | |
 | 105 | | | |
-| Si4460 `SDN` (pin 1) | | | |
-| Si4460 `GPIO0`–`GPIO3` (pins 9, 10, 19, 20) | | | |
+| Si4460 `GPIO2`/`GPIO3` (pins 19, 20) | | | |
 
 ## 5. DCX81 and its 1.8 V flash (`W25Q16DW`)
 
@@ -152,7 +160,7 @@ capture with `python tools/si446x_spi_decode.py capture.csv`.
 | Content (DCX81 code, audio prompts, strings) | |
 | DCX81 JTAG / UART test pads found (`03`/`100`/`108` or bottom pads `13`/`17`/`60`?) | |
 | Link between the MSP430 and the DCX81 (UART / SPI, which pins) | |
-| Link between the MSP430 and the Si4460 (SPI pins, `nIRQ`, `SDN`) | |
+| Link between the MSP430 and the Si4460 (SPI pins, `nIRQ`, `SDN`) | `UCB0` on pins 35–38, `nIRQ` pin 25, `SDN` pin 28 (see section 4) |
 
 ## 6. Unknown parts
 
@@ -234,7 +242,7 @@ confirms the method; single register bits can still be wrong.
 
 - [ ] Are the three `CR-2/3AZ` battery bays parallel OR-ed to a single 3.0 V rail or split across MCU vs DCX81?
 - [ ] Which front pogo pads carry MSP430 JTAG/SBW (`pins 71–76`)?
-- [x] The Si4460 SPI bus can be sniffed on the front-side vias (section 4). Still open: do back pads `70–79` / `101–105` expose the Si4460 SPI bus (`SCLK`, `SDI`, `SDO`, `nSEL`, `nIRQ`, `SDN`) for easy Saleae sniffing?
+- [x] The Si4460 SPI bus can be sniffed on the front-side vias, or from the back on pads `76` (`SCLK`), `77` (`SDO`) and `79` (`nSEL`); `SDI` and `nIRQ` only on their vias (section 4).
 - [ ] Is the MSP430 JTAG locked (electronic fuse)? 2026-12-21: no SBW response with clean signals, so likely locked (see section 3).
 - [ ] What is stored in the 1.8 V `W25Q16DW` (DCX81 firmware + voice prompts)?
 - [x] Is the 868 MHz link the same PHY and packet format as the siren? Yes for the boot packet (2026-12-22, section 8).
