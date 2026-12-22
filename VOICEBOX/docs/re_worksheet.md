@@ -159,7 +159,7 @@ the front trace from Si4460 pin 1 to that net is read from the image (partly und
 | Flash dumped (**1.8 V level-shifted only!**) file, size, SHA-256 | |
 | Content (DCX81 code, audio prompts, strings) | |
 | DCX81 JTAG / UART test pads found (`03`/`100`/`108` or bottom pads `13`/`17`/`60`?) | |
-| Link between the MSP430 and the DCX81 (UART / SPI, which pins) | Not found yet. By continuity (2026-12-22), none of the five back traces that cross the narrow neck to the DCX81 (`L1`–`L5`) and none of six further vias next to it (`N1`–`N6`) reach an MSP430 pin directly; `L5` beeps end to end, so probing in the via holes works. From images only: `L2`–`L4` run to the FPC connector / front pads. **Link found: `UCA1` in SPI mode, not UART** (2026-12-22), through the four 5-pin `WW` parts (section 6): pin 41 (`P3.6`/`UCA1CLK`) clock, pin 56 (`UCA1SIMO`), pin 57 (`UCA1SOMI`), pin 55 (`P5.5`) chip select, active low. Clock 125 kHz, idle high, data changes after the falling edge and is sampled on the rising edge (mode 3), MSB first. Boot dialogue below |
+| Link between the MSP430 and the DCX81 (UART / SPI, which pins) | **Link found: `UCA1` in SPI mode, not UART** (2026-12-22), through the four 5-pin `WW` parts (section 6): pin 41 (`P3.6`/`UCA1CLK`) clock, pin 56 (`UCA1SIMO`), pin 57 (`UCA1SOMI`), pin 55 (`P5.5`) chip select, active low. Clock 125 kHz, idle high, data changes after the falling edge and is sampled on the rising edge (mode 3), MSB first. Boot dialogue below. Dead ends by continuity: the five back traces that cross the narrow neck to the DCX81 and six further vias next to it do not reach an MSP430 pin directly; from images, three of those traces run to the FPC connector / front pads |
 | Link between the MSP430 and the Si4460 (SPI pins, `nIRQ`, `SDN`) | `UCB0` on pins 35–38, `nIRQ` pin 25, `SDN` pin 28 (see section 4) |
 
 ### MSP430 to DCX81 SPI dialogue at cold boot (2026-12-23)
@@ -187,8 +187,8 @@ The MSP430 is the SPI master. It clocks replies out by sending `A9` fill bytes. 
 | +0.35 s | `0E`, one zero byte | `8E`, 8 bytes | Unknown, last command before the link goes quiet |
 
 The contents of the `92` and `93` replies are left out on purpose: they are fixed per unit and may contain
-identifiers or key material. Chip select, idle high, drops to 0 V about 2.9 s after it was first released and nothing
-more is sent, so the DCX81 is probably switched off again. No audio or voice prompt is triggered at boot.
+identifiers or key material. Chip select, idle high, drops to 0 V about 3.2 s
+after it first went high and nothing more is sent, so the DCX81 is probably switched off again. No audio or voice prompt is triggered at boot.
 
 ## 6. Unknown parts
 
