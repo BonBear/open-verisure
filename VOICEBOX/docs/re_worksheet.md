@@ -197,8 +197,8 @@ the front trace from Si4460 pin 1 to that net is read from the image (partly und
 
 | Item | Result |
 | :--- | :--- |
-| 868 MHz: frequency, modulation, data rate | From SPI, not measured on air: base 868.150 MHz + 150 kHz × channel, 2GFSK, 38.4 kbps, 19.04 kHz deviation (details below) |
-| Seen by the gateway (`sniff`) with the door sensor settings? | |
+| 868 MHz: frequency, modulation, data rate | From SPI; the 868.90 MHz channel is confirmed on air: base 868.150 MHz + 150 kHz × channel, 2GFSK, 38.4 kbps, 19.04 kHz deviation (details below) |
+| Seen by the gateway (`sniff`) with the door sensor settings? | Yes, with the receiver moved from 868.950 to 868.900 MHz (2026-12-22, below) |
 | Packet length, first bytes, device ID (`2AK2N9BR`) in plaintext? | 20 bytes + CRC-16, starts `13 10`; the label ID is not present as ASCII |
 | Supervision/heartbeat interval | Without a gateway answer: the boot packet session repeats every 60 s (section below) |
 | DECT 1.88–1.90 GHz activity during a voice session? | |
@@ -237,6 +237,20 @@ confirms the method; single register bits can still be wrong.
   `13 10 00 02 22 0A 1D FF FF FF FF 89 56 02 6A 36 18 17 06 12` + CRC-16 (poly `0x8005`, init
   `0xFFFF`) `B1 6B`. Byte 2 steps by 4 (`00`–`1C`, then wraps); all other bytes are constant over the
   three boots. Same layout as the siren's boot packet (`13 10 .. .. .. .. .. FF FF FF FF 89 ..`).
+
+### On-air reception (2026-12-22)
+
+The S2 gateway (evaluation build, `sniff all`) was moved to 868.90 MHz, voice box channel 5, by lowering
+`freqoffset` 32 steps (38 to 6); every other radio setting was the door sensor default. The voice box ran
+from the Otii Arc at 3.3 V.
+
+- 6 packets in a 78 s run, all with a valid CRC-16 after removing the PN9 whitening, at -41 dBm on the
+  bench. They came as two groups of three, 60 s apart, with 1.6 s between packets in a group. That is one
+  packet in five, as expected when listening to one of the five hop channels.
+- The content is the boot packet from the SPI capture; only byte 2 changes (`10 04 18 0C 00 14`, which is
+  +20 modulo 32 per received packet, or +4 per sent packet).
+- The gateway prints them as "invalid CRC" because it does not remove the whitening or know this length.
+- Not tested: whether the voice box accepts an answer or can be enrolled.
 
 ## 9. Open questions
 
