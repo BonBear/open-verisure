@@ -216,7 +216,7 @@ after it first went high and nothing more is sent, so the DCX81 is probably swit
 | 4-pin connector, back (R/B/W wires) | 4 (3 used) | Confirmed visually | PIR board `M1821` |
 | PIR output: MSP430 pin | — | White wire of the PIR connector: logic signal, 0 V idle, pulses to 3.25 V on motion (3.3 V supply). Goes to **MSP430 pin 20 (`P1.3`/`TA0.2`)**, confirmed by continuity 2026-12-22 | Motion detect, active high, interrupt-capable pin |
 | MEMS microphone: analog → `NJM2732` → ? | — | | |
-| Tact switch (front, pad `49`) | 2 | | Tamper or pairing button? |
+| Tact switch (front, pad `49`) | 2 | 2026-12-23: a 5 s press about 27 s after power-on raises the supply current from about 5 µA to 74 µA (about 47 kOhm to GND at 3.3 V, so probably a pull-up). Neither that press nor a short one starts any traffic to the DCX81 (chip select and pin 56 stay silent) or a larger current, and no LED blinked. The speakers were not connected, so silence proves nothing by itself. A press during start-up is not tested | Tamper or pairing button? |
 | U.FL `F1` (back top) | 1 | Visually traced to DCX81 | 1.9 GHz DECT RF test point |
 | U.FL `2` (back bottom) | 1 | Visually traced to Si4460 | 868 MHz sub-GHz RF test point |
 | Long wire antenna length (mm) | — | Visually traced to Si4460 | 868 MHz (expect ~80–90 mm) |
