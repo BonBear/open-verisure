@@ -29,7 +29,7 @@ verify on the bench.
 | MCU | `TI 61A47XTG4 M430F5435A REV H` (LQFP-80 PN) | **TI MSP430F5435A** (MSP430F5xx, 192 KB flash, 16 KB RAM). Pin 1 at bottom-left (white PCB dot in `voicebox_closeup_msp430.jpg`); pins 13–14 (`XIN`/`XOUT`) route directly to `DA609C`; pins 71–76 (JTAG/SBW/RST) sit directly opposite the front pogo pad cluster. Full PN pinout: [bench_recipes.md](../documentation/bench_recipes.md) | Confirmed |
 | MCU 32 kHz crystal | `DA609C` (2-pad metal can) | 32.768 kHz XT1 crystal routed to MSP430 pins 13–14 (`P7.0/XIN`, `P7.1/XOUT`; pins 11–12 are `AVCC`/`AVSS`) | Visually traced |
 | Sub-GHz radio | `44601B BCL01Z 1534` (QFN-20, 4×4 mm) | **Silicon Labs Si4460** rev B1 sub-GHz transceiver. Pin 1 dot at bottom-right (`voicebox_board_front.jpg`); pins 11–15 (`nIRQ`, `SCLK`, `SDO`, `SDI`, `nSEL`) on left edge; pins 16–17 (`XOUT`/`XIN`) route directly down to the metal crystal | Very likely; confirm on the bench |
-| Si4460 crystal | faint (`26...`?) 4-pad metal can | Silicon Labs AN785 recommends 26 MHz for 868 MHz designs (family default 30 MHz) | To measure |
+| Si4460 crystal | faint (`26...`?) 4-pad metal can | 26 MHz, from the `POWER_UP` command in the 2026-12-22 SPI capture | Confirmed |
 | `WLAG` (SOT-23-5) | `WLAG` | Next to Si4460 RF network; `WLA` matches ABLIC/SII `S-1315` LDO, or could be an RF switch | Measure voltage & continuity |
 | DSP / DECT SoC | `DSP Group DCX81ACPCFAE4FNC-PB ©2010 DSPG P3XT74.0G.A` (LQFP) | **DSP Group DCX81**, DECT/ULE voice SoC (audio codec, speakerphone DSP, DECT radio), surrounded by an unpopulated RF shield frame | Confirmed marking; confirm DECT RF role with SDR |
 | DCX81 crystal | `D138` (4-pad metal can, left of DCX81) | **13.824 MHz** DECT reference crystal (12 × 1.152 MHz DECT bit clock) | Visually read; verify on bench |
@@ -131,7 +131,7 @@ when the photo is in `docs/images/`.
 - [x] **Batteries:** confirmed `3× CR-2/3AZ` (3.0 V Li-MnO2, `SH384552520`).
 - [x] **DCX81 crystal:** read as `D138` (13.824 MHz DECT).
 - [x] **SOIC/MSOP-8 next to the microphone:** read as `2732 / 613 / JRC` (`NJM2732` dual op-amp).
-- [ ] The **Si4460 crystal** (below `44601B` on the front): straight-on macro to read the exact frequency marking.
+- [x] The **Si4460 crystal**: 26 MHz, read from the SPI capture (worksheet section 8).
 - [ ] The **MSOP-8 on the back, right** (`4G34 / 54663` tentative): raking light to confirm exact part number.
 - [ ] Under the **two black foam squares** on the back, if they can be lifted without damage.
 - [ ] The **other end of the FPC cable** (front panel board: buttons, LEDs) and its markings.
