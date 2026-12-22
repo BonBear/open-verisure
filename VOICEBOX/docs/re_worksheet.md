@@ -177,7 +177,7 @@ capture with `python tools/si446x_spi_decode.py capture.csv`.
 | Upper 2-pin `W B` JST (pad `45`) | 2 | Confirmed visually | Speaker 1 (`M36BN20-A 8Ω 0.5W`) |
 | Lower 2-pin `W B` JST (pad `28`) | 2 | Confirmed visually | Speaker 2 (`M36BN20-A 8Ω 0.5W`) |
 | 4-pin connector, back (R/B/W wires) | 4 (3 used) | Confirmed visually | PIR board `M1821` |
-| PIR output: MSP430 pin | — | | |
+| PIR output: MSP430 pin | — | White wire of the PIR connector: logic signal, 0 V idle, pulses to 3.25 V on motion (3.3 V supply); MSP430 pin not traced | Motion detect, active high |
 | MEMS microphone: analog → `NJM2732` → ? | — | | |
 | Tact switch (front, pad `49`) | 2 | | Tamper or pairing button? |
 | U.FL `F1` (back top) | 1 | Visually traced to DCX81 | 1.9 GHz DECT RF test point |
@@ -217,7 +217,12 @@ confirms the method; single register bits can still be wrong.
 - **PIR test (100 s capture, PIR board connected, operator asked to stay still for 60 s and then move
   for 35 s):** only the two timed sessions at 9.6 s and 69.6 s with the same packet, and no radio SPI
   activity at any other time. Motion triggered no transmission in this state (no gateway answer seen,
-  probably not enrolled). The PIR output itself was not measured.
+  probably not enrolled).
+- **PIR output (white wire, Logic 4 analog, 0.5 s samples about every 1.1 s for 150 s):** active for the
+  first ~11 s after power-on, then 0 V in all samples with the room empty (12–75 s). With a person moving
+  1–2 m in front of it (75–105 s) all 26 samples show pulses to 3.25 V; 0 V again from 107 s to the end
+  with the room empty. So the PIR board works and reports motion, but the MSP430 sends nothing for it in
+  this state.
 - **A second register set** (sync `2D D4`, direct mode, 4 kbps, 858.8 MHz) is loaded briefly at boot,
   followed by one `START_RX`; purpose unknown.
 - **Boot packet, whitening removed:**
