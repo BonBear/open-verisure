@@ -32,7 +32,7 @@ contacts (current limit ~200 mA to start; audio playback / DECT TX may need ~500
 
 | Part | Marking | Expected | Measured |
 | :--- | :--- | :--- | :--- |
-| Crystal next to the Si4460 (pins 16–17) | faint | 26 MHz (AN785 for 868 MHz) or 30 MHz | |
+| Crystal next to the Si4460 (pins 16–17) | faint | 26 MHz (AN785 for 868 MHz) or 30 MHz | **26 MHz**: `POWER_UP` sets `XO_FREQ` = 26,000,000 Hz (SPI capture 2026-12-22) |
 | MSP430 XT1 (pins 13–14, `P7.0/XIN`, `P7.1/XOUT`) | `DA609C` | 32.768 kHz | |
 | MSP430 XT2 (pins 69–70, `P5.2/XT2IN`, `P5.3/XT2OUT`) | none visible | n/a, or used as GPIO | Check whether anything is connected |
 | DCX81 crystal (left of DCX81) | `D138` | 13.824 MHz (standard DECT = 12 × 1.152 MHz) | |
@@ -104,6 +104,12 @@ top-to-bottom = pins 11–15):
 - Pin **15**: `nSEL` (CSn)
 - Pins **9 / 10 / 19 / 20**: `GPIO0` / `GPIO1` / `GPIO2` / `GPIO3` (may carry RX data, TX/RX
   switch control or clock out)
+
+Front-side probe vias (traced in the microscope mosaic; the 2026-12-22 capture decodes with this
+mapping). View: front, chip text upside down, pins 11–15 on the lower edge left to right. Each pin has
+a short trace to its own via just below the chip: pin 11 `nIRQ` to the far-left via (diagonal trace),
+pin 12 `SCLK`, pin 13 `SDO` (lowest via), pin 14 `SDI`, and pin 15 `nSEL` to the far-right via.
+PCBite needles in the via holes are enough; no soldering needed.
 
 MSP430F5435A serial-port candidates (USCI) for the Si4460 and DCX81 links:
 
@@ -183,19 +189,43 @@ capture with `python tools/si446x_spi_decode.py capture.csv`.
 
 | Item | Result |
 | :--- | :--- |
-| 868 MHz: frequency, modulation, data rate | |
+| 868 MHz: frequency, modulation, data rate | From SPI, not measured on air: base 868.150 MHz + 150 kHz × channel, 2GFSK, 38.4 kbps, 19.04 kHz deviation (details below) |
 | Seen by the gateway (`sniff`) with the door sensor settings? | |
-| Packet length, first bytes, device ID (`2AK2N9BR`) in plaintext? | |
+| Packet length, first bytes, device ID (`2AK2N9BR`) in plaintext? | 20 bytes + CRC-16, starts `13 10`; the label ID is not present as ASCII |
 | Supervision/heartbeat interval | |
 | DECT 1.88–1.90 GHz activity during a voice session? | |
 | What starts a voice session (alarm, hub, button)? | |
+
+### Si4460 SPI capture at cold boot (2026-12-22)
+
+Setup: Saleae Logic 4 at 12 MS/s on `SCLK`/`SDI`/`SDO`/`nSEL`, Otii Arc 3.3 V / 0.5 A on a battery
+JST, three cold boots. SCLK runs at about 7 MHz, which is under 2 samples per clock, so the Logic 2 SPI
+analyser output is garbage. The bytes were rebuilt by fitting each 8-clock burst to an ideal clock and
+taking a majority vote over the three boots. All eight packet variants below have a valid CRC-16, which
+confirms the method; single register bits can still be wrong.
+
+- **Profile:** 2GFSK packet mode, 38.4 kbps, 19.04 kHz deviation, 12-byte preamble, sync
+  `CB 89 CB 89` (LSB first on air = `D391 D391`), PN9 whitening done by the MSP430 (the FIFO
+  bytes are already whitened). Same profile as the siren.
+- **Frequency:** `INTE` `0x41`, `FRAC` `0x0E3F03`, channel step `0x17A1` (150 kHz): base 868.150 MHz.
+  A later `FRAC` write reads as `063F44`; its top byte is outside the valid range, so it is most likely
+  a misread `0E3F44` (+1.6 kHz).
+- **TX hopping:** channels 0, 1, 2, 5, 6 in turn (868.15, 868.30, 868.45, 868.90, 869.05 MHz), one
+  packet about every 0.32 s from about 4.2 s after the first radio setup until the end of the capture. RX
+  follows each packet. No received packet was identified.
+- **A second register set** (sync `2D D4`, direct mode, 4 kbps, 858.8 MHz) is loaded briefly at boot,
+  followed by one `START_RX`; purpose unknown.
+- **Boot packet, whitening removed:**
+  `13 10 00 02 22 0A 1D FF FF FF FF 89 56 02 6A 36 18 17 06 12` + CRC-16 (poly `0x8005`, init
+  `0xFFFF`) `B1 6B`. Byte 2 steps by 4 (`00`–`1C`, then wraps); all other bytes are constant over the
+  three boots. Same layout as the siren's boot packet (`13 10 .. .. .. .. .. FF FF FF FF 89 ..`).
 
 ## 9. Open questions
 
 - [ ] Are the three `CR-2/3AZ` battery bays parallel OR-ed to a single 3.0 V rail or split across MCU vs DCX81?
 - [ ] Which front pogo pads carry MSP430 JTAG/SBW (`pins 71–76`)?
-- [ ] Do back pads `70–79` / `101–105` expose the Si4460 SPI bus (`SCLK`, `SDI`, `SDO`, `nSEL`, `nIRQ`, `SDN`) for easy Saleae sniffing?
+- [x] The Si4460 SPI bus can be sniffed on the front-side vias (section 4). Still open: do back pads `70–79` / `101–105` expose the Si4460 SPI bus (`SCLK`, `SDI`, `SDO`, `nSEL`, `nIRQ`, `SDN`) for easy Saleae sniffing?
 - [ ] Is the MSP430 JTAG locked (electronic fuse)? 2026-12-21: no SBW response with clean signals, so likely locked (see section 3).
 - [ ] What is stored in the 1.8 V `W25Q16DW` (DCX81 firmware + voice prompts)?
-- [ ] Is the 868 MHz link the same PHY and packet format as the door sensor and siren?
+- [x] Is the 868 MHz link the same PHY and packet format as the siren? Yes for the boot packet (2026-12-22, section 8).
 - [ ] Is the DCX81 used as a DECT radio or only as the voice DSP?
