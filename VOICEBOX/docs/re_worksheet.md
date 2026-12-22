@@ -192,7 +192,7 @@ capture with `python tools/si446x_spi_decode.py capture.csv`.
 | 868 MHz: frequency, modulation, data rate | From SPI, not measured on air: base 868.150 MHz + 150 kHz × channel, 2GFSK, 38.4 kbps, 19.04 kHz deviation (details below) |
 | Seen by the gateway (`sniff`) with the door sensor settings? | |
 | Packet length, first bytes, device ID (`2AK2N9BR`) in plaintext? | 20 bytes + CRC-16, starts `13 10`; the label ID is not present as ASCII |
-| Supervision/heartbeat interval | |
+| Supervision/heartbeat interval | Without a gateway answer: the boot packet session repeats every 60 s (section below) |
 | DECT 1.88–1.90 GHz activity during a voice session? | |
 | What starts a voice session (alarm, hub, button)? | |
 
@@ -211,8 +211,13 @@ confirms the method; single register bits can still be wrong.
   A later `FRAC` write reads as `063F44`; its top byte is outside the valid range, so it is most likely
   a misread `0E3F44` (+1.6 kHz).
 - **TX hopping:** channels 0, 1, 2, 5, 6 in turn (868.15, 868.30, 868.45, 868.90, 869.05 MHz), one
-  packet about every 0.32 s from about 4.2 s after the first radio setup until the end of the capture. RX
-  follows each packet. No received packet was identified.
+  packet about every 0.32 s, RX after each packet. No received packet was identified.
+- **Timing:** the first session starts about 4.2 s after the first radio setup and lasts about 4.8 s
+  (15 packets). The radio is then silent; the next session starts 60.0 s after the previous one.
+- **PIR test (100 s capture, PIR board connected, operator asked to stay still for 60 s and then move
+  for 35 s):** only the two timed sessions at 9.6 s and 69.6 s with the same packet, and no radio SPI
+  activity at any other time. Motion triggered no transmission in this state (no gateway answer seen,
+  probably not enrolled). The PIR output itself was not measured.
 - **A second register set** (sync `2D D4`, direct mode, 4 kbps, 858.8 MHz) is loaded briefly at boot,
   followed by one `START_RX`; purpose unknown.
 - **Boot packet, whitening removed:**
