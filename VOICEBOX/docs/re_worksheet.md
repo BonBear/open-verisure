@@ -159,7 +159,7 @@ the front trace from Si4460 pin 1 to that net is read from the image (partly und
 | Flash dumped (**1.8 V level-shifted only!**) file, size, SHA-256 | |
 | Content (DCX81 code, audio prompts, strings) | |
 | DCX81 JTAG / UART test pads found (`03`/`100`/`108` or bottom pads `13`/`17`/`60`?) | |
-| Link between the MSP430 and the DCX81 (UART / SPI, which pins) | Not found yet. By continuity (2026-12-22), none of the five back traces that cross the narrow neck to the DCX81 (`L1`–`L5`) and none of six further vias next to it (`N1`–`N6`) reach an MSP430 pin directly; `L5` beeps end to end, so probing in the via holes works. From images only: `L2`–`L4` run to the FPC connector / front pads. Candidate path: the four 5-pin `WW` parts next to the MSP430 (section 6) |
+| Link between the MSP430 and the DCX81 (UART / SPI, which pins) | Not found yet. By continuity (2026-12-22), none of the five back traces that cross the narrow neck to the DCX81 (`L1`–`L5`) and none of six further vias next to it (`N1`–`N6`) reach an MSP430 pin directly; `L5` beeps end to end, so probing in the via holes works. From images only: `L2`–`L4` run to the FPC connector / front pads. **Candidate link: `UCA1`** through the four 5-pin `WW` parts (section 6): pin 56 (`P5.6`/`UCA1TXD`), pin 57 (`P5.7`/`UCA1RXD`) and pin 41 (`P3.6`) beep to a `WW` part. The DCX81 side is not traced yet |
 | Link between the MSP430 and the Si4460 (SPI pins, `nIRQ`, `SDN`) | `UCB0` on pins 35–38, `nIRQ` pin 25, `SDN` pin 28 (see section 4) |
 
 ## 6. Unknown parts
@@ -171,7 +171,7 @@ the front trace from Si4460 pin 1 to that net is read from the image (partly und
 | Back right of top (near U.FL `F1`) | `4G34 / 54663` (tentative) | MSOP-8 | | |
 | Battery switches (back, ×3) | `SP1 539` | DFN-4/6 | Paired with `F1`/`F2`/`F3` (`N`) & `M` diodes | Candidate per-bay battery OR-ing / load switch |
 | 6-pin near MSP430 (×2) | `21` | SOT-363 | Beeped 2026-12-22 (back view, marking side up as in the mosaic): the lower part's right-middle and right-bottom pins are tied together and to MSP430 pin 76 (`RST`); its left-bottom pin goes to the upper part's right-bottom pin. No other pin of either part reaches an MSP430 pin | Dual transistor in the reset circuit? |
-| 5-pin next to MSP430 (×4, back) | `WW` | SOT-353 / SC-70-5 | Images only: between MSP430 top-edge pins (including the `UCA1` pins 55–57) and vias to the front; a shared net goes to front pad `110` | Candidate single-gate buffers / level shifters towards the DCX81 |
+| 5-pin next to MSP430 (×4, back) | `WW` | SOT-353 / SC-70-5 | Beeped 2026-12-22: `W1` to MSP430 pin 57, `W2` pin 56, `W4` pin 41 (`W1`–`W3` left to right above the MSP430, `W4` next to `104`); the middle pin of `W4` is GND. `W3` was read as pin 75, but the image shows pin 55 (re-check). Images only: the middle pins of `W2`/`W3` are also on the ground plane; a shared net goes to front pad `110` | Candidate level shifters towards the DCX81 (for example a `1G125`-type buffer with grounded input used as open drain) |
 | SOT-23 parts (×5) | `64` | SOT-23 | | |
 | Black foam squares on back (×2) | — | — | Mechanical spacers or parts underneath? | |
 
