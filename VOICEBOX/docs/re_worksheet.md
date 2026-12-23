@@ -159,8 +159,36 @@ the front trace from Si4460 pin 1 to that net is read from the image (partly und
 | Flash dumped (**1.8 V level-shifted only!**) file, size, SHA-256 | |
 | Content (DCX81 code, audio prompts, strings) | |
 | DCX81 JTAG / UART test pads found (`03`/`100`/`108` or bottom pads `13`/`17`/`60`?) | |
-| Link between the MSP430 and the DCX81 (UART / SPI, which pins) | |
+| Link between the MSP430 and the DCX81 (UART / SPI, which pins) | **Link found: `UCA1` in SPI mode, not UART** (2026-12-22), through the four 5-pin `WW` parts (section 6): pin 41 (`P3.6`/`UCA1CLK`) clock, pin 56 (`UCA1SIMO`), pin 57 (`UCA1SOMI`), pin 55 (`P5.5`) chip select, active low. Clock 125 kHz, idle high, data changes after the falling edge and is sampled on the rising edge (mode 3), MSB first. Boot dialogue below. Dead ends by continuity: the five back traces that cross the narrow neck to the DCX81 and six further vias next to it do not reach an MSP430 pin directly; from images, three of those traces run to the FPC connector / front pads |
 | Link between the MSP430 and the Si4460 (SPI pins, `nIRQ`, `SDN`) | `UCB0` on pins 35–38, `nIRQ` pin 25, `SDN` pin 28 (see section 4) |
+
+### MSP430 to DCX81 SPI dialogue at cold boot (2026-12-23)
+
+Setup: Saleae Logic 4 on the solder bridges next to the `WW` parts (Ch0 pin 56, Ch1 pin 57, Ch2 pin 55,
+Ch3 pin 41), Otii Arc 3.3 V / 0.5 A on a battery JST. Two cold boots (2026-12-22 and 2026-12-23) gave
+identical DCX81 replies; pins 56 and 55 were only captured in the second one.
+
+The MSP430 is the SPI master. It clocks replies out by sending `A9` fill bytes. Frame layout:
+
+`length (bytes that follow) | sequence (2, big endian) | command | status/parameters | checksum`
+
+- The first DCX81 frame (`09 10 00 C0 ...`) is unsolicited and looks like a boot message; its sequence
+  field is `10 00`.
+- A reply repeats the sequence number and sets bit 7 of the command (`12` is answered by `92`).
+- Checksum: 8-bit sum of all bytes before it **except the last data byte**. This holds for all 14 frames.
+  A plain sum over everything fails on the `92` and `93` replies, the only frames where that byte is not 0.
+
+| Time after DCX81 select | MSP430 sends | DCX81 answers | Meaning |
+| :--- | :--- | :--- | :--- |
+| +0.30 s | | `C0`, 9 bytes | Boot / ready message (assumed) |
+| +0.31 s | `00`, 24 bytes | `80`, 8 bytes | Configuration (assumed) |
+| +0.31 s | `12`, no data | `92`, 20 bytes | Fixed data, same on both boots: version or ID (assumed) |
+| +0.34 s | `13`, no data | `93`, 24 bytes | Fixed data, same on both boots: ID (assumed) |
+| +0.35 s | `0E`, one zero byte | `8E`, 8 bytes | Unknown, last command before the link goes quiet |
+
+The contents of the `92` and `93` replies are left out on purpose: they are fixed per unit and may contain
+identifiers or key material. Chip select, idle high, drops to 0 V about 3.2 s
+after it first went high and nothing more is sent, so the DCX81 is probably switched off again. No audio or voice prompt is triggered at boot.
 
 ## 6. Unknown parts
 
@@ -170,7 +198,8 @@ the front trace from Si4460 pin 1 to that net is read from the image (partly und
 | Mic preamp (back, top) | `2732 / 613 / JRC` | MSOP-8 (VSP8) | Below MEMS mic | **NJM2732** dual RRIO op-amp (confirm) |
 | Back right of top (near U.FL `F1`) | `4G34 / 54663` (tentative) | MSOP-8 | | |
 | Battery switches (back, ×3) | `SP1 539` | DFN-4/6 | Paired with `F1`/`F2`/`F3` (`N`) & `M` diodes | Candidate per-bay battery OR-ing / load switch |
-| 6-pin near MSP430 (×2) | `21` | SOT-363 | | |
+| 6-pin near MSP430 (×2) | `21` | SOT-363 | Beeped 2026-12-22 (back view, marking side up as in the mosaic): the lower part's right-middle and right-bottom pins are tied together and to MSP430 pin 76 (`RST`); its left-bottom pin goes to the upper part's right-bottom pin. No other pin of either part reaches an MSP430 pin | Dual transistor in the reset circuit? |
+| 5-pin next to MSP430 (×4, back) | `WW` | SOT-353 / SC-70-5 | Beeped 2026-12-22: `W1` to MSP430 pin 57, `W2` pin 56, `W3` pin 55, `W4` pin 41 (`W1`–`W3` left to right above the MSP430, `W4` next to `104`); the middle pins of `W2`, `W3` and `W4` are GND. Images only: a shared net goes to front pad `110` | Candidate level shifters towards the DCX81 (for example a `1G125`-type buffer with grounded input used as open drain); they carry the `UCA1` SPI bus |
 | SOT-23 parts (×5) | `64` | SOT-23 | | |
 | Black foam squares on back (×2) | — | — | Mechanical spacers or parts underneath? | |
 
@@ -197,8 +226,8 @@ the front trace from Si4460 pin 1 to that net is read from the image (partly und
 
 | Item | Result |
 | :--- | :--- |
-| 868 MHz: frequency, modulation, data rate | From SPI, not measured on air: base 868.150 MHz + 150 kHz × channel, 2GFSK, 38.4 kbps, 19.04 kHz deviation (details below) |
-| Seen by the gateway (`sniff`) with the door sensor settings? | |
+| 868 MHz: frequency, modulation, data rate | From SPI; the 868.90 MHz channel is confirmed on air: base 868.150 MHz + 150 kHz × channel, 2GFSK, 38.4 kbps, 19.04 kHz deviation (details below) |
+| Seen by the gateway (`sniff`) with the door sensor settings? | Yes, with the receiver moved from 868.950 to 868.900 MHz (2026-12-22, below) |
 | Packet length, first bytes, device ID (`2AK2N9BR`) in plaintext? | 20 bytes + CRC-16, starts `13 10`; the label ID is not present as ASCII |
 | Supervision/heartbeat interval | Without a gateway answer: the boot packet session repeats every 60 s (section below) |
 | DECT 1.88–1.90 GHz activity during a voice session? | |
@@ -237,6 +266,20 @@ confirms the method; single register bits can still be wrong.
   `13 10 00 02 22 0A 1D FF FF FF FF 89 56 02 6A 36 18 17 06 12` + CRC-16 (poly `0x8005`, init
   `0xFFFF`) `B1 6B`. Byte 2 steps by 4 (`00`–`1C`, then wraps); all other bytes are constant over the
   three boots. Same layout as the siren's boot packet (`13 10 .. .. .. .. .. FF FF FF FF 89 ..`).
+
+### On-air reception (2026-12-22)
+
+The S2 gateway (evaluation build, `sniff all`) was moved to 868.90 MHz, voice box channel 5, by lowering
+`freqoffset` 32 steps (38 to 6); every other radio setting was the door sensor default. The voice box ran
+from the Otii Arc at 3.3 V.
+
+- 6 packets in a 78 s run, all with a valid CRC-16 after removing the PN9 whitening, at -41 dBm on the
+  bench. They came as two groups of three, 60 s apart, with 1.6 s between packets in a group. That is one
+  packet in five, as expected when listening to one of the five hop channels.
+- The content is the boot packet from the SPI capture; only byte 2 changes (`10 04 18 0C 00 14`, which is
+  +20 modulo 32 per received packet, or +4 per sent packet).
+- The gateway prints them as "invalid CRC" because it does not remove the whitening or know this length.
+- Not tested: whether the voice box accepts an answer or can be enrolled.
 
 ## 9. Open questions
 

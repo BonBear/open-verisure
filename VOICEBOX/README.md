@@ -38,7 +38,8 @@ verify on the bench.
 | MSOP-8 on back (right of top) | `4G34 / 54663` (tentative) | Next to DECT U.FL `F1` and `SP1 539` — possible audio amplifier or regulator | Unknown; trace on bench |
 | Battery switches (back, ×3) | `SP1 539` (×3, 4/6-pin DFN along right edge) | Three identical parts paired with SMD fuses `F1`/`F2`/`F3` (marked `N`) and diodes (`M`) — almost certainly per-bay OR-ing / load-switch / reverse-polarity protection for the 3× `CR-2/3AZ` cells | Assumption; confirm by continuity |
 | SOT-23 transistors (×5) | `64` (3 right of MSP430, 2 near top battery, 1 near Si4460) | Digital transistors or MOSFETs (Panasonic/Rohm `64` family) | Unknown |
-| 6-pin parts near MSP430 (×2) | `21` (SOT-363 / SC-70-6) | Dual transistor / level shifter / logic gate near MSP430 & PIR connector | Unknown |
+| 6-pin parts near MSP430 (×2) | `21` (SOT-363 / SC-70-6) | Dual transistor (reset circuit?); one part is tied to MSP430 pin 76 (`RST`) | Assumption, `RST` beeped |
+| 5-pin parts next to MSP430 (×4) | `WW` (SOT-353 / SC-70-5) | Level shifters on the MSP430 to DCX81 **SPI** link (`UCA1`, pins 41/55/56/57, 125 kHz); see [re_worksheet.md](docs/re_worksheet.md) section 5 | Link captured; part type assumed |
 | Microphone | gold MEMS can with acoustic port, top of back side | Analog MEMS microphone (feeds `NJM2732`) | Confirmed part type |
 | PIR | white Fresnel dome + daughterboard `M1821` (3 leads, R/W/B wires to back 4-pin header) | Passive infrared motion sensor | Confirmed assembly |
 | Speakers | 2× `M36BN20-A 8Ω 0.5W` | 36 mm 8 Ω speakers in front cover, wired to the two 2-pin `W B` JST headers (pads `45` and `28`) | Confirmed |
