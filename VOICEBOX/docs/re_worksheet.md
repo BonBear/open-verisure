@@ -20,7 +20,7 @@ contacts (current limit ~200 mA to start; audio playback / DECT TX may need ~500
 | MSP430 VCORE (pin 49, 470 nF cap) | ~1.4–1.9 V (PMM core level 0–3) | | Shows which core level the firmware runs; never load this pin |
 | Si4460 VDD (pins 6, 8) | 1.8–3.6 V (likely ~3.0 V) | | |
 | DCX81 core / IO rails | 1.2 V core; separate QSPI IO domain 1.8 V or 3.3 V (Synaptics brief) | | QSPI IO should read 1.8 V to match the W25Q16DW |
-| W25Q16DW VCC (pin 8) | **1.65–1.95 V** (1.8 V ONLY!) | | Confirm before any SPI hookup |
+| W25Q16DW VCC (pin 8) | **1.65–1.95 V** (1.8 V ONLY!) | **1.903 V** (DMM MAX, 2026-12-28) | Upper part of the allowed range; keep anything that drives the flash below 1.95 V |
 | Output of `WLAG` (SOT-23-5) | LDO (~1.0–3.0 V) or RF switch? | | |
 | Rail at the 330 µF cap (`p3 330 6V`, `+` pad `44`) | ~3.0 V or boosted? | | |
 | Idle current (3.0 V) | µA range | | |
@@ -154,10 +154,10 @@ the front trace from Si4460 pin 1 to that net is read from the image (partly und
 
 | Item | Result |
 | :--- | :--- |
-| W25Q16DW VCC (pin 8) verified at ~1.8 V | |
+| W25Q16DW VCC (pin 8) verified at ~1.8 V | Yes: 1.903 V maximum during a cold boot (2026-12-28) |
 | W25Q16DW JEDEC ID (expected `EF 60 15`) | |
-| Flash dumped (**1.8 V level-shifted only!**) file, size, SHA-256 | |
-| Content (DCX81 code, audio prompts, strings) | |
+| Flash dumped (**1.8 V level-shifted only!**) file, size, SHA-256 | Not dumped. 53,740 bytes (2.6 %) recovered by passive sniffing, see below |
+| Content (DCX81 code, audio prompts, strings) | DCX81 firmware with a DECT radio test menu, see below. Audio prompts not looked for yet |
 | DCX81 JTAG / UART test pads found (`03`/`100`/`108` or bottom pads `13`/`17`/`60`?) | |
 | Link between the MSP430 and the DCX81 (UART / SPI, which pins) | **Link found: `UCA1` in SPI mode, not UART** (2026-12-22), through the four 5-pin `WW` parts (section 6): pin 41 (`P3.6`/`UCA1CLK`) clock, pin 56 (`UCA1SIMO`), pin 57 (`UCA1SOMI`), pin 55 (`P5.5`) chip select, active low. Clock 125 kHz, idle high, data changes after the falling edge and is sampled on the rising edge (mode 3), MSB first. Boot dialogue below. Dead ends by continuity: the five back traces that cross the narrow neck to the DCX81 and six further vias next to it do not reach an MSP430 pin directly; from images, three of those traces run to the FPC connector / front pads |
 | Link between the MSP430 and the Si4460 (SPI pins, `nIRQ`, `SDN`) | `UCB0` on pins 35–38, `nIRQ` pin 25, `SDN` pin 28 (see section 4) |
@@ -189,6 +189,31 @@ The MSP430 is the SPI master. It clocks replies out by sending `A9` fill bytes. 
 The contents of the `92` and `93` replies are left out on purpose: they are fixed per unit and may contain
 identifiers or key material. Chip select, idle high, drops to 0 V about 3.2 s
 after it first went high and nothing more is sent, so the DCX81 is probably switched off again. No audio or voice prompt is triggered at boot.
+
+### Passive sniff of the W25Q16DW at cold boot (2026-12-28)
+
+Setup: SLA5032 logic analyzer on the flash pins (`CS`, `CLK`, `DI`, `DO`, `WP`, `HOLD`), Otii Arc 3.3 V /
+0.5 A on a battery JST. The analyzer ran a bitstream with a low input threshold (about 0.6–0.9 V), because the
+normal one switches at about 1.5 V. Nothing was driven into the flash. Five cold boots at 500 MS/s, 130 ms each.
+
+- **Boot loader phase, 0–5.5 ms:** 500 reads with opcode `03`, in 4 or 16 byte pieces, clock 14–20 MHz.
+- **Main phase, from 6.0 ms:** opcode `0B` (fast read, one data line), clock 79.5 MHz, in 4 or 16 byte pieces.
+  Some clock lows are swallowed at this speed, so an ideal clock was fitted to each chip-select window.
+  The decode was checked against the boot loader phase: all 532 bytes read in both phases matched.
+- **Two starts:** all bus lines go low about 16 ms after the first read. The bus starts again about 1.95 s
+  after the first read, runs for about 24 ms and then stays idle with `CS` and `HOLD` high (one 3.3 s
+  overview capture). This looks like the DCX81 being switched off and on again, but the supply rail was not
+  recorded.
+- **Coverage:** 53,740 bytes, mostly one block at `0x0962E8`–`0x0A225F`, plus small pieces near `0x000000`,
+  `0x041640` and `0x04B6E0`–`0x0505BF`. 53,642 bytes were identical every time they were captured, 97
+  were decided by majority and 1 is undecided. 10–50 bytes per boot were misread.
+- **Code:** a mix of ARM and Thumb instructions, big endian. Text is stored with the bytes of each 32-bit
+  word reversed.
+- **Strings:** a DECT production test menu (`LMAC ATE Tests`, carrier, slot, preamble, PP/FP sync pattern,
+  BER/FER measurement, continuous RX/TX) and a table of supported flash chips that includes the W25Q family.
+  So the firmware contains a DECT radio stack. This does not show that the voice box uses it in normal operation.
+
+The images are vendor firmware and are not in the repository.
 
 ## 6. Unknown parts
 
@@ -287,6 +312,6 @@ from the Otii Arc at 3.3 V.
 - [ ] Which front pogo pads carry MSP430 JTAG/SBW (`pins 71–76`)?
 - [x] The Si4460 SPI bus can be sniffed on the front-side vias, or from the back on pads `76` (`SCLK`), `77` (`SDO`) and `79` (`nSEL`); `SDI` and `nIRQ` only on their vias (section 4).
 - [ ] Is the MSP430 JTAG locked (electronic fuse)? 2026-12-21: no SBW response with clean signals, so likely locked (see section 3).
-- [ ] What is stored in the 1.8 V `W25Q16DW` (DCX81 firmware + voice prompts)?
+- [ ] What is stored in the 1.8 V `W25Q16DW`? Partly answered 2026-12-28: DCX81 firmware (section 5). Voice prompts are not confirmed; that needs a full dump through a level shifter.
 - [x] Is the 868 MHz link the same PHY and packet format as the siren? Yes for the boot packet (2026-12-22, section 8).
-- [ ] Is the DCX81 used as a DECT radio or only as the voice DSP?
+- [ ] Is the DCX81 used as a DECT radio or only as the voice DSP? Its firmware contains DECT radio test code (section 5), but DECT traffic has not been seen.
