@@ -155,9 +155,9 @@ the front trace from Si4460 pin 1 to that net is read from the image (partly und
 | Item | Result |
 | :--- | :--- |
 | W25Q16DW VCC (pin 8) verified at ~1.8 V | Yes: 1.903 V maximum during a cold boot (2026-12-28) |
-| W25Q16DW JEDEC ID (expected `EF 60 15`) | |
-| Flash dumped (**1.8 V level-shifted only!**) file, size, SHA-256 | Not dumped. 53,740 bytes (2.6 %) recovered by passive sniffing, see below |
-| Content (DCX81 code, audio prompts, strings) | DCX81 firmware with a DECT radio test menu, see below. Audio prompts not looked for yet |
+| W25Q16DW JEDEC ID (expected `EF 60 15`) | `EF 60 15` (2026-12-28), status registers `00` / `02` (`QE` set) |
+| Flash dumped (**1.8 V level-shifted only!**) file, size, SHA-256 | Full image, 2,097,152 bytes, SHA-256 `fabc331c842be7018414197ea4e4796b14768d68d62b64cbbabd27ad05030a3f` (2026-12-28, consensus of many reads, see below) |
+| Content (DCX81 code, audio prompts, strings) | DCX81 firmware with DECT and tone/melody code, see below. Audio prompts not identified yet |
 | DCX81 JTAG / UART test pads found (`03`/`100`/`108` or bottom pads `13`/`17`/`60`?) | |
 | Link between the MSP430 and the DCX81 (UART / SPI, which pins) | **Link found: `UCA1` in SPI mode, not UART** (2026-12-22), through the four 5-pin `WW` parts (section 6): pin 41 (`P3.6`/`UCA1CLK`) clock, pin 56 (`UCA1SIMO`), pin 57 (`UCA1SOMI`), pin 55 (`P5.5`) chip select, active low. Clock 125 kHz, idle high, data changes after the falling edge and is sampled on the rising edge (mode 3), MSB first. Boot dialogue below. Dead ends by continuity: the five back traces that cross the narrow neck to the DCX81 and six further vias next to it do not reach an MSP430 pin directly; from images, three of those traces run to the FPC connector / front pads |
 | Link between the MSP430 and the Si4460 (SPI pins, `nIRQ`, `SDN`) | `UCB0` on pins 35–38, `nIRQ` pin 25, `SDN` pin 28 (see section 4) |
@@ -212,6 +212,34 @@ normal one switches at about 1.5 V. Nothing was driven into the flash. Five cold
 - **Strings:** a DECT production test menu (`LMAC ATE Tests`, carrier, slot, preamble, PP/FP sync pattern,
   BER/FER measurement, continuous RX/TX) and a table of supported flash chips that includes the W25Q family.
   So the firmware contains a DECT radio stack. This does not show that the voice box uses it in normal operation.
+
+### Full read-only dump (2026-12-28)
+
+Setup: FT232H through a TXB0108, board fed only with 1.80 V from the Otii Arc (0.1 A limit) on flash pin 8,
+batteries out, `HOLD` pulled up with 10 kOhm. Only read opcodes were used (`AB`, `9F`, `05`, `35`, `03`).
+
+- **`CS` through the TXB0108 did not work.** The ID was right every time, but array reads turned to all ones after
+  the first 0 to 1 change on `DO`, at every clock from 0.05 to 2 MHz. Driving `CS` from the FT232H through a
+  1 kOhm / 1 kOhm divider (1.65 V) removed that error, so the weak `CS` drive was the likely cause.
+- **Remaining error:** a transaction was either right or wrong as a whole (wrong command or address), and long
+  ones lost the chip after a while. `CLK` and `DI` still go through the TXB0108 and are the likely cause; dividers
+  there too should be tried next time.
+- **How the image was made:** 21 passes of 256-byte reads at 1 MHz with different start addresses, then extra
+  reads of the weak places. A read counts only if it agrees with the others. Every byte has at least 4 agreeing
+  reads.
+- **Check:** 53,739 of the 53,740 sniffed bytes match. The last one (`0x04C0E1`, dump `0A`) is the byte the sniff
+  left undecided; 16 of 21 raw reads gave `0A`.
+
+| Address | Content |
+| :--- | :--- |
+| `0x000000`–`0x06BFFF` | Data (code and text) |
+| `0x06C000`–`0x06FFFF` | Zeros |
+| `0x070000`–`0x0A225F` | Data; `0x0962E8`–`0x0A225F` is what the DCX81 reads at start |
+| `0x0A2260`–`0x1FFFFF` | Blank (`FF`), 69 % of the chip |
+
+Strings point to a general DECT handset/base firmware adapted for this product: call and network tones,
+`Melody`, a wideband voice (NG-DECT) profile, voice activity detection settings, an `AT+DECT=` command set and a
+CPU interface (`CpuifTone...`) with tone type, volume and cycle.
 
 The images are vendor firmware and are not in the repository.
 
@@ -312,6 +340,6 @@ from the Otii Arc at 3.3 V.
 - [ ] Which front pogo pads carry MSP430 JTAG/SBW (`pins 71–76`)?
 - [x] The Si4460 SPI bus can be sniffed on the front-side vias, or from the back on pads `76` (`SCLK`), `77` (`SDO`) and `79` (`nSEL`); `SDI` and `nIRQ` only on their vias (section 4).
 - [ ] Is the MSP430 JTAG locked (electronic fuse)? 2026-12-21: no SBW response with clean signals, so likely locked (see section 3).
-- [ ] What is stored in the 1.8 V `W25Q16DW`? Partly answered 2026-12-28: DCX81 firmware (section 5). Voice prompts are not confirmed; that needs a full dump through a level shifter.
+- [ ] What is stored in the 1.8 V `W25Q16DW`? Fully dumped 2026-12-28: DCX81 firmware in the first 649 KB, the rest is blank (section 5). Still open: whether any of it is recorded voice prompts.
 - [x] Is the 868 MHz link the same PHY and packet format as the siren? Yes for the boot packet (2026-12-22, section 8).
 - [ ] Is the DCX81 used as a DECT radio or only as the voice DSP? Its firmware contains DECT radio test code (section 5), but DECT traffic has not been seen.

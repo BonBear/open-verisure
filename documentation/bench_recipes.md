@@ -140,6 +140,8 @@ Read twice and compare the SHA-256 of both files before trusting the dump.
   board modification), or power the flash side at 1.8 V and put a 4-channel bidirectional level
   shifter (TXB0104 / TXS0108) on CLK, MOSI, CS and MISO. MISO at 1.8 V is marginal for the FT232H's
   input threshold, so shift it too.
+  Bench result 2026-12-28: a TXB0108 drives `CS` too weakly in circuit (right ID, bad array reads). Drive
+  `CS` through a 1 kOhm / 1 kOhm divider from the FT232H, and preferably `CLK` and `MOSI` too.
 - Smoke detector (W25Q16JL): verified at 3.0 V (board on `BAT+`, `RES` tied to `GND`). Its VCC is
   power-gated and stays at 0 V while the EFR32 is in reset, so feed 3.0 V directly to `IC6` pin 8
   (or pad `60`) and check it with a DMM before probing.
