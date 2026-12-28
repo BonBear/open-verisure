@@ -243,6 +243,37 @@ CPU interface (`CpuifTone...`) with tone type, volume and cycle.
 
 The images are vendor firmware and are not in the repository.
 
+### Firmware analysis (2026-12-28)
+
+The image is **little-endian ARM code**, but every 32-bit word is byte-reversed in our dump (byte lanes
+swapped between the flash and the DCX81), so strings are only readable after swapping each word. Code starts
+at `0x100` (`0xE3A00502` = `MOV`), preceded by the marker `BA5EBA11` ("base ball") at `0x0FC`.
+
+It is **DSP Group's DECT/CAT-iq reference firmware** (the `DCX81`/Sofia host stack), not Verisure code. The
+whole `0x000000`-`0x0A225F` region is code plus debug-string tables; there are **no stored audio samples or
+voice prompts** (no large PCM/ADPCM blobs, 69 % of the chip is blank). The `Software Version(Build)` string is
+a `%s` format filled at run time, so no fixed version is stored.
+
+What the strings show the module can do:
+- **Two-way DECT voice (speakerphone), not local playback.** A session API `CPI_Sess_SetupReq (0) - call
+  speakerphone` / `CPI_Sess_ReleaseReq`, codecs `G.711 A/u-law PCM`, `G.729.1` and `NG-DECT Part 1: Wideband
+  voice`. The "tones" (`Dial`, `Ring-back`, `Busy`, `Confirm`, ...) are telephony call-progress tones the DSP
+  generates, not alarm phrases.
+- **Audio front-end tuning** over `vUI_SrdIf_Config`: `NOISE_REDUCT`, `VOICE_ACT_DET` (+ time), `AUTO_GAIN`
+  (RX1/RX2 ref/min/max), `FIXED_GAIN_RX/TX`.
+- **Sound level reporting**: `vUI_Audio_Spl...` / `vUI_Cpu_SplInfoCfm` return SPL min/max/average, so the box
+  can measure ambient sound.
+- **DECT base + handset roles**: `Attached handsets`, `De-register HS`, `CPI_mm_SearchForBase`,
+  `CPI_mm_SubscribeToBase(Pin Code = 1590)` (a reference default, not this unit's), a full stack trace
+  (`PTCC`/`PTMM`/`PTMI` = Call Control / Mobility Management / interface), SMS and `AT+` debug commands.
+
+**How this maps to the captured SPI link (section 5):** the MSP430 is the host CPU and the SPI bus is the DSPG
+**CPU interface** (`CPUIF`). The boot dialogue we decoded (`00` config, `12`->`92` and `13`->`93` fixed
+ID/version, `0E`) is the CPUIF boot/version handshake; `vUI_Sub_Cpuif...` handlers (Config, Tone, SoundCtl,
+Register, Loopback) are the command set behind it. A real audio session would be a `CPI_Sess_SetupReq`
+speakerphone call to the hub, so **audio is started by a command from the MSP430, which is told to by the hub
+over 868 MHz** - matching the earlier assumption. No evidence of locally stored voice was found.
+
 ## 6. Unknown parts
 
 | Ref / location | Marking | Package | Nets / connected parts | Identified as |
@@ -340,6 +371,6 @@ from the Otii Arc at 3.3 V.
 - [ ] Which front pogo pads carry MSP430 JTAG/SBW (`pins 71–76`)?
 - [x] The Si4460 SPI bus can be sniffed on the front-side vias, or from the back on pads `76` (`SCLK`), `77` (`SDO`) and `79` (`nSEL`); `SDI` and `nIRQ` only on their vias (section 4).
 - [ ] Is the MSP430 JTAG locked (electronic fuse)? 2026-12-21: no SBW response with clean signals, so likely locked (see section 3).
-- [ ] What is stored in the 1.8 V `W25Q16DW`? Fully dumped 2026-12-28: DCX81 firmware in the first 649 KB, the rest is blank (section 5). Still open: whether any of it is recorded voice prompts.
+- [x] What is stored in the 1.8 V `W25Q16DW`? DSP Group DECT voice firmware in the first 649 KB, rest blank (section 5). No stored voice prompts; audio is a live DECT call.
 - [x] Is the 868 MHz link the same PHY and packet format as the siren? Yes for the boot packet (2026-12-22, section 8).
-- [ ] Is the DCX81 used as a DECT radio or only as the voice DSP? Its firmware contains DECT radio test code (section 5), but DECT traffic has not been seen.
+- [x] Is the DCX81 used as a DECT radio or only as the voice DSP? Both: the firmware is a full DECT/CAT-iq voice stack (section 5). It does two-way DECT speakerphone audio to the hub, not local playback. On-air DECT not yet captured.
