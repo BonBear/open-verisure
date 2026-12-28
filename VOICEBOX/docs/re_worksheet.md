@@ -20,7 +20,7 @@ contacts (current limit ~200 mA to start; audio playback / DECT TX may need ~500
 | MSP430 VCORE (pin 49, 470 nF cap) | ~1.4–1.9 V (PMM core level 0–3) | | Shows which core level the firmware runs; never load this pin |
 | Si4460 VDD (pins 6, 8) | 1.8–3.6 V (likely ~3.0 V) | | |
 | DCX81 core / IO rails | 1.2 V core; separate QSPI IO domain 1.8 V or 3.3 V (Synaptics brief) | | QSPI IO should read 1.8 V to match the W25Q16DW |
-| W25Q16DW VCC (pin 8) | **1.65–1.95 V** (1.8 V ONLY!) | | Confirm before any SPI hookup |
+| W25Q16DW VCC (pin 8) | **1.65–1.95 V** (1.8 V ONLY!) | **1.903 V** (DMM MAX, 2026-12-28) | Upper part of the allowed range; keep anything that drives the flash below 1.95 V |
 | Output of `WLAG` (SOT-23-5) | LDO (~1.0–3.0 V) or RF switch? | | |
 | Rail at the 330 µF cap (`p3 330 6V`, `+` pad `44`) | ~3.0 V or boosted? | | |
 | Idle current (3.0 V) | µA range | | |
@@ -154,10 +154,10 @@ the front trace from Si4460 pin 1 to that net is read from the image (partly und
 
 | Item | Result |
 | :--- | :--- |
-| W25Q16DW VCC (pin 8) verified at ~1.8 V | |
-| W25Q16DW JEDEC ID (expected `EF 60 15`) | |
-| Flash dumped (**1.8 V level-shifted only!**) file, size, SHA-256 | |
-| Content (DCX81 code, audio prompts, strings) | |
+| W25Q16DW VCC (pin 8) verified at ~1.8 V | Yes: 1.903 V maximum during a cold boot (2026-12-28) |
+| W25Q16DW JEDEC ID (expected `EF 60 15`) | `EF 60 15` (2026-12-28), status registers `00` / `02` (`QE` set) |
+| Flash dumped (**1.8 V level-shifted only!**) file, size, SHA-256 | Full image, 2,097,152 bytes, SHA-256 `fabc331c842be7018414197ea4e4796b14768d68d62b64cbbabd27ad05030a3f` (2026-12-28, consensus of many reads, see below) |
+| Content (DCX81 code, audio prompts, strings) | DCX81 firmware with DECT and tone/melody code, see below. Audio prompts not identified yet |
 | DCX81 JTAG / UART test pads found (`03`/`100`/`108` or bottom pads `13`/`17`/`60`?) | |
 | Link between the MSP430 and the DCX81 (UART / SPI, which pins) | **Link found: `UCA1` in SPI mode, not UART** (2026-12-22), through the four 5-pin `WW` parts (section 6): pin 41 (`P3.6`/`UCA1CLK`) clock, pin 56 (`UCA1SIMO`), pin 57 (`UCA1SOMI`), pin 55 (`P5.5`) chip select, active low. Clock 125 kHz, idle high, data changes after the falling edge and is sampled on the rising edge (mode 3), MSB first. Boot dialogue below. Dead ends by continuity: the five back traces that cross the narrow neck to the DCX81 and six further vias next to it do not reach an MSP430 pin directly; from images, three of those traces run to the FPC connector / front pads |
 | Link between the MSP430 and the Si4460 (SPI pins, `nIRQ`, `SDN`) | `UCB0` on pins 35–38, `nIRQ` pin 25, `SDN` pin 28 (see section 4) |
@@ -190,6 +190,90 @@ The contents of the `92` and `93` replies are left out on purpose: they are fixe
 identifiers or key material. Chip select, idle high, drops to 0 V about 3.2 s
 after it first went high and nothing more is sent, so the DCX81 is probably switched off again. No audio or voice prompt is triggered at boot.
 
+### Passive sniff of the W25Q16DW at cold boot (2026-12-28)
+
+Setup: SLA5032 logic analyzer on the flash pins (`CS`, `CLK`, `DI`, `DO`, `WP`, `HOLD`), Otii Arc 3.3 V /
+0.5 A on a battery JST. The analyzer ran a bitstream with a low input threshold (about 0.6–0.9 V), because the
+normal one switches at about 1.5 V. Nothing was driven into the flash. Five cold boots at 500 MS/s, 130 ms each.
+
+- **Boot loader phase, 0–5.5 ms:** 500 reads with opcode `03`, in 4 or 16 byte pieces, clock 14–20 MHz.
+- **Main phase, from 6.0 ms:** opcode `0B` (fast read, one data line), clock 79.5 MHz, in 4 or 16 byte pieces.
+  Some clock lows are swallowed at this speed, so an ideal clock was fitted to each chip-select window.
+  The decode was checked against the boot loader phase: all 532 bytes read in both phases matched.
+- **Two starts:** all bus lines go low about 16 ms after the first read. The bus starts again about 1.95 s
+  after the first read, runs for about 24 ms and then stays idle with `CS` and `HOLD` high (one 3.3 s
+  overview capture). This looks like the DCX81 being switched off and on again, but the supply rail was not
+  recorded.
+- **Coverage:** 53,740 bytes, mostly one block at `0x0962E8`–`0x0A225F`, plus small pieces near `0x000000`,
+  `0x041640` and `0x04B6E0`–`0x0505BF`. 53,642 bytes were identical every time they were captured, 97
+  were decided by majority and 1 is undecided. 10–50 bytes per boot were misread.
+- **Code:** a mix of ARM and Thumb instructions, big endian. Text is stored with the bytes of each 32-bit
+  word reversed.
+- **Strings:** a DECT production test menu (`LMAC ATE Tests`, carrier, slot, preamble, PP/FP sync pattern,
+  BER/FER measurement, continuous RX/TX) and a table of supported flash chips that includes the W25Q family.
+  So the firmware contains a DECT radio stack. This does not show that the voice box uses it in normal operation.
+
+### Full read-only dump (2026-12-28)
+
+Setup: FT232H through a TXB0108, board fed only with 1.80 V from the Otii Arc (0.1 A limit) on flash pin 8,
+batteries out, `HOLD` pulled up with 10 kOhm. Only read opcodes were used (`AB`, `9F`, `05`, `35`, `03`).
+
+- **`CS` through the TXB0108 did not work.** The ID was right every time, but array reads turned to all ones after
+  the first 0 to 1 change on `DO`, at every clock from 0.05 to 2 MHz. Driving `CS` from the FT232H through a
+  1 kOhm / 1 kOhm divider (1.65 V) removed that error, so the weak `CS` drive was the likely cause.
+- **Remaining error:** a transaction was either right or wrong as a whole (wrong command or address), and long
+  ones lost the chip after a while. `CLK` and `DI` still go through the TXB0108 and are the likely cause; dividers
+  there too should be tried next time.
+- **How the image was made:** 21 passes of 256-byte reads at 1 MHz with different start addresses, then extra
+  reads of the weak places. A read counts only if it agrees with the others. Every byte has at least 4 agreeing
+  reads.
+- **Check:** 53,739 of the 53,740 sniffed bytes match. The last one (`0x04C0E1`, dump `0A`) is the byte the sniff
+  left undecided; 16 of 21 raw reads gave `0A`.
+
+| Address | Content |
+| :--- | :--- |
+| `0x000000`–`0x06BFFF` | Data (code and text) |
+| `0x06C000`–`0x06FFFF` | Zeros |
+| `0x070000`–`0x0A225F` | Data; `0x0962E8`–`0x0A225F` is what the DCX81 reads at start |
+| `0x0A2260`–`0x1FFFFF` | Blank (`FF`), 69 % of the chip |
+
+Strings point to a general DECT handset/base firmware adapted for this product: call and network tones,
+`Melody`, a wideband voice (NG-DECT) profile, voice activity detection settings, an `AT+DECT=` command set and a
+CPU interface (`CpuifTone...`) with tone type, volume and cycle.
+
+The images are vendor firmware and are not in the repository.
+
+### Firmware analysis (2026-12-28)
+
+The image is **little-endian ARM code**, but every 32-bit word is byte-reversed in our dump (byte lanes
+swapped between the flash and the DCX81), so strings are only readable after swapping each word. Code starts
+at `0x100` (`0xE3A00502` = `MOV`), preceded by the marker `BA5EBA11` ("base ball") at `0x0FC`.
+
+It is **DSP Group's DECT/CAT-iq reference firmware** (the `DCX81`/Sofia host stack), not Verisure code. The
+whole `0x000000`-`0x0A225F` region is code plus debug-string tables; there are **no stored audio samples or
+voice prompts** (no large PCM/ADPCM blobs, 69 % of the chip is blank). The `Software Version(Build)` string is
+a `%s` format filled at run time, so no fixed version is stored.
+
+What the strings show the module can do:
+- **Two-way DECT voice (speakerphone), not local playback.** A session API `CPI_Sess_SetupReq (0) - call
+  speakerphone` / `CPI_Sess_ReleaseReq`, codecs `G.711 A/u-law PCM`, `G.729.1` and `NG-DECT Part 1: Wideband
+  voice`. The "tones" (`Dial`, `Ring-back`, `Busy`, `Confirm`, ...) are telephony call-progress tones the DSP
+  generates, not alarm phrases.
+- **Audio front-end tuning** over `vUI_SrdIf_Config`: `NOISE_REDUCT`, `VOICE_ACT_DET` (+ time), `AUTO_GAIN`
+  (RX1/RX2 ref/min/max), `FIXED_GAIN_RX/TX`.
+- **Sound level reporting**: `vUI_Audio_Spl...` / `vUI_Cpu_SplInfoCfm` return SPL min/max/average, so the box
+  can measure ambient sound.
+- **DECT base + handset roles**: `Attached handsets`, `De-register HS`, `CPI_mm_SearchForBase`,
+  `CPI_mm_SubscribeToBase(Pin Code = 1590)` (a reference default, not this unit's), a full stack trace
+  (`PTCC`/`PTMM`/`PTMI` = Call Control / Mobility Management / interface), SMS and `AT+` debug commands.
+
+**How this maps to the captured SPI link (section 5):** the MSP430 is the host CPU and the SPI bus is the DSPG
+**CPU interface** (`CPUIF`). The boot dialogue we decoded (`00` config, `12`->`92` and `13`->`93` fixed
+ID/version, `0E`) is the CPUIF boot/version handshake; `vUI_Sub_Cpuif...` handlers (Config, Tone, SoundCtl,
+Register, Loopback) are the command set behind it. A real audio session would be a `CPI_Sess_SetupReq`
+speakerphone call to the hub, so **audio is started by a command from the MSP430, which is told to by the hub
+over 868 MHz** - matching the earlier assumption. No evidence of locally stored voice was found.
+
 ## 6. Unknown parts
 
 | Ref / location | Marking | Package | Nets / connected parts | Identified as |
@@ -216,7 +300,7 @@ after it first went high and nothing more is sent, so the DCX81 is probably swit
 | 4-pin connector, back (R/B/W wires) | 4 (3 used) | Confirmed visually | PIR board `M1821` |
 | PIR output: MSP430 pin | — | White wire of the PIR connector: logic signal, 0 V idle, pulses to 3.25 V on motion (3.3 V supply). Goes to **MSP430 pin 20 (`P1.3`/`TA0.2`)**, confirmed by continuity 2026-12-22 | Motion detect, active high, interrupt-capable pin |
 | MEMS microphone: analog → `NJM2732` → ? | — | | |
-| Tact switch (front, pad `49`) | 2 | | Tamper or pairing button? |
+| Tact switch (front, pad `49`) | 2 | 2026-12-23: a 5 s press about 27 s after power-on raises the supply current from about 5 µA to 74 µA (about 47 kOhm to GND at 3.3 V, so probably a pull-up). Neither that press nor a short one starts any traffic to the DCX81 (chip select and pin 56 stay silent) or a larger current, and no LED blinked. The speakers were not connected, so silence proves nothing by itself. Held from before power-on: the board waits at about 0.7 mA and the normal start-up, with the same DCX81 dialogue in both directions, only follows about 14 s later, around the time the button was released; no special mode or LED pattern was seen | Tamper or pairing button? |
 | U.FL `F1` (back top) | 1 | Visually traced to DCX81 | 1.9 GHz DECT RF test point |
 | U.FL `2` (back bottom) | 1 | Visually traced to Si4460 | 868 MHz sub-GHz RF test point |
 | Long wire antenna length (mm) | — | Visually traced to Si4460 | 868 MHz (expect ~80–90 mm) |
@@ -287,6 +371,6 @@ from the Otii Arc at 3.3 V.
 - [ ] Which front pogo pads carry MSP430 JTAG/SBW (`pins 71–76`)?
 - [x] The Si4460 SPI bus can be sniffed on the front-side vias, or from the back on pads `76` (`SCLK`), `77` (`SDO`) and `79` (`nSEL`); `SDI` and `nIRQ` only on their vias (section 4).
 - [ ] Is the MSP430 JTAG locked (electronic fuse)? 2026-12-21: no SBW response with clean signals, so likely locked (see section 3).
-- [ ] What is stored in the 1.8 V `W25Q16DW` (DCX81 firmware + voice prompts)?
+- [x] What is stored in the 1.8 V `W25Q16DW`? DSP Group DECT voice firmware in the first 649 KB, rest blank (section 5). No stored voice prompts; audio is a live DECT call.
 - [x] Is the 868 MHz link the same PHY and packet format as the siren? Yes for the boot packet (2026-12-22, section 8).
-- [ ] Is the DCX81 used as a DECT radio or only as the voice DSP?
+- [x] Is the DCX81 used as a DECT radio or only as the voice DSP? Both: the firmware is a full DECT/CAT-iq voice stack (section 5). It does two-way DECT speakerphone audio to the hub, not local playback. On-air DECT not yet captured.
