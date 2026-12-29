@@ -164,7 +164,8 @@ CC1110, and for the camera the ADI Blackfin GCC toolchain. The scripts run on Wi
    Blackfin boot flash written once over JTAG: [MD_CAM/README.md](MD_CAM/README.md).
 6. **Home Assistant.** Each device appears under *Settings → Devices & services → MQTT* with its
    first packet (a door sensor: open/close it or press the tamper switch; the camera polls every
-   ~2 minutes). Arm and disarm the cameras with `verisure/alarm/set` (`ON`/`OFF`):
+   ~2 minutes). Arm and disarm with the alarm panel (`verisure/alarm/panel/set`);
+   in `external` alarm mode with `verisure/alarm/set` (`ON`/`OFF`):
    [documentation/homeassistant_mqtt.md](documentation/homeassistant_mqtt.md).
 
 ---

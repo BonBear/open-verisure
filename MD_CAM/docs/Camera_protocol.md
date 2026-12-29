@@ -155,7 +155,7 @@ Blackfin still holds the delta reference (within `BF_KEEP_ON_S`).
 | Topic | Direction | Content |
 |---|---|---|
 | `verisure/<id>/picture/set` | to the gateway | `D1`..`D6` (anything else: D2); `HOLD` (service) |
-| `verisure/alarm/set` | to the gateway | `ON` / `OFF` (also alarm_control_panel states) |
+| `verisure/alarm/set` | to the gateway | `ON` / `OFF` (also alarm_control_panel states); `external` alarm mode only |
 | `verisure/<id>/image` | from the gateway | latest picture as JPEG |
 | `verisure/<id>/state` | from the gateway | telemetry (JSON) |
 
