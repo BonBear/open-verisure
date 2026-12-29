@@ -661,6 +661,10 @@ bool alarmEngineGetEvent(int newestIdx, AlarmEvent* out) {
     return true;
 }
 
+void alarmEngineLogEvent(AlarmEventType type, const char* detail, uint32_t nowMs) {
+    pushEvent(type, "", detail, nowMs);
+}
+
 AlarmCmdResult alarmEngineCommand(AlarmCommand cmd, const char* pin, const char* source,
                                   uint32_t nowMs, AlarmActions* outActions, bool requirePin) {
     if (outActions) memset(outActions, 0, sizeof(*outActions));
@@ -1042,6 +1046,9 @@ const char* alarmEventTypeName(AlarmEventType t) {
         case AEVT_SIREN_SILENCED: return "siren_silenced";
         case AEVT_REBOOT:         return "reboot";
         case AEVT_PIN_LOCKOUT:    return "pin_lockout";
+        case AEVT_MAINS_LOST:     return "mains_lost";
+        case AEVT_MAINS_RESTORED: return "mains_restored";
+        case AEVT_BATTERY_LOW:    return "battery_low";
         default:                  return "unknown";
     }
 }

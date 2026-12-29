@@ -650,3 +650,21 @@ TEST(alarm_engine_event_ring_buffer_and_string_helpers) {
     CHECK(!alarmParseMode("other", &m));
 }
 
+
+TEST(alarm_engine_external_events_only_reach_the_log) {
+    hostNvsWipe();
+    alarmEngineInit(0);
+    AlarmStatus before = {}, after = {};
+    alarmEngineGetStatus(5000, &before);
+    const uint8_t count = alarmEngineGetEventCount();
+    alarmEngineLogEvent(AEVT_MAINS_LOST, "Mains lost, battery 90 %", 5000);
+    CHECK_EQ(alarmEngineGetEventCount(), count + 1);
+    AlarmEvent ev = {};
+    REQUIRE(alarmEngineGetEvent(0, &ev));
+    CHECK_EQ(ev.type, AEVT_MAINS_LOST);
+    CHECK_EQ(ev.uptimeSec, 5);
+    CHECK(strcmp(alarmEventTypeName(ev.type), "mains_lost") == 0);
+    CHECK(strcmp(ev.detail, "Mains lost, battery 90 %") == 0);
+    alarmEngineGetStatus(5000, &after);
+    CHECK_EQ(after.state, before.state);
+}

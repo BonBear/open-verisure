@@ -52,6 +52,7 @@
 #include "radio_task.h"
 #include "rx_frame.h"
 #include "net_link.h"
+#include "ups_monitor.h"
 #ifdef RADIO_EVAL
 #include "sniff_format.h"
 #endif
@@ -484,6 +485,32 @@ void alarmApplyActions(const AlarmActions& act) {
     }
 }
 
+#ifdef BOARD_WAVESHARE_S3_ETH
+/** Log a UPS change and send it to MQTT and the phones (as information, never as an alarm). */
+static void reportUpsEvent(AlarmEventType type, const char* text) {
+    const UpsStatus ups = upsGetStatus();
+    printTimestamp(millis());
+    Serial.printf("[UPS] %s | input %u mV | battery %u %% (%u mV)\n", text, (unsigned)ups.mainsMv,
+                  (unsigned)ups.percent, (unsigned)ups.cellMv);
+    char detail[32];
+    snprintf(detail, sizeof(detail), "%s, battery %u %%", text, (unsigned)ups.percent);
+    alarmEngineLogEvent(type, detail, (uint32_t)millis());
+    mqttRequestGatewayState();
+    AlarmStatus st = {};
+    alarmEngineGetStatus((uint32_t)millis(), &st);
+    // The app sounds the alarm for every message with state "triggered", whatever its urgency:
+    // during an alarm the event only goes to the log and MQTT.
+    if (st.state != ALARM_TRIGGERED) cloudClientNotifyAlarm(st, detail, false);
+}
+
+static void upsService() {
+    const uint8_t ev = upsLoop();
+    if (ev & UPS_EVT_MAINS_LOST) reportUpsEvent(AEVT_MAINS_LOST, "Mains lost");
+    if (ev & UPS_EVT_MAINS_RESTORED) reportUpsEvent(AEVT_MAINS_RESTORED, "Mains back");
+    if (ev & UPS_EVT_BATTERY_LOW) reportUpsEvent(AEVT_BATTERY_LOW, "UPS low");
+}
+#endif
+
 #ifdef RADIO_EVAL
 /** Evaluation only (CLI sniff): which frames are dumped as [Sniff#n] lines. Off at boot. */
 volatile uint8_t g_sniffMode = SNIFF_OFF;
@@ -815,6 +842,7 @@ void setup() {
     imageReceiverInit();   // prints the PSRAM size; the picture buffers follow with each camera's first picture
     serialCliInit();
     mqttInit();
+    upsInit();
 
     Serial.println("[System] Allowing Wi-Fi time to establish connection before radio start...");
     unsigned long wifiWaitStart = millis();
@@ -950,6 +978,9 @@ void loop() {
             dutyCycleTick(dutyNow);
         }
     }
+#ifdef BOARD_WAVESHARE_S3_ETH
+    upsService();
+#endif
     cryptoReplayFlush();
 
     // 2. Wait for the next frame (replaces the old delay(2))

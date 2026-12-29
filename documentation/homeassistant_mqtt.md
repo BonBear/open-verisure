@@ -198,6 +198,21 @@ Example `verisure/gateway/state`:
 }
 ```
 
+#### UPS (Waveshare ESP32-S3-ETH)
+
+When the gateway finds a UPS ([wiring](../868Receiver/README.md)) it announces these entities. They
+use the same `verisure/gateway/state` message, which is also sent at once when one of them changes
+between mains and battery or the battery gets low.
+
+| Entity | JSON key | Component | Meaning |
+| :--- | :--- | :--- | :--- |
+| **Mains Power** | `mains_power` | `binary_sensor` (`power`) | `ON`: the UPS has 5 V on its input; `OFF`: running on battery |
+| **UPS Battery** | `ups_battery` | `sensor` (%) | Estimate from the cell voltage; reads high while charging |
+| **UPS Battery Voltage** | `ups_battery_mv` | `sensor` (mV) | Cell voltage |
+| **UPS Low Battery** | `ups_low_battery` | `binary_sensor` (`battery`) | `ON`: on battery and at or below 3.6 V |
+
+The values are `null` on that board while no UPS is found, and missing on other boards.
+
 The picture commands and the camera protocol are described in
 [MD_CAM/README.md](../MD_CAM/README.md) and [MD_CAM/docs/Camera_protocol.md](../MD_CAM/docs/Camera_protocol.md).
 

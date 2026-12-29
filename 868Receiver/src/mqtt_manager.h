@@ -56,6 +56,9 @@ bool mqttPublishCameraImage(const char* deviceId, const uint8_t* jpegBuf, size_t
  */
 bool mqttIsConnected();
 
+/** Publish verisure/gateway/state at the next mqttLoop() instead of after up to 30 s. */
+void mqttRequestGatewayState();
+
 /** The network link changed: drop the broker socket and allow a new attempt at once. */
 void mqttNetworkChanged();
 

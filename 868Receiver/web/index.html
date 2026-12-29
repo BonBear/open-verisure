@@ -517,6 +517,11 @@ code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; font-
           <div id="diag-uptime" class="stat-val">--</div>
           <div id="diag-reset" class="stat-sub">Reset: --</div>
         </div>
+        <div class="stat-box" id="ups-box" style="display:none;">
+          <div class="stat-label">Mains / UPS Battery</div>
+          <div id="ups-val" class="stat-val">--</div>
+          <div id="ups-sub" class="stat-sub">--</div>
+        </div>
         <div class="stat-box">
           <div class="stat-label">Free Heap</div>
           <div id="diag-heap" class="stat-val">--</div>
@@ -1264,6 +1269,19 @@ async function fetchStatus() {
       document.getElementById('duty-fb-sub').textContent = du.fallback_chunks + ' chunks | ' + du.fallback_airtime_ms + ' ms';
 
       renderCameraDutyTable(du.cameras || [], (data.pch && data.pch.cameras) ? data.pch.cameras : []);
+    }
+
+    // UPS (only sent when one is wired)
+    const ups = data.ups;
+    document.getElementById('ups-box').style.display = ups ? '' : 'none';
+    if (ups) {
+      const mainsOk = ups.mains_power === 'ON';
+      const low = ups.ups_low_battery === 'ON';
+      const uv = document.getElementById('ups-val');
+      uv.textContent = (mainsOk ? 'Mains OK' : 'On battery') + ' / ' + ups.ups_battery + ' %';
+      uv.style.color = low ? 'var(--danger)' : (mainsOk ? '' : 'var(--warning)');
+      document.getElementById('ups-sub').textContent = 'Input ' + (ups.input_mv / 1000).toFixed(2) + ' V \u00b7 Cells ' +
+        (ups.ups_battery_mv / 1000).toFixed(2) + ' V' + (low ? ' \u00b7 LOW' : '');
     }
 
     // Gateway Health & Security (diag)

@@ -69,6 +69,12 @@
 #define W5500_PIN_CS     14
 #define W5500_PIN_INT    10
 #define W5500_PIN_RST    9
+
+/** @brief UPS 5 V input through a 100k/100k divider (ADC1_CH0, header pin 25), see ups_policy.h */
+#define UPS_PIN_MAINS    1
+
+/** @brief UPS cell voltage through a 100k/100k divider (ADC1_CH1, header pin 26) */
+#define UPS_PIN_CELL     2
 #elif defined(CONFIG_IDF_TARGET_ESP32S3)
 /** @brief SPI Clock Pin on ESP32-S3 (ADC1_CH6, non-strapping, avoids Flash/OPI PSRAM 26..37 & USB 19..20) */
 #define CC1101_PIN_SCK   7

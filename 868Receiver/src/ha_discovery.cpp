@@ -693,12 +693,32 @@ static const HaEntityDef S_GATEWAY_ENTITIES[] = {
     }
 };
 
+static const HaEntityDef S_UPS_ENTITIES[] = {
+    {
+        "mains_power", "binary_sensor", "Mains Power", "power", nullptr, nullptr,
+        "{{ value_json.mains_power }}", "ON", "OFF", nullptr
+    },
+    {
+        "ups_battery", "sensor", "UPS Battery", "battery", "measurement", "%",
+        "{{ value_json.ups_battery }}", nullptr, nullptr, nullptr
+    },
+    {
+        "ups_battery_mv", "sensor", "UPS Battery Voltage", "voltage", "measurement", "mV",
+        "{{ value_json.ups_battery_mv }}", nullptr, nullptr, "diagnostic"
+    },
+    {
+        "ups_low_battery", "binary_sensor", "UPS Low Battery", "battery", nullptr, nullptr,
+        "{{ value_json.ups_low_battery }}", "ON", "OFF", nullptr
+    }
+};
+
 static const int NUM_SENSOR_ENTITIES = sizeof(S_SENSOR_ENTITIES) / sizeof(S_SENSOR_ENTITIES[0]);
 static const int NUM_MOTION_SENSOR_ENTITIES = sizeof(S_MOTION_SENSOR_ENTITIES) / sizeof(S_MOTION_SENSOR_ENTITIES[0]);
 static const int NUM_SIREN_ENTITIES = sizeof(S_SIREN_ENTITIES) / sizeof(S_SIREN_ENTITIES[0]);
 static const int NUM_SMOKE_ENTITIES = sizeof(S_SMOKE_ENTITIES) / sizeof(S_SMOKE_ENTITIES[0]);
 static const int NUM_SVK_ENTITIES = sizeof(S_SVK_ENTITIES) / sizeof(S_SVK_ENTITIES[0]);
 static const int NUM_GATEWAY_ENTITIES = sizeof(S_GATEWAY_ENTITIES) / sizeof(S_GATEWAY_ENTITIES[0]);
+static const int NUM_UPS_ENTITIES = sizeof(S_UPS_ENTITIES) / sizeof(S_UPS_ENTITIES[0]);
 
 bool haIsMotionCameraSensor(const char* deviceId) {
     return deviceId && strncmp(deviceId, "2NCE", 4) == 0;
@@ -1142,6 +1162,15 @@ String haStateBuildPayload(const VerisureTelemetry& telem, uint8_t smokeLang) {
     return p;
 }
 
+int haDiscoveryGetUpsEntityCount() {
+    return NUM_UPS_ENTITIES;
+}
+
+const HaEntityDef* haDiscoveryGetUpsEntityDef(int idx) {
+    if (idx < 0 || idx >= NUM_UPS_ENTITIES) return nullptr;
+    return &S_UPS_ENTITIES[idx];
+}
+
 int haDiscoveryGetGatewayEntityCount() {
     return NUM_GATEWAY_ENTITIES;
 }
@@ -1165,6 +1194,10 @@ String haDiscoveryBuildGatewayPayload(const HaEntityDef* def, const char* baseTo
     p += "\"state_topic\":\"" + stateTopic + "\",";
     p += "\"value_template\":\"" + String(def->valTpl) + "\",";
 
+    if (def->plOn && def->plOff) {
+        p += "\"payload_on\":\"" + String(def->plOn) + "\",";
+        p += "\"payload_off\":\"" + String(def->plOff) + "\",";
+    }
     if (def->deviceClass) {
         p += "\"device_class\":\"" + String(def->deviceClass) + "\",";
     }
@@ -1195,13 +1228,17 @@ String haDiscoveryBuildGatewayPayload(const HaEntityDef* def, const char* baseTo
 }
 
 String haStateBuildGatewayPayload(int radioRssi, uint8_t marcstate, uint32_t totalPackets, int activeSensors,
-                                  const GatewayDiagSample& diag) {
+                                  const GatewayDiagSample& diag, const UpsStatus* ups) {
     String p = "{";
     p += "\"radio_rssi\":" + String(radioRssi) + ",";
     p += "\"marcstate\":" + String(marcstate) + ",";
     p += "\"packets\":" + String(totalPackets) + ",";
     p += "\"sensors\":" + String(activeSensors) + ",";
     gatewayDiagAppendJson(p, diag);
+    if (ups) {
+        p += ",";
+        upsAppendJson(p, *ups);
+    }
     p += "}";
     return p;
 }
