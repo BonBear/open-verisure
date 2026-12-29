@@ -15,6 +15,7 @@
 #include "crypto.h"
 #include "image_receiver.h"
 #include "gateway_diag.h"
+#include "ups_monitor.h"
 #include "alarm_engine.h"
 #include "cloud_client.h"
 #include "radio_task.h"
@@ -271,6 +272,15 @@ static void printStatus() {
 #ifdef BOARD_WAVESHARE_S3_ETH
     Serial.printf("  Network      : %s (Ethernet link %s, %u Mbit/s)\n",
                   netOnEthernet() ? "Ethernet" : "Wi-Fi", netEthLinkUp() ? "up" : "down", netEthSpeed());
+#endif
+#ifdef BOARD_WAVESHARE_S3_ETH
+    const UpsStatus ups = upsGetStatus();
+    if (ups.present) {
+        Serial.printf("  UPS          : mains %s (%u mV) | battery %u %% (%u mV)%s\n", ups.mainsOk ? "OK" : "LOST",
+                      (unsigned)ups.mainsMv, (unsigned)ups.percent, (unsigned)ups.cellMv, ups.low ? " LOW" : "");
+    } else {
+        Serial.println("  UPS          : not found");
+    }
 #endif
     Serial.printf("  MQTT Status  : %s\n", mqttGetStatusString().c_str());
     char kcv[7];

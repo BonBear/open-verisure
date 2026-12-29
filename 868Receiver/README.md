@@ -46,6 +46,25 @@ cross-room smoke alarm, and dedicated `GW-SVK` keypad entities), answers camera,
 > Ethernet has an address), so without a portal password set one with `portalpass <password>` on
 > the serial console. Without a Wi-Fi network configured, losing Ethernet starts the setup access
 > point again.
+>
+> **UPS (optional, same board):** an LX-2BUPS module (5 V version, two parallel 18650 cells, USB-C in)
+> can power the board and report power cuts. Check with a multimeter that its output is 5 V: 9 V and
+> 12 V versions look the same. Solder with the cells out and all USB unplugged.
+>
+> | UPS | Gateway |
+> | :--- | :--- |
+> | `UPS+` | `VSYS` (header pin 39; not `VBUS`, pin 40) |
+> | `UPS-` | `GND` (38); the only ground to use, the cells' minus sits behind the battery protection |
+> | `5V+` input, through 100 kΩ at the UPS | GPIO 1 (25), with 100 kΩ and 100 nF to `GND` (28) |
+> | cells' plus, through 100 kΩ at the UPS | GPIO 2 (26), with 100 kΩ and 100 nF to `GND` (28) |
+>
+> The gateway finds the UPS by itself. A power cut or its end counts after 2 s, low battery at 3.6 V
+> per cell for 10 s while on battery (limits in `ups_policy.h`). Each is written to the alarm event log
+> (`mains_lost`, `mains_restored`, `battery_low`), sent to MQTT at once and to paired phones as an
+> information message (not while an alarm is sounding); it never sets off the alarm. The board's own
+> USB can be plugged in at the same time, for example to flash: a diode sits between `VBUS` and `VSYS`
+> (0.36 V drop measured). If the router loses power too, nothing reaches the
+> phone from the gateway; the cloud relay then reports the gateway as offline.
 
 ![Gateway wiring](../documentation/images/wiring_gateway_s2mini_cc1101.jpg)
 
@@ -184,7 +203,7 @@ The web page has the same upload (Firmware Update card).
 | `verisure/alarm/panel/set` | in | `DISARM`, `ARM_HOME`, `ARM_AWAY`, `TRIGGER`, `SILENCE`, or JSON `{"command":"DISARM","code":"1234"}` |
 | `verisure/alarm/panel/state` | out | standalone alarm state (`disarmed`, `arming`, `armed_home`, `armed_away`, `pending`, `triggered`, retained) |
 | `verisure/alarm/panel/attributes` | out | alarm attributes JSON (`mode`, `trigger_kind`, `trigger_device`, `changed_by`, `remaining_sec`, `siren_active`, `users_configured`, retained) |
-| `verisure/gateway/state` | out | gateway diagnostics JSON (uptime, reset reason, heap, RX/auth/replay counters) |
+| `verisure/gateway/state` | out | gateway diagnostics JSON (uptime, reset reason, heap, RX/auth/replay counters, UPS on the Waveshare board) |
 | `verisure/status` | out | `online` / `offline` (LWT) |
 
 More: [Home Assistant & MQTT](../documentation/homeassistant_mqtt.md).
@@ -243,6 +262,7 @@ More: [Home Assistant & MQTT](../documentation/homeassistant_mqtt.md).
   after the first 24 bytes (normal sensor packet) of the frame; `ok` means that CRC matches the two bytes that follow.
 * **`/api/status` diagnostics & picture-channel fields:**
   * `net`: the link in use (`link` `"ethernet"`/`"wifi"`/`"ap"`/`"none"`) and its `ip`; `wifi` describes the Wi-Fi side only.
+  * `ups`: only when a UPS is wired: `input_mv`, `mains_power` and `ups_low_battery` (`"ON"`/`"OFF"`), `ups_battery` (%), `ups_battery_mv`.
   * `radio_diag` / `radio_diag2` (radio task counters since boot for CC1101 #1 and #2): `frames`, `fifo_overflows`,
     `partial_drops`, `queue_drops`, `queue_high_water` (of 256), `max_gap_us` and `gap_gt_5ms/10ms/20ms`
     (time between FIFO reads), `tx_done`, `tx_late`, `tx_timeouts`, `tx_aborted_rx`,
@@ -273,9 +293,10 @@ More: [Home Assistant & MQTT](../documentation/homeassistant_mqtt.md).
 | `web_portal.cpp/h`, `serial_cli.cpp/h` | Web portal and serial console |
 | `web/index.html`, `web/gen_index_html.py` | The portal page (HTML, CSS and JS inline, as served) and the PlatformIO pre-build script that turns it into the git-ignored `src/generated/index_html.h` (`INDEX_HTML`, PROGMEM); `tests/test_portal_html.py` checks the result |
 | `net_link.cpp/h`, `net_policy.h` | Ethernet (W5500) with Wi-Fi fallback on the Waveshare ESP32-S3-ETH; the switching state machine is host-tested |
+| `ups_monitor.cpp/h`, `ups_policy.h` | Mains and battery supervision of the UPS on the Waveshare ESP32-S3-ETH; the decision logic is host-tested |
 | `config_manager.cpp/h`, `sensor_registry.cpp/h` | NVS settings, device cache |
 | `ota_update.cpp/h`, `ota_image.h` | Firmware update over Wi-Fi, image check, rollback |
-| `hardware_pins.h` | CC1101 SPI pins (`CC1101_PIN_CS` + optional `CC1101_PIN_CS2`), W5500 pins of the Waveshare board |
+| `hardware_pins.h` | CC1101 SPI pins (`CC1101_PIN_CS` + optional `CC1101_PIN_CS2`), W5500 and UPS sense pins of the Waveshare board |
 | `gateway_diag.cpp/h` | Diagnostic counters that make attacks and faults visible (HA, portal, CLI) |
 | `poll_answer.h` | Shared deadline check and packet sealing of every downlink answer (camera/token/siren), host-tested |
 | `rx_frame.h` | Receive path helpers of `handleRadioFrame()`: software CRC-16 check, RSSI/FREQEST conversion, CAL pairing window and frame routing (CAL / 56-byte / 24-byte / both CRCs valid: 24-byte first, then 56-byte / dropped), header-only, host-tested |

@@ -25,6 +25,7 @@
 #include "crypto.h"
 #include "downlink.h"
 #include "gateway_diag.h"
+#include "ups_monitor.h"
 
 /**
  * @struct HaEntityDef
@@ -281,6 +282,10 @@ String haStateBuildPayload(const VerisureTelemetry& telem, uint8_t smokeLang = D
  */
 int haDiscoveryGetGatewayEntityCount();
 
+/** Entities of the UPS (ups_monitor.h), only announced when one was found. Same topics as the gateway's. */
+int haDiscoveryGetUpsEntityCount();
+const HaEntityDef* haDiscoveryGetUpsEntityDef(int idx);
+
 /**
  * @brief Get gateway entity definition by zero-based index.
  * @param idx Index from 0 to count-1.
@@ -310,10 +315,11 @@ String haDiscoveryBuildGatewayPayload(const HaEntityDef* def, const char* baseTo
  * @param totalPackets Cumulative number of successfully received packets.
  * @param activeSensors Number of active sensors registered.
  * @param diag Uptime, reset reason and heap; the counters come from g_gatewayDiag.
+ * @param ups UPS state to append, nullptr on a board without UPS support.
  * @return JSON payload.
  */
 String haStateBuildGatewayPayload(int radioRssi, uint8_t marcstate, uint32_t totalPackets, int activeSensors,
-                                  const GatewayDiagSample& diag);
+                                  const GatewayDiagSample& diag, const UpsStatus* ups = nullptr);
 
 /**
  * @brief Construct MQTT config discovery topic for the gateway alarm_control_panel entity.

@@ -856,6 +856,23 @@ static void publishGatewayDiscovery(const char* baseTopic) {
     Serial.printf("[MQTT] Published Home Assistant Discovery for Gateway (%d entities retained)\n", count);
 }
 
+#ifdef BOARD_WAVESHARE_S3_ETH
+static bool s_upsAnnounced = false;   // on this broker connection
+
+static void publishUpsDiscovery(const char* baseTopic) {
+    for (int i = 0; i < haDiscoveryGetUpsEntityCount(); i++) {
+        const HaEntityDef* def = haDiscoveryGetUpsEntityDef(i);
+        s_mqttClient.publish(haDiscoveryBuildGatewayTopic(def).c_str(),
+                             haDiscoveryBuildGatewayPayload(def, baseTopic).c_str(), true);
+    }
+    s_upsAnnounced = true;
+}
+#endif
+
+void mqttRequestGatewayState() {
+    s_lastGatewayStatePub = 0;
+}
+
 void mqttInit() {
     s_mqttClient.setBufferSize(1024);
     s_mqttClient.setCallback(onMqttMessage);
@@ -950,6 +967,9 @@ static void checkMqttConnection() {
         // Publish Gateway Online Status (Retained)
         s_mqttClient.publish(statusTopic.c_str(), "online", true);
 
+#ifdef BOARD_WAVESHARE_S3_ETH
+        s_upsAnnounced = false;
+#endif
         // Immediately publish gateway discovery and announce all known sensors
         publishGatewayDiscovery(cfg.mqttTopic);
         feedLoopWDT();
@@ -1004,8 +1024,15 @@ void mqttLoop(int currentRssi, uint8_t marcstate, uint32_t totalPackets) {
             s_lastGatewayStatePub = now;
             const GatewayConfig& cfg = ConfigManager::get();
             String topic = String(cfg.mqttTopic) + "/gateway/state";
+#ifdef BOARD_WAVESHARE_S3_ETH
+            const UpsStatus ups = upsGetStatus();
+            if (ups.present && !s_upsAnnounced) publishUpsDiscovery(cfg.mqttTopic);
+            String payload = haStateBuildGatewayPayload(currentRssi, marcstate, totalPackets, sensorRegistryGetCount(),
+                                                        gatewayDiagSample(), &ups);
+#else
             String payload = haStateBuildGatewayPayload(currentRssi, marcstate, totalPackets, sensorRegistryGetCount(),
                                                         gatewayDiagSample());
+#endif
             s_mqttClient.publish(topic.c_str(), payload.c_str(), false);
         }
     }

@@ -228,6 +228,39 @@ TEST(ha_gateway_state_has_every_template_value) {
     CHECK_STR(j.get("packets"), "42");
 }
 
+TEST(ha_ups_entities_match_the_state) {
+    UpsStatus ups = {true, false, true, 330, 3590, 8};
+    String state = haStateBuildGatewayPayload(-98, 0x0D, 4294967295UL, 32, sample(), &ups);
+    Json j(state.c_str());
+    REQUIRE(j.ok);
+    CHECK(state.length() < MQTT_BUFFER - 64);
+    CHECK_STR(j.get("mains_power"), "OFF");
+    CHECK_STR(j.get("ups_battery"), "8");
+    CHECK_STR(j.get("ups_battery_mv"), "3590");
+    CHECK_STR(j.get("ups_low_battery"), "ON");
+    const UpsStatus none = {};
+    Json jn(haStateBuildGatewayPayload(-98, 0x0D, 42, 3, sample(), &none).c_str());
+    REQUIRE(jn.ok);
+    int n = haDiscoveryGetUpsEntityCount();
+    CHECK_EQ(n, 4);
+    for (int i = 0; i < n; i++) {
+        const HaEntityDef* def = haDiscoveryGetUpsEntityDef(i);
+        REQUIRE(def);
+        String topic = haDiscoveryBuildGatewayTopic(def);
+        String payload = haDiscoveryBuildGatewayPayload(def, "verisure");
+        Json d(payload.c_str());
+        REQUIRE(d.ok);
+        CHECK(topic.length() + payload.length() + 10 < MQTT_BUFFER);
+        CHECK(j.has(def->key));
+        CHECK_STR(jn.get(def->key), "null");
+        CHECK_STR(d.get("payload_on"), def->plOn ? "ON" : "");
+    }
+    CHECK(!haDiscoveryGetUpsEntityDef(n));
+    CHECK(!haDiscoveryGetUpsEntityDef(-1));
+    // a board without UPS support does not mention it
+    CHECK(!Json(haStateBuildGatewayPayload(-98, 0x0D, 42, 3, sample()).c_str()).has("mains_power"));
+}
+
 TEST(diag_json_without_rejected_id_is_null) {
     String s = "{";
     gatewayDiagAppendJson(s, sample());

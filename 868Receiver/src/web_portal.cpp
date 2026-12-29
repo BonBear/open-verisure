@@ -380,6 +380,13 @@ static void handleApiStatus() {
     gatewayDiagAppendJson(json, gatewayDiagSample());
     json += "},";
 
+    const UpsStatus ups = upsGetStatus();
+    if (ups.present) {          // left out without a UPS (ups_monitor.h)
+        json += "\"ups\":{\"input_mv\":" + String((int)ups.mainsMv) + ",";
+        upsAppendJson(json, ups);
+        json += "},";
+    }
+
     json += "\"mqtt\":{";
     json += "\"connected\":" + String(mqttIsConnected() ? "true" : "false") + ",";
     json += "\"status\":\"" + jsonEscape(mqttGetStatusString()) + "\"},";

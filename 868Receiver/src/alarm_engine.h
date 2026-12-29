@@ -71,7 +71,10 @@ enum AlarmEventType : uint8_t {
     AEVT_REARMED,
     AEVT_SIREN_SILENCED,
     AEVT_REBOOT,
-    AEVT_PIN_LOCKOUT
+    AEVT_PIN_LOCKOUT,
+    AEVT_MAINS_LOST,
+    AEVT_MAINS_RESTORED,
+    AEVT_BATTERY_LOW
 };
 
 enum AlarmCommand : uint8_t {
@@ -196,6 +199,9 @@ uint8_t alarmEngineGetEventCount();
 
 /** Copy event at newestIdx (0 = most recent) into out. */
 bool alarmEngineGetEvent(int newestIdx, AlarmEvent* out);
+
+/** Add an event from outside the alarm logic (UPS). The alarm state does not change. */
+void alarmEngineLogEvent(AlarmEventType type, const char* detail, uint32_t nowMs);
 
 /** Execute an alarm command (disarm, arm home/away, silence siren, manual trigger). */
 AlarmCmdResult alarmEngineCommand(AlarmCommand cmd, const char* pin, const char* source,
