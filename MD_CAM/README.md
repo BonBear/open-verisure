@@ -40,7 +40,7 @@ CC1110 is not enough.
 * **Pictures on request** from Home Assistant or MQTT: `verisure/<id>/picture/set` with
   `D1` (full colour), `D2` (640x480), `D3` (delta), `D4` (IR flash, grayscale),
   `D5`/`D6` (as D3/D2 with light, flash picture in the dark).
-* **Alarm state** from Home Assistant (`verisure/alarm/set` ON/OFF) reaches the camera with the
+* **Alarm state** (the gateway's own alarm, or `verisure/alarm/set` ON/OFF in `external` alarm mode) reaches the camera with the
   answer to its next poll: every ~30 s while armed, ~120 s while disarmed and idle, and right
   after each picture.
 * **Picture quality:** whole-frame capture (no motion smear), 2x2 averaging, lens shading
@@ -140,7 +140,8 @@ image program, so back up the boot flash before.
 With the camera powered and the gateway on USB:
 
 ```bash
-python MD_CAM/test_camera_e2e.py            # 12 checks: polls, pictures, deltas, flash, alarm
+python MD_CAM/test_camera_e2e.py            # polls, pictures, deltas, flash
+python MD_CAM/test_camera_e2e.py --arm      # also alarm on/off; an open cover sets off paired sirens
 python MD_CAM/test_camera_e2e.py --gateway-restart
 python MD_CAM/test_resend.py 7 D1 D2           # gateway drops every 7th chunk; checks the resend
 ```

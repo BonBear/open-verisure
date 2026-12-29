@@ -8,7 +8,8 @@ The camera ID is --device, or by default the DEVICE_ID in MD_CAM/firmware/config
 The broker address, credentials and base topic are read from 868Receiver/src/secrets.h and are
 never printed. Lines on the gateway log that could show a key (32 hex digits) are masked.
 
-    python MD_CAM/test_camera_e2e.py                 # poll, pictures, delta, alarm
+    python MD_CAM/test_camera_e2e.py                 # poll, pictures, delta (alarm in external mode)
+    python MD_CAM/test_camera_e2e.py --arm           # also the alarm step in gateway mode
     python MD_CAM/test_camera_e2e.py --gateway-restart   # also: base picture after a restart
 
 Checks:
@@ -20,7 +21,10 @@ Checks:
      after a poll whose ACK was answered without a command, so D3 reaches it while the
      Blackfin still holds the reference, within BF_KEEP_ON_S)
   4. a poll follows right after a picture (the camera polls after every picture)
-  5. alarm/set ON reaches the camera (armed 1), alarm/set OFF too (armed 0)
+  5. alarm on reaches the camera (armed 1), alarm off too (armed 0). In external alarm mode this
+     uses alarm/set over MQTT. In gateway mode it needs --arm and arms the gateway's own alarm
+     ("alarm home" on the serial CLI): an open camera cover then triggers a real alarm, with
+     paired sirens. Skipped when the alarm is already armed; always disarmed again afterwards.
   6. the full picture came in 56-byte packets (type 0x82: 40 bytes each, so ~len/40 chunks)
   7. picture/set D4 -> a grayscale flash picture on MQTT, and a D3 after it is still a delta
      against the colour picture (the gateway keeps it as the base)
@@ -41,13 +45,14 @@ import time
 import serial
 import paho.mqtt.client as mqtt
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
-from port_selector import GATEWAY_USB, find_usb_port
+from port_selector import GATEWAY_USB, find_usb_port, get_available_ports
 import cc1110_tools
 import derive_key
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SECRETS = os.path.join(HERE, "..", "868Receiver", "src", "secrets.h")
 CONFIG_H = os.path.join(HERE, "firmware", "config.h")
+S3_USB = (0x303A, 0x1001)   # ESP32-S3 USB-Serial/JTAG
 HEX32 = re.compile(r"\b[0-9A-Fa-f]{32}\b")
 DELIVER_WAIT_S = 150    # a disarmed camera polls every 120 s (BF_POLL_DISARMED_S), plus margin
 RESEND_WAIT_S = 75      # the gateway's resend rounds end after RS_TOTAL_MS (60 s), plus the last round
@@ -79,7 +84,16 @@ class GatewayLog:
     """Reads the gateway's serial port in the background; wait() finds new lines by regex."""
 
     def __init__(self, port: str):
-        self.ser = serial.Serial(port, 115200, timeout=0.3)
+        self.ser = serial.Serial()
+        self.ser.port = port
+        self.ser.baudrate = 115200
+        self.ser.timeout = 0.3
+        # On the ESP32-S3 the DTR/RTS lines can reset the chip when the port opens. The ESP32-S2
+        # needs DTR: its USB CDC sends nothing without it.
+        if any(p.device == port and (p.vid, p.pid) == S3_USB for p in get_available_ports()):
+            self.ser.dtr = False
+            self.ser.rts = False
+        self.ser.open()
         self.lines = []
         self.lock = threading.Lock()
         self.stop = False
@@ -129,6 +143,9 @@ def main() -> int:
     ap.add_argument("--device", default=None,
                     help="camera device ID (default: DEVICE_ID in MD_CAM/firmware/config.h)")
     ap.add_argument("--gateway-restart", action="store_true", help="also test the base picture after a restart")
+    ap.add_argument("--arm", action="store_true",
+                    help="gateway alarm mode: arm the gateway's alarm (home) for the alarm step; "
+                         "an open camera cover sets off paired sirens")
     args = ap.parse_args()
     args.port = args.port or os.environ.get("RECEIVER_PORT") or find_usb_port(GATEWAY_USB)
     if not args.port:
@@ -271,12 +288,35 @@ def main() -> int:
                   (kind + ": " + detail(r)) if r else detail(r))
 
     # 5. alarm on / off through the downlink
-    for state, want in (("ON", "armed 1"), ("OFF", "armed 0")):
-        m = log.mark()
-        t0 = time.time()
-        publish("alarm/set", state)
-        r = log.wait(poll_rx + ": " + want, 240, m)
-        check(f"alarm {state}", r is not None, f"delivered after {r[0] - t0:.0f} s" if r else "not delivered in 240 s")
+    m = log.mark()
+    log.send("alarm")
+    st = log.wait(r"\[CLI\] Alarm: \w+ \| mode: \w+ .*downlink: \w+", 5, m)
+    gateway_mode = bool(st and "mode: gateway" in st[1])
+    if not st:
+        check("alarm", False, "no answer to the CLI command 'alarm'")
+    elif "Alarm: disarmed" not in st[1] or "downlink: DISARMED" not in st[1]:
+        check("alarm", False, "the alarm is already armed; not touched")
+    elif gateway_mode and not args.arm:
+        print("[SKIP] alarm: gateway mode, add --arm to test it (arms the gateway's own alarm)")
+    else:
+        def set_alarm(on: bool):
+            if gateway_mode:
+                log.send("alarm home" if on else "alarm disarm")   # the CLI needs no user code
+            else:
+                publish("alarm/set", "ON" if on else "OFF")
+
+        def alarm_step(on: bool):
+            m = log.mark()
+            t0 = time.time()
+            set_alarm(on)
+            r = log.wait(poll_rx + f": armed {int(on)}", 240, m)
+            check(f"alarm {'ON' if on else 'OFF'}", r is not None,
+                  f"delivered after {r[0] - t0:.0f} s" if r else "not delivered in 240 s")
+
+        try:
+            alarm_step(True)
+        finally:
+            alarm_step(False)       # also after Ctrl+C: never leave the alarm armed
 
     # 6. base picture after a gateway restart (HOLD keeps the Blackfin reference alive)
     if args.gateway_restart:
