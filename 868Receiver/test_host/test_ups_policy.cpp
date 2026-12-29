@@ -21,9 +21,9 @@ uint8_t run(UpsPolicy& p, uint16_t mainsPin, uint16_t cellPin, uint32_t& now, ui
 
 UpsPolicy found(uint32_t& now, uint16_t mainsPin = MAINS_PIN) {
     UpsPolicy p = {};
-    upsPolicyStep(p, mainsPin, 970, now);     // probe with the pull-down on
+    upsPolicyStep(p, mainsPin, 553, now);     // probe with the pull-down on
     now += 250;
-    upsPolicyStep(p, mainsPin, 970, now);     // settling sample is ignored
+    upsPolicyStep(p, mainsPin, 553, now);     // settling sample is ignored
     return p;
 }
 }  // namespace
@@ -32,7 +32,7 @@ TEST(ups_an_unconnected_pin_is_not_a_ups) {
     UpsPolicy p = {};
     uint32_t now = 0;
     CHECK_EQ(run(p, 0, 0, now, 60000), UPS_EVT_NONE);
-    CHECK_EQ(run(p, 1500, 499, now, 60000), UPS_EVT_NONE);
+    CHECK_EQ(run(p, 1500, UPS_PROBE_MIN_PIN_MV - 1, now, 60000), UPS_EVT_NONE);
     CHECK(!p.present);
 }
 

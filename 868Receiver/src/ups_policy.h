@@ -20,9 +20,9 @@
 #define UPS_LOW_HOLD_MS       10000UL
 #define UPS_CELL_MIN_MV       2000U    // below: no cells or no UPS (its protection cuts off above this)
 #define UPS_MISSING_SAMPLES   4U       // in a row, before the UPS counts as gone
-/** Pin voltage with the ~45k internal pull-down on: about 1 V with a cell behind the divider
- *  (50k source), about 0 V on an unconnected pin. */
-#define UPS_PROBE_MIN_PIN_MV  500U
+/** Pin voltage with the internal pull-down on: 553 mV measured with 4.1 V cells behind the divider
+ *  (270 mV at UPS_CELL_MIN_MV), about 0 V expected on an unconnected pin. */
+#define UPS_PROBE_MIN_PIN_MV  200U
 
 enum UpsEvent : uint8_t {
     UPS_EVT_NONE           = 0,
