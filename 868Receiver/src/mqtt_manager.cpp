@@ -13,6 +13,7 @@
 #include "radio_task.h"
 #include "portal_util.h"
 #include "alarm_engine.h"
+#include "net_link.h"
 #include <WiFi.h>
 #include <PubSubClient.h>
 #include <GuardedSocket.h>   // gwsWriteBounded (lib/GuardedWebServer)
@@ -865,8 +866,15 @@ bool mqttIsConnected() {
     return s_mqttClient.connected();
 }
 
+void mqttNetworkChanged() {
+    s_wifiClient.stop();
+    s_reconnectIntervalMs = 5000;
+    // one interval in the past (unsigned arithmetic): due at once, also shortly after boot
+    s_lastReconnectAttempt = millis() - s_reconnectIntervalMs;
+}
+
 String mqttGetStatusString() {
-    if (!WiFi.isConnected()) return "No Wi-Fi";
+    if (!netIsUp()) return "No network";
     if (s_mqttClient.connected()) {
         const GatewayConfig& cfg = ConfigManager::get();
         return "Connected to " + String(cfg.mqttHost) + ":" + String(cfg.mqttPort);
@@ -879,7 +887,7 @@ String mqttGetStatusString() {
  */
 static void checkMqttConnection() {
     if (s_mqttClient.connected()) return;
-    if (WiFi.status() != WL_CONNECTED) return;
+    if (!netIsUp()) return;
 
     const GatewayConfig& cfg = ConfigManager::get();
     if (cfg.mqttHost[0] == '\0') return; // MQTT is not configured

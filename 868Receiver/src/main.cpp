@@ -51,6 +51,7 @@
 #include "cloud_client.h"
 #include "radio_task.h"
 #include "rx_frame.h"
+#include "net_link.h"
 #ifdef RADIO_EVAL
 #include "sniff_format.h"
 #endif
@@ -765,12 +766,22 @@ static void radioDrainQueue(uint32_t waitMs) {
 }
 
 void setup() {
+#if defined(ARDUINO_USB_MODE) && ARDUINO_USB_MODE
+    // ESP32-S3 USB-Serial/JTAG (HWCDC): when the host closes the port but USB stays plugged in,
+    // every write waits 20 x tx_timeout_ms on the full buffer: 0.4 s per line at 20 ms, minutes
+    // for a burst of packets (bench 2026-12-29: loop() stood still for 130 s). So never wait; a
+    // buffer larger than the longest output ('status', 'help') keeps it whole for a reading host.
+    Serial.setTxBufferSize(8192);
+    Serial.begin(115200);
+    Serial.setTxTimeoutMs(0);
+#else
     Serial.begin(115200);
     // Serial over USB CDC blocks a write for up to tx_timeout_ms (default 250 ms) while the host
     // holds the port open without reading, ~10 writes per packet. 20 ms still fits a normal burst
     // (the CDC FIFO is 64 B and drains at 64 B per USB frame) and bounds a stalled host. Not 0:
     // that would drop the tail of every burst longer than 64 B, e.g. the CLI 'status' output.
     Serial.setTxTimeoutMs(20);
+#endif
     delay(2000);
 
     Serial.println("\n=======================================================");
@@ -807,12 +818,14 @@ void setup() {
 
     Serial.println("[System] Allowing Wi-Fi time to establish connection before radio start...");
     unsigned long wifiWaitStart = millis();
-    while (WiFi.status() != WL_CONNECTED && millis() - wifiWaitStart < 8000) {
+    while (!netIsUp() && millis() - wifiWaitStart < 8000) {
         delay(250);
         Serial.print(".");
     }
     Serial.println();
-    if (WiFi.status() == WL_CONNECTED) {
+    if (netOnEthernet()) {
+        Serial.printf("[Net] Ethernet: %s\n", netLocalIp().toString().c_str());
+    } else if (WiFi.status() == WL_CONNECTED) {
         Serial.printf("[Wi-Fi] Connected! IP: %s | RSSI: %d dBm\n",
                       WiFi.localIP().toString().c_str(), WiFi.RSSI());
     } else {
@@ -868,8 +881,9 @@ void loop() {
         const bool on1 = g_radioStatus.online;
         const bool on2 = g_radioStatus2.online;
         const char* m2Str = !on2 ? "Offline" : (radioIsCalMode() ? "CAL 868.95 MHz" : "PCH 869.525 MHz");
-        Serial.printf("[Gateway Heartbeat] Wi-Fi: %s | MQTT: %s | CC1101#1: %s (%d dBm) | CC1101#2: %s (%d dBm) | Packets: %lu\n",
-                      WiFi.status() == WL_CONNECTED ? WiFi.localIP().toString().c_str() : "Connecting...",
+        Serial.printf("[Gateway Heartbeat] %s: %s | MQTT: %s | CC1101#1: %s (%d dBm) | CC1101#2: %s (%d dBm) | Packets: %lu\n",
+                      netOnEthernet() ? "Ethernet" : "Wi-Fi",
+                      netIsUp() ? netLocalIp().toString().c_str() : "Connecting...",
                       mqttGetStatusString().c_str(),
                       on1 ? "Online 868.95 MHz" : "Disconnected",
                       on1 ? (int)g_radioStatus.rssiDbm : 0,

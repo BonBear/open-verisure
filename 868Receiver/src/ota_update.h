@@ -7,7 +7,7 @@
  * application image); the Update library also keeps the image's first bytes back until
  * Update.end(), so a broken or partial upload never becomes bootable and the running firmware
  * stays. The new firmware boots in the PENDING_VERIFY state: otaLoop() marks it valid once it
- * has run for 30 s with Wi-Fi connected, and rolls back to the previous firmware if that does
+ * has run for 30 s with a network link (Ethernet or Wi-Fi), and rolls back to the previous firmware if that does
  * not happen within 5 minutes (a crash or reboot before that also rolls back, in the bootloader).
  */
 
@@ -20,8 +20,8 @@
 /** At boot: reads the running slot's state (and the firmware MD5 for /api/status). */
 void otaInit();
 
-/** Rollback check; call often. @param wifiConnected the station is connected to Wi-Fi. */
-void otaLoop(bool wifiConnected);
+/** Rollback check; call often. @param netConnected the gateway has a network address. */
+void otaLoop(bool netConnected);
 
 /**
  * @brief Starts an upload of totalSize bytes (the request's Content-Length).

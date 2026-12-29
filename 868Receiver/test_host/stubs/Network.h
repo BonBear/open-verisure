@@ -38,6 +38,7 @@ private:
 
 struct HostSocket {
     uint32_t remoteIp = 0xC0A80164u;   // 192.168.1.100: the peer address (NetworkClient::remoteIP())
+    uint32_t localIp = 0xC0A80401u;    // 192.168.4.1: the address it came in on (localIP())
     std::string in;              // everything the peer sends
     size_t pos = 0;              // consumed by the code under test
     size_t visible;              // bytes that have arrived so far (all of them unless trickled)
@@ -85,6 +86,7 @@ public:
     virtual void stop() { if (s_) s_->stopped = true; }
     void clear() { if (s_) s_->pos = s_->visible; }   // drop the input that is pending
     IPAddress remoteIP() const { return IPAddress(s_ ? s_->remoteIp : 0u); }
+    IPAddress localIP() const { return IPAddress(s_ ? s_->localIp : 0u); }
 
 private:
     std::shared_ptr<HostSocket> s_;

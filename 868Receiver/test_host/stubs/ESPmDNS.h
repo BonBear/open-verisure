@@ -10,5 +10,6 @@
 struct HostMdns {
     int begins = 0;
     bool begin(const char*) { begins++; return true; }
+    void end() {}
 };
 inline HostMdns MDNS;

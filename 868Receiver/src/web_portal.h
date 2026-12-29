@@ -43,12 +43,12 @@ bool webPortalIsApMode();
 
 /**
  * @brief Get the current IP address string.
- * @return SoftAP IP or Station local IP.
+ * @return Ethernet IP, SoftAP IP or Station local IP.
  */
 String webPortalGetIp();
 
 /**
- * @brief Cleanly exit setup SoftAP and Captive Portal DNS once STA is connected.
+ * @brief Cleanly exit setup SoftAP and Captive Portal DNS once STA or Ethernet is connected.
  *        Must be called from loopTask.
  */
 void webPortalOnStaConnected();

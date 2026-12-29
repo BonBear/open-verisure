@@ -1136,7 +1136,10 @@ async function fetchStatus() {
 
     // Header badges
     const nb = document.getElementById('net-badge');
-    if (data.wifi.mode === 'AP') {
+    if (data.net && data.net.link === 'ethernet') {
+      nb.className = 'badge badge-sta';
+      nb.textContent = 'Ethernet (' + data.net.ip + ')';
+    } else if (data.wifi.mode === 'AP') {
       nb.className = 'badge badge-ap';
       nb.textContent = 'AP: ' + data.wifi.ip;
     } else {

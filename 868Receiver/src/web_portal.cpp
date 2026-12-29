@@ -15,6 +15,7 @@
 #include "alarm_engine.h"
 #include "e2e_crypto.h"
 #include "cloud_client.h"
+#include "net_link.h"
 #include <WiFi.h>
 #include <GuardedWebServer.h>   // not the core's <WebServer.h>: bounded run time per request (lib/GuardedWebServer)
 #include <ESPmDNS.h>
@@ -77,6 +78,8 @@ static String jsonEscape(const String& in) {
  * - Password: HTTP Basic auth (any user name) against the portal password, whose salted hash
  *   is in NVS. Without one the API only works in the setup access point (first setup, which
  *   sets it); outside it the page shows how to set one (serial: portalpass <password>).
+ *   The access point gets no such trust while Ethernet has an address (a request could then come
+ *   from the LAN), nor for a request that arrived on another address than the access point's.
  *   Five wrong passwords in a row lock the check for 30 s.
  * - CSRF: state-changing requests must be POST with the header X-Gateway: 1 (a cross-site page
  *   cannot add it without a CORS preflight, which is never answered) and, if the browser sends
@@ -126,7 +129,7 @@ static bool hostAllowed() {
     if (h.length() == 0) return true;         // HTTP/1.0 client without Host (not a browser)
     if (h == "verisure-gateway.local" || h == "verisure-gateway") return true;
     if (s_isApMode && h == WiFi.softAPIP().toString()) return true;
-    return WiFi.status() == WL_CONNECTED && h == WiFi.localIP().toString();
+    return netIsUp() && h == netLocalIp().toString();
 }
 
 static bool originAllowed() {
@@ -184,7 +187,8 @@ static bool authorize(Access access) {
     }
     if (access == ACCESS_PUBLIC) return true;
     if (!ConfigManager::hasPortalPassword()) {
-        if (s_isApMode) return true;          // first setup in the setup access point
+        // first setup in the setup access point, only for a request that came in on it
+        if (s_isApMode && !netEthHasIp() && s_server.client().localIP() == WiFi.softAPIP()) return true;
         authReply(403,
                   "{\"error\":\"no_portal_password\",\"message\":\"No web portal password is set. Set one on the "
                   "gateway's serial console (portalpass <password>) or in the setup access point.\"}");
@@ -262,6 +266,10 @@ static void handleApiStatus() {
     json += "\"ssid\":\"" + jsonEscape(s_isApMode ? "Verisure-Gateway" : cfg.wifiSsid) + "\",";
     json += "\"ip\":\"" + (s_isApMode ? WiFi.softAPIP().toString() : WiFi.localIP().toString()) + "\",";
     json += "\"rssi\":" + String(s_isApMode ? 0 : WiFi.RSSI()) + "},";
+
+    const char* link = netOnEthernet() ? "ethernet" : s_isApMode ? "ap" : netIsUp() ? "wifi" : "none";
+    json += "\"net\":{\"link\":\"" + String(link) + "\",";
+    json += "\"ip\":\"" + (strcmp(link, "none") ? webPortalGetIp() : String("")) + "\"},";
 
     json += "\"radio\":{";
     json += "\"rssi\":" + String(s_cachedRssi) + ",";
@@ -1519,6 +1527,20 @@ static void handleApiOta() {
     scheduleReboot(1500);
 }
 
+/** Start the setup access point and its captive portal DNS. */
+static void startSetupAp() {
+    WiFi.mode(WIFI_AP);
+    // every gateway has its own AP password (see ConfigManager::apPassword): with a common
+    // one, anyone who recorded the setup could read the settings typed on the page
+    char apPass[64];
+    ConfigManager::apPassword(apPass);
+    WiFi.softAP("Verisure-Gateway", apPass);
+    s_dnsServer.start(53, "*", WiFi.softAPIP());
+    s_isApMode = true;
+    Serial.printf("[Wi-Fi] AP started! IP: %s (Password: %s)\n", WiFi.softAPIP().toString().c_str(), apPass);
+    memset(apPass, 0, sizeof(apPass));
+}
+
 void webPortalInit() {
     sensorRegistryInit();
     otaInit();
@@ -1544,17 +1566,9 @@ void webPortalInit() {
         WiFi.begin(cfg.wifiSsid, cfg.wifiPass);   // returns at once; setup() waits up to 8 s
     } else {
         Serial.println("[Wi-Fi] No Wi-Fi SSID configured. Starting Access Point 'Verisure-Gateway'...");
-        WiFi.mode(WIFI_AP);
-        // every gateway has its own AP password (see ConfigManager::apPassword): with a common
-        // one, anyone who recorded the setup could read the settings typed on the page
-        char apPass[64];
-        ConfigManager::apPassword(apPass);
-        WiFi.softAP("Verisure-Gateway", apPass);
-        s_dnsServer.start(53, "*", WiFi.softAPIP());
-        s_isApMode = true;
-        Serial.printf("[Wi-Fi] AP started! IP: %s (Password: %s)\n", WiFi.softAPIP().toString().c_str(), apPass);
-        memset(apPass, 0, sizeof(apPass));
+        startSetupAp();
     }
+    netLinkInit();   // Ethernet, on boards that have it
 
     // Web routes (access rules: authorize())
     s_server.collectHeaders(COLLECT_HEADERS, sizeof(COLLECT_HEADERS) / sizeof(COLLECT_HEADERS[0]));
@@ -1600,6 +1614,46 @@ void webPortalLoop(int currentRssi, uint8_t marcstate, uint32_t totalPackets) {
     s_cachedMarc = marcstate;
     s_cachedPackets = totalPackets;
 
+    static bool wasConnected = false;
+    static unsigned long lastAttempt = millis();
+
+    // Link switch (Ethernet boards), before any request is served. Never both links up: lwIP may
+    // pick either interface when both are in the same subnet, so the station is on standby
+    // (disconnected, radio on for scans) while Ethernet is in use.
+    const NetSwitch linkSwitch = netLinkLoop();
+    if (linkSwitch == NET_SWITCH_TO_ETH) {
+        webPortalOnStaConnected();                 // stops the setup access point
+        WiFi.setAutoReconnect(false);
+        WiFi.disconnect();
+        MDNS.end();
+        MDNS.begin("verisure-gateway");
+        Serial.printf("[Net] Ethernet: %s (%u Mbit/s), Wi-Fi on standby\n",
+                      netLocalIp().toString().c_str(), netEthSpeed());
+    } else if (linkSwitch == NET_SWITCH_TO_WIFI) {
+        const GatewayConfig& cfg = ConfigManager::get();
+        Serial.println("[Net] Ethernet lost, switching to Wi-Fi");
+        MDNS.end();
+        wasConnected = false;                      // mDNS starts again when the station has an address
+        WiFi.setAutoReconnect(true);
+        if (cfg.wifiSsid[0]) {
+            lastAttempt = millis();
+            WiFi.begin(cfg.wifiSsid, cfg.wifiPass);
+        } else {
+            startSetupAp();
+        }
+    }
+    // reconnect at once over the new link; not when everything already went over Ethernet (no Wi-Fi
+    // during the hold time, e.g. at boot), so that a working session is kept
+    if (linkSwitch == NET_SWITCH_TO_WIFI || (linkSwitch == NET_SWITCH_TO_ETH && netTookOverFromWifi())) {
+        mqttNetworkChanged();
+        cloudClientNetworkChanged();
+    } else if (linkSwitch == NET_SWITCH_TO_ETH) {
+        // without any network the cloud's back-off has grown (up to 60 s): do not wait it out
+        CloudStatus cloud = {};
+        cloudClientGetStatus(&cloud);
+        if (!cloud.connected) cloudClientNetworkChanged();
+    }
+
     s_server.handleClient();
 
     if (s_isApMode) {
@@ -1618,8 +1672,6 @@ void webPortalLoop(int currentRssi, uint8_t marcstate, uint32_t totalPackets) {
     // Non-blocking Wi-Fi monitor & reconnect: WiFi.begin() returns at once, so the radio FIFO is
     // still read while the gateway reconnects (WiFiMulti.run() blocked the loop for up to 3 s)
     const wl_status_t status = WiFi.status();
-    static bool wasConnected = false;
-    static unsigned long lastAttempt = millis();
     const unsigned long reconnectInterval = 20000;   // the driver's auto-reconnect usually wins
 
     if (s_staDisconnectedEvent.exchange(false, std::memory_order_acquire)) {
@@ -1628,8 +1680,11 @@ void webPortalLoop(int currentRssi, uint8_t marcstate, uint32_t totalPackets) {
     }
     const bool gotIp = s_gotIpEvent.exchange(false, std::memory_order_acquire);
 
-    otaLoop(status == WL_CONNECTED);
-    if (status == WL_CONNECTED) {
+    otaLoop(netIsUp());
+    if (netOnEthernet()) {
+        wasConnected = false;
+        if (status == WL_CONNECTED) WiFi.disconnect();   // e.g. a late association after CLI 'connect'
+    } else if (status == WL_CONNECTED) {
         if (!wasConnected || gotIp) {
             wasConnected = true;
             webPortalOnStaConnected();
@@ -1665,12 +1720,13 @@ void webPortalOnStaConnected() {
         WiFi.softAPdisconnect(true);
         WiFi.mode(WIFI_STA);
         s_isApMode = false;
-        Serial.println("[Wi-Fi] Station connected; setup access point stopped.");
+        Serial.println("[Wi-Fi] Network connected; setup access point stopped.");
     }
 }
 
 String webPortalGetIp() {
+    if (netOnEthernet()) return netLocalIp().toString();
     if (s_isApMode) return WiFi.softAPIP().toString();
-    if (WiFi.status() == WL_CONNECTED) return WiFi.localIP().toString();
+    if (netIsUp()) return netLocalIp().toString();
     return "Connecting...";
 }
