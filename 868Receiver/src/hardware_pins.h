@@ -61,6 +61,14 @@
 /** @brief SPI Chip Select Pin for picture-channel CC1101 on the Waveshare ESP32-S3-ETH (header pin 14) */
 #define CC1101_PIN_CS2   38
 #define PIN_CS2          CC1101_PIN_CS2
+
+/** @brief Onboard W5500 Ethernet (fixed on the board, vendor wiki), on SPI3 (net_link.cpp) */
+#define W5500_PIN_MOSI   11
+#define W5500_PIN_MISO   12
+#define W5500_PIN_SCK    13
+#define W5500_PIN_CS     14
+#define W5500_PIN_INT    10
+#define W5500_PIN_RST    9
 #elif defined(CONFIG_IDF_TARGET_ESP32S3)
 /** @brief SPI Clock Pin on ESP32-S3 (ADC1_CH6, non-strapping, avoids Flash/OPI PSRAM 26..37 & USB 19..20) */
 #define CC1101_PIN_SCK   7

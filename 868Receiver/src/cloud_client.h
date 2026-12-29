@@ -30,6 +30,9 @@ struct CloudStatus {
 void cloudClientInit();
 void cloudClientReset();
 void cloudClientLoop();
+/** The network link changed: cloudTask closes its connection and reconnects. Configuration,
+ *  queued messages and alarm state are kept. */
+void cloudClientNetworkChanged();
 
 CloudConfig cloudClientGetConfig();
 bool cloudClientSetConfig(const CloudConfig& cfg);

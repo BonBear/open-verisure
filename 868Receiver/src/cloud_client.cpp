@@ -1064,13 +1064,15 @@ void cloudTask(void* /*arg*/) {
                     if (xSemaphoreTake(s_cloud->lock, pdMS_TO_TICKS(20)) == pdTRUE) {
                         bool cfgDirty = s_cloud->configChanged;
                         xSemaphoreGive(s_cloud->lock);
-                        if (cfgDirty) break;
+                        if (cfgDirty) {
+                            changed = true;
+                            break;
+                        }
                     }
                 }
                 backoffMs = (backoffMs * 2U <= CLOUD_BACKOFF_MAX_MS) ? backoffMs * 2U : CLOUD_BACKOFF_MAX_MS;
-            } else {
-                backoffMs = CLOUD_BACKOFF_MIN_MS;
             }
+            if (changed) backoffMs = CLOUD_BACKOFF_MIN_MS;   // new config or link: start over
             continue;
         }
 
@@ -1353,6 +1355,18 @@ void cloudClientReset() {
     }
 #else
     wipeBuf(&s_cloud->cfg, sizeof(s_cloud->cfg));
+#endif
+}
+
+void cloudClientNetworkChanged() {
+#ifdef ENABLE_CLOUD_WSS
+    // cloudTask owns the TLS handle: only flag it. configChanged makes it close the connection
+    // (before taking anything off the queues) and connect again with the unchanged configuration.
+    if (!s_cloud || !s_cloud->lock) return;
+    if (xSemaphoreTake(s_cloud->lock, pdMS_TO_TICKS(100)) == pdTRUE) {
+        s_cloud->configChanged = true;
+        xSemaphoreGive(s_cloud->lock);
+    }
 #endif
 }
 

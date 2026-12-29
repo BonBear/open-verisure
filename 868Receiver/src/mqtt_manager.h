@@ -56,6 +56,9 @@ bool mqttPublishCameraImage(const char* deviceId, const uint8_t* jpegBuf, size_t
  */
 bool mqttIsConnected();
 
+/** The network link changed: drop the broker socket and allow a new attempt at once. */
+void mqttNetworkChanged();
+
 /** Publish the current alarm state (retained) after it changed outside MQTT, e.g. on the CLI. */
 void mqttPublishAlarmState();
 

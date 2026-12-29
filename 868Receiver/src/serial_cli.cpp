@@ -18,6 +18,7 @@
 #include "alarm_engine.h"
 #include "cloud_client.h"
 #include "radio_task.h"
+#include "net_link.h"
 #ifdef RADIO_EVAL
 #include "sniff_format.h"
 #endif
@@ -267,6 +268,10 @@ static void printStatus() {
     Serial.printf("  Wi-Fi SSID   : %s (Signal: %d dBm)\n",
                   webPortalIsApMode() ? "Verisure-Gateway" : cfg.wifiSsid,
                   webPortalIsApMode() ? 0 : WiFi.RSSI());
+#ifdef BOARD_WAVESHARE_S3_ETH
+    Serial.printf("  Network      : %s (Ethernet link %s, %u Mbit/s)\n",
+                  netOnEthernet() ? "Ethernet" : "Wi-Fi", netEthLinkUp() ? "up" : "down", netEthSpeed());
+#endif
     Serial.printf("  MQTT Status  : %s\n", mqttGetStatusString().c_str());
     char kcv[7];
     cryptoKeyCheckValue(cfg.masterKey, kcv);
@@ -505,6 +510,10 @@ static void processCommand(char* cmd) {
                 WiFi.disconnect(false);
                 WiFi.mode(WIFI_AP);
             }
+        }
+        if (netEthHasIp()) {      // never both links up (see webPortalLoop())
+            WiFi.disconnect(false);
+            Serial.println("[CLI] Ethernet is in use: Wi-Fi stays on standby.");
         }
     } else if (strncmp(cmd, "setkey ", 7) == 0) {
         char* keyStr = cmd + 7;

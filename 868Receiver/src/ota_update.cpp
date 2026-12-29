@@ -45,18 +45,18 @@ void otaInit() {
     Serial.printf("[OTA] Running from %s (%s), firmware MD5 %s\n", otaRunningPartition(), otaAppState(),
                   s_firmwareMd5.c_str());
     if (s_pendingVerify)
-        Serial.println("[OTA] New firmware: it is confirmed after 30 s with Wi-Fi, else rolled back");
+        Serial.println("[OTA] New firmware: it is confirmed after 30 s with network, else rolled back");
 }
 
-void otaLoop(bool wifiConnected) {
+void otaLoop(bool netConnected) {
     if (!s_pendingVerify) return;
     unsigned long up = millis();
-    if (wifiConnected && up >= OTA_CONFIRM_AFTER_MS) {
+    if (netConnected && up >= OTA_CONFIRM_AFTER_MS) {
         esp_err_t e = esp_ota_mark_app_valid_cancel_rollback();
         s_pendingVerify = false;
         Serial.printf("[OTA] New firmware confirmed (%s)\n", e == ESP_OK ? "valid" : esp_err_to_name(e));
     } else if (up >= OTA_ROLLBACK_AFTER_MS) {
-        Serial.println("[OTA] New firmware did not connect to Wi-Fi within 5 min: rolling back");
+        Serial.println("[OTA] New firmware did not connect to the network within 5 min: rolling back");
         Serial.flush();
         delay(100);
         esp_ota_mark_app_invalid_rollback_and_reboot();   // returns only if there is nothing to roll back to
@@ -74,7 +74,7 @@ bool otaBegin(size_t totalSize, const char* md5Hex) {
     s_error[0] = 0;
 
     if (s_pendingVerify)
-        return fail("the running firmware is not confirmed yet (wait 30 s after it has joined Wi-Fi)");
+        return fail("the running firmware is not confirmed yet (wait 30 s after it has joined the network)");
     const esp_partition_t* next = esp_ota_get_next_update_partition(nullptr);
     if (!next) return fail("no OTA partition");
     if (totalSize <= OTA_HEADER_CHECK_LEN) return fail("empty or too short image");

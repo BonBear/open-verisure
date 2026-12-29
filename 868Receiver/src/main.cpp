@@ -51,6 +51,7 @@
 #include "cloud_client.h"
 #include "radio_task.h"
 #include "rx_frame.h"
+#include "net_link.h"
 #ifdef RADIO_EVAL
 #include "sniff_format.h"
 #endif
@@ -807,12 +808,14 @@ void setup() {
 
     Serial.println("[System] Allowing Wi-Fi time to establish connection before radio start...");
     unsigned long wifiWaitStart = millis();
-    while (WiFi.status() != WL_CONNECTED && millis() - wifiWaitStart < 8000) {
+    while (!netIsUp() && millis() - wifiWaitStart < 8000) {
         delay(250);
         Serial.print(".");
     }
     Serial.println();
-    if (WiFi.status() == WL_CONNECTED) {
+    if (netOnEthernet()) {
+        Serial.printf("[Net] Ethernet: %s\n", netLocalIp().toString().c_str());
+    } else if (WiFi.status() == WL_CONNECTED) {
         Serial.printf("[Wi-Fi] Connected! IP: %s | RSSI: %d dBm\n",
                       WiFi.localIP().toString().c_str(), WiFi.RSSI());
     } else {
@@ -868,8 +871,9 @@ void loop() {
         const bool on1 = g_radioStatus.online;
         const bool on2 = g_radioStatus2.online;
         const char* m2Str = !on2 ? "Offline" : (radioIsCalMode() ? "CAL 868.95 MHz" : "PCH 869.525 MHz");
-        Serial.printf("[Gateway Heartbeat] Wi-Fi: %s | MQTT: %s | CC1101#1: %s (%d dBm) | CC1101#2: %s (%d dBm) | Packets: %lu\n",
-                      WiFi.status() == WL_CONNECTED ? WiFi.localIP().toString().c_str() : "Connecting...",
+        Serial.printf("[Gateway Heartbeat] %s: %s | MQTT: %s | CC1101#1: %s (%d dBm) | CC1101#2: %s (%d dBm) | Packets: %lu\n",
+                      netOnEthernet() ? "Ethernet" : "Wi-Fi",
+                      netIsUp() ? netLocalIp().toString().c_str() : "Connecting...",
                       mqttGetStatusString().c_str(),
                       on1 ? "Online 868.95 MHz" : "Disconnected",
                       on1 ? (int)g_radioStatus.rssiDbm : 0,

@@ -27,6 +27,29 @@ using std::max;                  // web_portal.cpp uses the Arduino core's max()
 #include "test.h"
 #include "alarm_engine.h"
 void wp_alarmApplyActions(const AlarmActions& act);
+
+// Ethernet as a test sets it: net_link.h is taken in first (its Wi-Fi-only versions), then the calls
+// of web_portal.cpp are renamed to the stand-ins below
+#include "net_link.h"
+static bool g_ethIp = false;                     // Ethernet has an address (and is the one in use)
+static NetSwitch g_netSwitch = NET_SWITCH_NONE;  // returned once by the next netLinkLoop()
+static NetSwitch wp_netLinkLoop() {
+    const NetSwitch s = g_netSwitch;
+    g_netSwitch = NET_SWITCH_NONE;
+    return s;
+}
+static bool wp_netEthHasIp() { return g_ethIp; }
+static bool wp_netOnEthernet() { return g_ethIp; }
+static bool wp_netIsUp() { return g_ethIp || WiFi.status() == WL_CONNECTED; }
+static IPAddress wp_netLocalIp() {
+    return g_ethIp ? IPAddress((10u << 24) | 7u) : WiFi.localIP();   // 10.0.0.7
+}
+#define netLinkLoop wp_netLinkLoop
+#define netEthHasIp wp_netEthHasIp
+#define netOnEthernet wp_netOnEthernet
+#define netIsUp wp_netIsUp
+#define netLocalIp wp_netLocalIp
+
 #include "web_portal.cpp"
 #include <Preferences.h>
 #include <PubSubClient.h>
@@ -224,6 +247,8 @@ void world(bool apMode, bool password) {
     s_cachedPackets = 0;
     memset(s_authSlots, 0, sizeof(s_authSlots));
     WiFi = HostWiFi();
+    g_ethIp = false;
+    g_netSwitch = NET_SWITCH_NONE;
     g_ota = OtaStub();
     g_jpgOn = g_largeOn = g_pchOn = false;
     g_jpgReqId.clear();
@@ -307,6 +332,46 @@ TEST(web_setup_ap_without_password_is_open_for_the_first_setup) {
     const Reply r = get("/api/status", hostH());
     CHECK_EQ(r.code, 200);
     CHECK(r.bodyHas("\"mode\":\"AP\""));
+}
+
+TEST(web_setup_ap_trust_ends_when_ethernet_has_an_address) {
+    world(true, false);
+    g_ethIp = true;                                   // the request could come from the LAN
+    Reply r = get("/api/status", hostH());
+    CHECK_EQ(r.code, 403);
+    CHECK(r.bodyHas("no_portal_password"));
+    CHECK_EQ(post("/api/reboot", "", hostH() + XG).code, 403);
+    g_ethIp = false;
+    CHECK_EQ(get("/api/status", hostH()).code, 200);
+}
+
+TEST(web_setup_ap_trust_only_for_requests_that_came_in_on_the_ap) {
+    world(true, false);
+    auto s = hostNetQueue(getReq("/api/status", hostH()));
+    s->localIp = 0xC0A80132u;                         // 192.168.1.50: not the access point's address
+    s_server.handleClient();
+    CHECK(s->out.compare(0, 12, "HTTP/1.1 403") == 0);
+    CHECK(s->out.find("no_portal_password") != std::string::npos);
+    CHECK_EQ(get("/api/status", hostH()).code, 200);  // on 192.168.4.1
+}
+
+TEST(web_link_switch_stops_and_restarts_the_setup_ap) {
+    world(true, false);
+    g_ethIp = true;
+    g_netSwitch = NET_SWITCH_TO_ETH;
+    webPortalLoop(-100, 0, 0);
+    CHECK(!webPortalIsApMode());
+    CHECK(!s_dnsServer.started);
+    CHECK_STR(webPortalGetIp().c_str(), "10.0.0.7");
+    REQUIRE(ConfigManager::setPortalPassword(PW));
+    const Reply r = get("/api/status", hostH("10.0.0.7") + authH());
+    CHECK_EQ(r.code, 200);
+    CHECK(r.bodyHas("\"net\":{\"link\":\"ethernet\",\"ip\":\"10.0.0.7\"}"));
+    g_ethIp = false;
+    g_netSwitch = NET_SWITCH_TO_WIFI;                 // no SSID configured: the setup AP comes back
+    webPortalLoop(-100, 0, 0);
+    CHECK(webPortalIsApMode());
+    CHECK(s_dnsServer.started);
 }
 
 TEST(web_captive_portal_redirects_foreign_hosts_in_ap_mode_only) {
@@ -615,7 +680,7 @@ TEST(web_api_status_has_every_section_and_never_the_secrets) {
     CHECK(r.bodyHas("\"token\":{\"state\":\"idle\""));
     CHECK(r.bodyHas("\"duty\":{"));
     CHECK(r.bodyHas("\"diag\":{"));
-    CHECK(r.bodyHas("\"mqtt\":{\"connected\":false,\"status\":\"No Wi-Fi\"}"));
+    CHECK(r.bodyHas("\"mqtt\":{\"connected\":false,\"status\":\"No network\"}"));
     CHECK(r.bodyHas("\"mqtt_host\":\"broker.local\",\"mqtt_port\":1884,\"mqtt_user\":\"mqttuser\",\"mqtt_topic\":\"home/verisure\""));
     CHECK(r.bodyHas("\"master_key_set\":true"));
     CHECK(r.bodyHas("\"portal_password_set\":true"));

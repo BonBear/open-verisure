@@ -33,7 +33,19 @@ cross-room smoke alarm, and dedicated `GW-SVK` keypad entities), answers camera,
 > slot (GPIO 4–7) occupy the pins above, so this board uses `MOSI = GPIO 42` (header pin 9),
 > `SCK = GPIO 41` (10), `MISO = GPIO 40` (11), `CSN #1 = GPIO 39` (12) and `CSN #2 = GPIO 38` (14), with
 > `VCC` on `3V3` (36) and `GND` on header pin 8. These pins are shared with the camera connector, which
-> must stay empty. The firmware does not use the Ethernet port or the microSD slot yet.
+> must stay empty. The microSD slot is not used.
+>
+> On this board Ethernet is the primary link and Wi-Fi the fallback. Once the Ethernet port has held
+> an address (DHCP) for 3 s, the Wi-Fi station is put on standby and the gateway, MQTT and the cloud
+> relay reconnect over Ethernet; when the cable, the link or the address is lost, Wi-Fi takes over at
+> once. Both are never kept up together. Limits: only the loss of the Ethernet link or address
+> switches over, not a router without internet. The DHCP DNS servers of the link in use are
+> kept in place (saved when the lease arrives; servers that a later lease renewal changes are only
+> taken over after that link has reconnected). The setup access point is off while Ethernet is
+> up (without a password it is only trusted for requests that arrive on it, and never while
+> Ethernet has an address), so without a portal password set one with `portalpass <password>` on
+> the serial console. Without a Wi-Fi network configured, losing Ethernet starts the setup access
+> point again.
 
 ![Gateway wiring](../documentation/images/wiring_gateway_s2mini_cc1101.jpg)
 
@@ -73,8 +85,8 @@ The web page has the same upload (Firmware Update card).
   gateway boots it; a wrong password, a truncated or foreign file, a wrong MD5 or a dropped
   connection leave the running firmware in place.
 * **Rollback:** a new firmware first runs "pending verify". It confirms itself once it has run
-  30 s and is connected to Wi-Fi at that moment; if it restarts or crashes before that, or has no
-  Wi-Fi within 5 minutes, the gateway goes back to the previous firmware. A firmware that hangs
+  30 s and has a network link (Ethernet or Wi-Fi) at that moment; if it restarts or crashes before
+  that, or has no network within 5 minutes, the gateway goes back to the previous firmware. A firmware that hangs
   before that check stays "pending" until the next power cycle, which then rolls it back. This
   only works if the NEW firmware contains this OTA code: an older build (before OTA) marks itself
   valid at boot, so after updating to one, USB is the only way back. `/api/status` shows
@@ -230,6 +242,7 @@ More: [Home Assistant & MQTT](../documentation/homeassistant_mqtt.md).
   `crc56` and `crc24` are the gateway's software CRC-16 checked after the first 56 bytes (camera image packet) and
   after the first 24 bytes (normal sensor packet) of the frame; `ok` means that CRC matches the two bytes that follow.
 * **`/api/status` diagnostics & picture-channel fields:**
+  * `net`: the link in use (`link` `"ethernet"`/`"wifi"`/`"ap"`/`"none"`) and its `ip`; `wifi` describes the Wi-Fi side only.
   * `radio_diag` / `radio_diag2` (radio task counters since boot for CC1101 #1 and #2): `frames`, `fifo_overflows`,
     `partial_drops`, `queue_drops`, `queue_high_water` (of 256), `max_gap_us` and `gap_gt_5ms/10ms/20ms`
     (time between FIFO reads), `tx_done`, `tx_late`, `tx_timeouts`, `tx_aborted_rx`,
@@ -259,9 +272,10 @@ More: [Home Assistant & MQTT](../documentation/homeassistant_mqtt.md).
 | `mqtt_manager.cpp/h`, `ha_discovery.cpp/h` | MQTT client, discovery, commands |
 | `web_portal.cpp/h`, `serial_cli.cpp/h` | Web portal and serial console |
 | `web/index.html`, `web/gen_index_html.py` | The portal page (HTML, CSS and JS inline, as served) and the PlatformIO pre-build script that turns it into the git-ignored `src/generated/index_html.h` (`INDEX_HTML`, PROGMEM); `tests/test_portal_html.py` checks the result |
+| `net_link.cpp/h`, `net_policy.h` | Ethernet (W5500) with Wi-Fi fallback on the Waveshare ESP32-S3-ETH; the switching state machine is host-tested |
 | `config_manager.cpp/h`, `sensor_registry.cpp/h` | NVS settings, device cache |
 | `ota_update.cpp/h`, `ota_image.h` | Firmware update over Wi-Fi, image check, rollback |
-| `hardware_pins.h` | CC1101 SPI pins (`CC1101_PIN_CS` + optional `CC1101_PIN_CS2`) |
+| `hardware_pins.h` | CC1101 SPI pins (`CC1101_PIN_CS` + optional `CC1101_PIN_CS2`), W5500 pins of the Waveshare board |
 | `gateway_diag.cpp/h` | Diagnostic counters that make attacks and faults visible (HA, portal, CLI) |
 | `poll_answer.h` | Shared deadline check and packet sealing of every downlink answer (camera/token/siren), host-tested |
 | `rx_frame.h` | Receive path helpers of `handleRadioFrame()`: software CRC-16 check, RSSI/FREQEST conversion, CAL pairing window and frame routing (CAL / 56-byte / 24-byte / both CRCs valid: 24-byte first, then 56-byte / dropped), header-only, host-tested |
