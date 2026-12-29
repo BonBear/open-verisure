@@ -766,12 +766,22 @@ static void radioDrainQueue(uint32_t waitMs) {
 }
 
 void setup() {
+#if defined(ARDUINO_USB_MODE) && ARDUINO_USB_MODE
+    // ESP32-S3 USB-Serial/JTAG (HWCDC): when the host closes the port but USB stays plugged in,
+    // every write waits 20 x tx_timeout_ms on the full buffer: 0.4 s per line at 20 ms, minutes
+    // for a burst of packets (bench 2026-12-29: loop() stood still for 130 s). So never wait; a
+    // buffer larger than the longest output ('status', 'help') keeps it whole for a reading host.
+    Serial.setTxBufferSize(8192);
+    Serial.begin(115200);
+    Serial.setTxTimeoutMs(0);
+#else
     Serial.begin(115200);
     // Serial over USB CDC blocks a write for up to tx_timeout_ms (default 250 ms) while the host
     // holds the port open without reading, ~10 writes per packet. 20 ms still fits a normal burst
     // (the CDC FIFO is 64 B and drains at 64 B per USB frame) and bounds a stalled host. Not 0:
     // that would drop the tail of every burst longer than 64 B, e.g. the CLI 'status' output.
     Serial.setTxTimeoutMs(20);
+#endif
     delay(2000);
 
     Serial.println("\n=======================================================");
