@@ -28,6 +28,12 @@ cross-room smoke alarm, and dedicated `GW-SVK` keypad entities), answers camera,
 > slots, 8 MB OPI PSRAM). Pin mapping (`hardware_pins.h`): `CSN #1 = GPIO 10`, `CSN #2 = GPIO 4`,
 > `MOSI = GPIO 5`, `SCK = GPIO 7`, `MISO = GPIO 9` (avoids S3 strapping pins 0/3/45/46, USB 19/20,
 > and Flash/OPI PSRAM pins 26–37).
+>
+> **Waveshare ESP32-S3-ETH (`-e esp32_s3_waveshare_eth`):** the onboard W5500 (GPIO 9–14) and microSD
+> slot (GPIO 4–7) occupy the pins above, so this board uses `MOSI = GPIO 42` (header pin 9),
+> `SCK = GPIO 41` (10), `MISO = GPIO 40` (11), `CSN #1 = GPIO 39` (12) and `CSN #2 = GPIO 38` (14), with
+> `VCC` on `3V3` (36) and `GND` on header pin 8. These pins are shared with the camera connector, which
+> must stay empty. The firmware does not use the Ethernet port or the microSD slot yet.
 
 ![Gateway wiring](../documentation/images/wiring_gateway_s2mini_cc1101.jpg)
 
