@@ -79,7 +79,7 @@ The pin map in [README.md](README.md#pin-map) applies. In addition to the list t
 
 - Every planned via is present in the drill file.
 - Netlist rebuilt from the Gerber and drill files alone and compared with the schematic: no difference.
-- Design rule checks in EasyEDA and in KiCad 10: no shorts, no open connections, smallest copper gap 0.13 mm (JLCPCB's limit is 0.09 mm). The remaining messages concern the SMA pads at the board edge and are intended.
+- Design rule checks in EasyEDA and in KiCad 10: no shorts, no open connections, smallest copper gap 0.13 mm (JLCPCB's limit is 0.09 mm). EasyEDA reports no errors. KiCad's remaining messages come from its own stricter default rules and from the import.
 - Independent review of the 1.1 changes from the Gerber files: no errors.
 - ngspice simulation of the switch-over between USB and battery, and of plugging in USB. The parts are simplified models, so this does not replace a measurement.
 
