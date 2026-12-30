@@ -1,4 +1,4 @@
-# Ordering and soldering gateway PCB v1.1
+# Ordering and soldering gateway PCB v1.2
 
 ## 1. Order
 
@@ -31,9 +31,9 @@ Wear a wrist strap.
 
 ### Status LED
 
-D1 is four holes marked **R + G B** for a 5 mm RGB LED with four legs and **common anode** (common plus). A common-cathode LED does not work.
+D1 is four holes marked **R - G B** for a 5 mm RGB LED with four legs and **common cathode** (common minus). A common-anode LED does not work. The JLCPCB variant and all boards marked V1.1 are the opposite: their holes are marked **R + G B** and need common anode.
 
-1. Check the LED before you solder it. Put 3 V through 1 kohm: plus on the leg for **+** (the longest one), minus on each of the others in turn. Note which leg gives which colour. The usual order is red, +, green, blue.
+1. Check the LED before you solder it. Put 3 V through 1 kohm: minus on the common leg (the longest one), plus on each of the others in turn. Note which leg gives which colour. The usual order is red, common, green, blue. On a common-anode board, swap plus and minus.
 2. If your LED has another order, cross the legs or use wires. If only the colours are swapped, nothing breaks.
 3. Try the LED in the enclosure first. Then bend the legs forward over the front edge so that the LED points out through a 5 mm hole. Legs that are too short can be extended with insulated wires.
 4. Spread the legs to fit the holes, and solder at least 3 mm from the LED body. Put sleeves on the bent legs, or keep them 1-2 mm above the board: there is ground copper under them, covered only by solder mask.

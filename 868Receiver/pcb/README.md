@@ -1,4 +1,4 @@
-# Gateway PCB v1.1
+# Gateway PCB v1.2
 
 A single-board OpenVerisure gateway designed in EasyEDA Pro and meant to be soldered by hand with a stencil, a hotplate and hot air. **Not built or tested yet.** The schematic, layout and manufacturing files are checked by tools and by an independent review only.
 
@@ -45,14 +45,14 @@ Signals shared with the Waveshare ESP32-S3-ETH build (`BOARD_WAVESHARE_S3_ETH`) 
 | W5500 SPI, INT, RST | 11-14, 10, 9 |
 | Supply and cell voltage (ADC) | 1, 2 |
 | Charger status, charge disable | 15, 8 |
-| RGB LED red / green / blue (active low) | 21 / 3 / 16 |
+| RGB LED red / green / blue (active high; active low on the JLCPCB variant) | 21 / 3 / 16 |
 | Battery switch sense | 46 |
 | USB D- / D+ | 19 / 20 |
 | Free | 4-7, 17, 18, 43, 44 |
 
 ## Firmware work that this board needs
 
-- Drive the RGB LED. The firmware drives no status LED today.
+- Drive the RGB LED. The firmware drives no status LED today. The polarity differs between the two boards, so it must be a build setting.
 - Read the battery switch on GPIO46. Disable the internal pull-down first, because the signal arrives through 1 Mohm.
 - Detect a missing cell: set charge disable high for about 3 s, then measure the cell voltage.
 - Stop charging outside 0-45 °C. The board has no temperature sensor, so this needs a value from elsewhere, for example the ESP32-S3's own chip temperature as a rough hint.
@@ -69,5 +69,6 @@ Signals shared with the Waveshare ESP32-S3-ETH build (`BOARD_WAVESHARE_S3_ETH`) 
 
 | Version | Change |
 | :--- | :--- |
+| 1.2 | Hand-soldered board only: D1 is for an RGB LED with common cathode, so the common leg goes to ground instead of 3.3 V. Nothing else is changed. The JLCPCB variant stays at 1.1 with common anode |
 | 1.1 | microSD and the temperature and humidity sensor removed. RGB LED with legs instead of a surface-mount LED. JLCPCB variant: battery connector and switch with legs, fewer parts for JLCPCB to fit, and about 180 ground vias that were missing in 1.0 |
 | 1.0 | First version, never built |

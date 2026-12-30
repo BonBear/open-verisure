@@ -12,7 +12,7 @@ Designator,Qty,Value,MPN,Package,LCSC,JLCPCB tier,Stock 2026-12-30,Unit USD (qty
 "C315, C316",2,6.8n,CC0603KRX7R9BB682,0603,C107097,Extended,508520,0.0039,0.008,
 C317,1,22n,CL10B223KB8NNNC,0603,C21122,Basic,1103615,0.006,0.006,
 C318,1,1n 2kV,1206B102K202NT,1206,C9196,Basic,1592806,0.0155,0.015,
-D1,1,RGB LED 5mm common anode,,,C124378,,,0,0,"The LCSC number is a 4-pin 2.54 mm header with the same holes; do not buy it. Fit a 5 mm RGB LED, common anode, 4 legs: C2837018 (at least 5)"
+D1,1,RGB LED 5mm common cathode,,,C124378,,,0,0,The LCSC number is a 4-pin 2.54 mm header with the same holes; do not buy it. Fit a 5 mm RGB LED with common cathode and 4 legs
 D2,1,RED,KT-0603R,0603,C2286,Basic,8594216,0.0077,0.008,
 D3,1,SMAJ6.0A,SMAJ6.0A,"SMA,DO-214AC",C132577,Extended,0,0.0787,0.079,C19077525 (SMAJ6.0A)
 D4,1,SS54,SS54,SMA(DO-214AC),C22452,Basic,1405494,0.0436,0.044,
