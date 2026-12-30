@@ -1,4 +1,4 @@
-# Gateway PCB v1
+# Gateway PCB v1.1
 
 A single-board OpenVerisure gateway designed in EasyEDA Pro and meant to be soldered by hand with a stencil, a hotplate and hot air. **Not built or tested yet.** The schematic, layout and manufacturing files are checked by tools and by an independent review only.
 
@@ -14,14 +14,14 @@ A second variant for assembly by JLCPCB is described in [JLCPCB.md](JLCPCB.md).
 | Network | W5500 with an RJ45 jack |
 | Power | USB-C, 5 V only, at least 2 A. The same connector carries USB data to the ESP32-S3 |
 | Backup | One Li-ion/LiPo cell (3.7 V, 1000-2400 mAh, JST PH) with charger, protection and an on/off switch on the board |
-| Other | microSD, temperature and humidity sensor (SHT41), RGB status LED at the board edge, RESET and BOOT buttons |
+| Other | Four holes for a 5 mm RGB status LED with legs, RESET and BOOT buttons |
 
 ## Files
 
 | File | Content |
 | :--- | :--- |
 | [SOLDERING.md](SOLDERING.md) | Ordering, assembly order and first power-up |
-| [FUTURE_VERSIONS.md](FUTURE_VERSIONS.md) | Features that were postponed |
+| [FUTURE_VERSIONS.md](FUTURE_VERSIONS.md) | Features that were postponed or removed |
 | `v1/gateway_v1_gerber_final.zip` | Gerber and drill files for the board and the stencil |
 | [`v1/schematic.pdf`](v1/schematic.pdf) | Schematic, five pages |
 | `v1/bom.csv` | Parts list with LCSC numbers and replacements for parts that were out of stock |
@@ -43,27 +43,31 @@ Signals shared with the Waveshare ESP32-S3-ETH build (`BOARD_WAVESHARE_S3_ETH`) 
 | CC1101 CS, radio 1 / 2 | 39 / 38 |
 | CC1101 GDO0, radio 1 / 2 | 47 / 48 |
 | W5500 SPI, INT, RST | 11-14, 10, 9 |
-| microSD | 4-7 |
 | Supply and cell voltage (ADC) | 1, 2 |
 | Charger status, charge disable | 15, 8 |
 | RGB LED red / green / blue (active low) | 21 / 3 / 16 |
-| I2C SDA / SCL (SHT41) | 44 / 43 |
 | Battery switch sense | 46 |
 | USB D- / D+ | 19 / 20 |
-| Free | 17, 18 |
+| Free | 4-7, 17, 18, 43, 44 |
 
 ## Firmware work that this board needs
 
 - Drive the RGB LED. The firmware drives no status LED today.
-- Read the SHT41 over I2C.
 - Read the battery switch on GPIO46. Disable the internal pull-down first, because the signal arrives through 1 Mohm.
 - Detect a missing cell: set charge disable high for about 3 s, then measure the cell voltage.
-- Stop charging outside 0-45 °C. The board has no cell temperature sensor, so the SHT41 is the only hint.
+- Stop charging outside 0-45 °C. The board has no temperature sensor, so this needs a value from elsewhere, for example the ESP32-S3's own chip temperature as a rough hint.
 - Never lower `UPS_MAINS_OFF_MV`.
 
 ## Design notes
 
 - Layer 1 parts and signals, layer 2 ground, layer 3 3.3 V with a separate battery area, layer 4 signals.
 - A TLV803 supervisor holds the ESP32 in reset below 2.93 V. The power-good output of the TPS63021 cannot do this and is not connected.
-- UART0 (GPIO43/44) is used by I2C, so USB is the only programming port.
-- The sensor sits on an island with milled slots to keep it away from the heat of the board. The enclosure needs vents there.
+- USB is the only programming port. UART0 (GPIO43/44) is free but has no pads.
+- The holes for D1 have 2.54 mm pitch and stand 2.8 mm from the front edge, so the LED can be bent forward or connected with wires. See [SOLDERING.md](SOLDERING.md#status-led).
+
+## Changes
+
+| Version | Change |
+| :--- | :--- |
+| 1.1 | microSD and the temperature and humidity sensor removed. RGB LED with legs instead of a surface-mount LED. JLCPCB variant: battery connector and switch with legs, fewer parts for JLCPCB to fit, and about 180 ground vias that were missing in 1.0 |
+| 1.0 | First version, never built |

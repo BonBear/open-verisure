@@ -1,4 +1,4 @@
-# Gateway PCB v1, variant assembled by JLCPCB
+# Gateway PCB v1.1, variant assembled by JLCPCB
 
 The same gateway as the [hand-soldered board](README.md), redrawn as a separate board so that JLCPCB can solder it at the lowest price for **two boards**. **Not built or tested yet.** It is checked by tools, simulation and an independent review only.
 
@@ -17,7 +17,7 @@ JLCPCB charges about 3 USD per order for every part type outside its Basic and P
 | 3.3 V converter | TPS63021 | TPS63020 with a resistor divider |
 | Cell protection | BQ29700 + FS8205A | DW01A + FS8205A |
 | Reset supervisor | TLV803 | None, the ESP32-S3 brown-out detector is used |
-| Temperature and humidity | SHT41 | AHT20 (+-0.3 C, +-2 % RH) |
+| Battery connector and switch | Surface mount | With legs |
 | Balun | 0868BM15C0001 | 0896BM15A0001 with 100 pF in series |
 
 ## Files in `v1-jlc/`
@@ -39,15 +39,27 @@ JLCPCB charges about 3 USD per order for every part type outside its Basic and P
 2. Choose **PCB Assembly**, Economic, top side, **2 boards** assembled. Upload the parts list and the positions.
 3. Every line must show as in stock and matched. If a part is missing, stop and look for a replacement first; do not let JLCPCB leave it out.
 4. In the 3D preview, check the rotation and pin 1 of every IC, diode, LED and connector against `assembly.pdf`. A wrong rotation is the most common fault in such an order.
-5. Leave C113, C213 and the shield clips out. They are not in the parts list on purpose, and their pads get no solder paste.
-6. Add a remark: "Connectors and the ESP32 antenna overhang the board on all four sides. If edge rails are added, they need cut-outs. Do not wash the boards after assembly (humidity sensor U10)."
+5. Leave these out: J2, J4, J5, J6, SW3, D1, C113, C213 and the shield clips. They are not in the parts list on purpose, and their pads get no solder paste. JLCPCB may ask about it; answer that you fit them yourself.
+6. Add a remark: "Connectors and the ESP32 antenna overhang the board. If edge rails are added, they need cut-outs."
 
-Estimated on 2026-12-30: parts and assembly 121 USD for two boards and 180 USD for five. Bare boards, shipping, VAT and the shield clips are not included. If you solder the two SMA connectors and the RJ45 yourself, two boards cost about 15 USD less.
+Estimated on 2026-12-30: parts and assembly 86 USD for two boards and 135 USD for five (version 1.0: 121 and 180 USD). Bare boards, shipping, VAT, the shield clips and the parts below are not included.
+
+## Parts that you solder yourself
+
+| Part | Per board | Type | LCSC |
+| :--- | :--- | :--- | :--- |
+| J2 | 1 | RJ45 with magnetics, HR911105A | C12074 |
+| J4, J5 | 2 | SMA edge connector, BWSMA-KE-P001 | C496550 |
+| J6 | 1 | Battery connector, JST PH 2-pin, straight, B2B-PH-K-S | C131337 (at least 20) |
+| SW3 | 1 | Slide switch, 3 legs with 2.5 mm pitch, SS-12D00-G3 | C22355741 |
+| D1 | 1 | 5 mm RGB LED, common anode, 4 legs, for example TJ-L5FCMXHTCYLCRGB-A5 | C2837018 (at least 5) |
+
+Together about 6 USD for two boards at LCSC on 2026-12-30, without shipping. The shield clips (Harwin S1711-46R, 12 per board) are not sold by LCSC.
 
 ## After delivery
 
-1. Solder the 12 shield clips (Harwin S1711-46R) if you want shields. Each lid needs a small cut-out where the antenna line passes under the wall, next to the word NOTCH.
-2. Solder the ground pads of the SMA connectors on the **bottom** side by hand. JLCPCB solders the top side only.
+1. Solder J2, J6, SW3 and D1. For D1, see [SOLDERING.md](SOLDERING.md#status-led). Solder the 12 shield clips if you want shields. Each lid needs a small cut-out where the antenna line passes under the wall, next to the word NOTCH.
+2. Solder J4 and J5, including the ground pads on the **bottom** side.
 3. **Before the first power-up**, without battery and USB, measure on each board:
    - 3.3 V to GND: no short.
    - Across R44: about 150-180 kohm. Across R43: about 1 Mohm. If R43 is open, or pins 2 and 3 of U7 are bridged, the 3.3 V supply can rise above 5 V and destroy the ESP32, the radios and the Ethernet chip.
@@ -58,17 +70,17 @@ Unplug the cell when the board is stored. A 500 mA computer port may sag while t
 
 ## Firmware work that this board needs
 
-The pin map in [README.md](README.md#pin-map) applies, with the AHT20 in place of the SHT41. In addition to the list there:
+The pin map in [README.md](README.md#pin-map) applies. In addition to the list there:
 
-- Driver for the AHT20 (I2C address 0x38).
 - Charge time limit of about 10 h (GPIO8 high stops charging). The TP4056 has no timer.
 - Reduce the load or shut down below about 3.2 V cell voltage. The cell protection cuts off as late as about 2.4 V.
 
 ## Checks made
 
+- Every planned via is present in the drill file.
 - Netlist rebuilt from the Gerber and drill files alone and compared with the schematic: no difference.
 - Design rule checks in EasyEDA and in KiCad 10: no shorts, no open connections, smallest copper gap 0.13 mm (JLCPCB's limit is 0.09 mm). The remaining messages concern the SMA pads at the board edge and are intended.
-- Independent layout review from the Gerber files: no errors.
+- Independent review of the 1.1 changes from the Gerber files: no errors.
 - ngspice simulation of the switch-over between USB and battery, and of plugging in USB. The parts are simplified models, so this does not replace a measurement.
 
-Not checked: JLCPCB's own part rotations, and the direction of the SW3 lever against its datasheet. Check with a multimeter that ON really connects the battery.
+Not checked: JLCPCB's own part rotations. The SW3 direction agrees with the datasheet, but check with a multimeter that ON really connects the battery.
