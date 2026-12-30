@@ -14,6 +14,7 @@ Welcome to the technical documentation for reverse-engineering and integrating *
 | [**4. Protocol, RF & Cryptography**](cryptography_and_protocol.md) | 868.950 MHz 2-FSK, register configuration (FSCAL0/PA_TABLE0), AES-128 KDF key derivation, packet format, and replay protection. |
 | [**5. Home Assistant & MQTT Integration**](homeassistant_mqtt.md) | MQTT Auto-Discovery architecture, entity definitions for the door sensor, the camera and the gateway, picture and alarm topics, LWT, and Gateway Web Dashboard. |
 | [**6. Master Key Rotation**](master_key_rotation.md) | Step-by-step replacement of the master key: gateway NVS key, regenerating every `config.h`, reflashing with counter seeding, clean-up. |
+| [**7. Gateway PCB**](../868Receiver/pcb/README.md) | Custom single-board gateway (ESP32-S3, two CC1101, Ethernet, battery backup): design files, parts list and soldering guide. Not built yet. |
 
 ---
 
