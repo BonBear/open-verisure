@@ -1,4 +1,4 @@
-# Ordering and soldering gateway PCB v1
+# Ordering and soldering gateway PCB v1.1
 
 ## 1. Order
 
@@ -17,18 +17,28 @@
 
 **Not in the parts list:** two shield lids Harwin S01-30200500 (30 x 20 mm), two 868 MHz SMA antennas, one 3.7 V cell with JST PH plug.
 
-**Check before you order the board:** print the assembly drawing at 100 % and put the real RJ45 jack, SMA connectors and microSD socket on the paper. These footprints come from the part library and were not compared with physical parts.
+**Check before you order the board:** print the assembly drawing at 100 % and put the real RJ45 jack and SMA connectors on the paper. These footprints come from the part library and were not compared with physical parts.
 
 ## 2. Solder
 
-Wear a wrist strap. The status LED D1 tolerates only 150 V of static discharge.
+Wear a wrist strap.
 
-1. **Stencil and hotplate:** print paste and place all surface-mount parts except J4, J5 and U10. Check pin 1 on U1-U9, D1-D5 and Q1-Q3 against page 2 of the drawing.
+1. **Stencil and hotplate:** print paste and place all surface-mount parts except J4 and J5. Check pin 1 on U1-U9, D2-D5 and Q1-Q3 against page 2 of the drawing.
 2. **Inspect** U2, U3, U6, U7, U8 and J1 under magnification. Remove bridges with flux and wick.
-3. **Clean the board now.** The next part must never be washed.
-4. **U10 (SHT41):** solder with little paste and hot air at the board corner. Keep flux, alcohol and cleaning spray away from the opening.
-5. **By iron:** J2 (RJ45), then J4 and J5 (SMA, also the pads on the bottom side).
-6. **Shield lids:** file a notch of about 3 x 1 mm in each lid where the antenna line passes under the wall, next to the word NOTCH on the board. The wall must not touch that line. Press the lids on last.
+3. **Clean the board.**
+4. **By iron:** J2 (RJ45), then J4 and J5 (SMA, also the pads on the bottom side), and D1 last.
+5. **Shield lids:** file a notch of about 3 x 1 mm in each lid where the antenna line passes under the wall, next to the word NOTCH on the board. The wall must not touch that line. Press the lids on last.
+
+### Status LED
+
+D1 is four holes marked **R + G B** for a 5 mm RGB LED with four legs and **common anode** (common plus). A common-cathode LED does not work.
+
+1. Check the LED before you solder it. Put 3 V through 1 kohm: plus on the leg for **+** (the longest one), minus on each of the others in turn. Note which leg gives which colour. The usual order is red, +, green, blue.
+2. If your LED has another order, cross the legs or use wires. If only the colours are swapped, nothing breaks.
+3. Try the LED in the enclosure first. Then bend the legs forward over the front edge so that the LED points out through a 5 mm hole. Legs that are too short can be extended with insulated wires.
+4. Spread the legs to fit the holes, and solder at least 3 mm from the LED body. Put sleeves on the bent legs, or keep them 1-2 mm above the board: there is ground copper under them, covered only by solder mask.
+
+The LED gets 1-4 mA per colour. For more or less light, change R6 (red), R41 (green) or R42 (blue). Do not go below 100 ohm.
 
 ## 3. First power-up
 
@@ -52,6 +62,5 @@ With the switch OFF the cell is not charged, and it still loses 15-20 µA.
 ## 5. Place in an enclosure
 
 - Keep metal and the battery at least 15 mm from the ESP32 antenna at the top edge.
-- Make vents at the temperature sensor in the top right corner.
 - The battery plug goes in from above. Leave room for the plug and the cable over J6.
-- Make a small opening or a light guide at D1 on the front edge.
+- Drill a 5 mm hole for D1 in the front wall.
