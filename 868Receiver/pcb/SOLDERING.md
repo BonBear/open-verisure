@@ -13,7 +13,7 @@
 | Via covering | Tented |
 | Stencil | Top side only, 0.10-0.12 mm. Add the remark "make the openings exactly as in the paste layer", because JLCPCB reworks them by default |
 
-**Parts** (`v1/bom.csv`). The last column names replacements for parts that were out of stock on 2026-12-30. The balun 0868BM15C0001 has no substitute: try Mouser or DigiKey. The two C113/C213 positions stay empty.
+**Parts** (`v1/bom.csv`). The last column names replacements for parts that were out of stock on 2026-12-30. The balun 0868BM15C0001 can be replaced by 0896BM15A0001 together with two 100 pF capacitors, see [README.md](README.md). The two C113/C213 positions stay empty.
 
 **Not in the parts list:** two shield lids Harwin S01-30200500 (30 x 20 mm), two 868 MHz SMA antennas, one 3.7 V cell with JST PH plug.
 

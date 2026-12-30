@@ -4,6 +4,8 @@ A single-board OpenVerisure gateway designed in EasyEDA Pro and meant to be sold
 
 ![Top side](v1/top.png)
 
+A second variant for assembly by JLCPCB is described in [JLCPCB.md](JLCPCB.md).
+
 | Item | Value |
 | :--- | :--- |
 | Board | 100 x 80 mm, 4 layers, 1.6 mm, all parts on the top side |
@@ -28,6 +30,8 @@ A single-board OpenVerisure gateway designed in EasyEDA Pro and meant to be sold
 | `v1/easyeda_project.zip` | EasyEDA Pro source project |
 
 > **Use the final zip, not a fresh export.** EasyEDA cannot edit paste and outline shapes that sit inside library footprints. The final zip has three corrections made after the export: paste windows under the exposed pads (and no paste on the SMA pads), two stray outline lines from the SMA footprints removed, and the copper discs in the mounting holes removed.
+
+> **If the 0868BM15C0001 balun is out of stock**, use 0896BM15A0001 (LCSC C2917678). It is made for the CC1101 and has the same size and pins, but needs a series capacitor: fit 100 pF 0402 (LCSC C1546) at R103 and R203 instead of 0 ohm.
 
 ## Pin map
 
