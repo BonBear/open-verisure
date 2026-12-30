@@ -68,6 +68,8 @@ cross-room smoke alarm, and dedicated `GW-SVK` keypad entities), answers camera,
 
 ![Gateway wiring](../documentation/images/wiring_gateway_s2mini_cc1101.jpg)
 
+A custom PCB with everything on one board is designed but not built yet: see [pcb/README.md](pcb/README.md).
+
 ## Build and flash
 
 ```bash
