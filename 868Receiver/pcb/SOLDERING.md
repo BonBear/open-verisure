@@ -17,6 +17,8 @@
 
 **Not in the parts list:** two shield lids Harwin S01-30200500 (30 x 20 mm), two 868 MHz SMA antennas, one 3.7 V cell with JST PH plug.
 
+**The shields are optional.** LCSC search no longer finds the shield clips (Harwin S1711-46R, C3308752, checked 2026-12-31); buy them from another distributor. Without shields, leave SC101-SC106 and SC201-SC206 empty and wipe the paste off those pads. You can solder the clips on later.
+
 **Check before you order the board:** print the assembly drawing at 100 % and put the real RJ45 jack and SMA connectors on the paper. These footprints come from the part library and were not compared with physical parts.
 
 ## 2. Solder
