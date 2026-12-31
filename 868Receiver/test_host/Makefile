@@ -38,6 +38,7 @@ UNIT_SOURCES := $(COMMON) test_crypto.cpp test_portal_util.cpp test_config.cpp t
                 test_radio_task.cpp test_web_portal.cpp test_rx_frame.cpp test_rx_dispatch.cpp \
                 test_sensor_registry.cpp test_serial_cli.cpp test_alarm_engine.cpp test_e2e_crypto.cpp \
                 test_cloud_protocol.cpp test_net_policy.cpp test_ups_policy.cpp \
+                test_tamper_policy.cpp test_status_led.cpp \
                 stubs/host_radio.cpp \
                 $(SRC_DIR)/config_manager.cpp $(SRC_DIR)/ha_discovery.cpp $(SRC_DIR)/alarm_engine.cpp \
                 $(SRC_DIR)/e2e_crypto.cpp $(SRC_DIR)/cloud_protocol.cpp $(SRC_DIR)/cloud_client.cpp \

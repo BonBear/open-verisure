@@ -75,6 +75,20 @@
 
 /** @brief UPS cell voltage through a 100k/100k divider (ADC1_CH1, header pin 26) */
 #define UPS_PIN_CELL     2
+
+#if defined(BOARD_OPENVERISURE_GW)
+/** @brief Tamper switches of the OpenVerisure gateway board (pcb/README.md): low = closed = safe */
+#define TAMPER_PIN_COVER 6
+#define TAMPER_PIN_WALL  7
+
+/** @brief RGB status LED. Active high (common cathode); boards marked V1.1 need STATUS_LED_ACTIVE_LOW=1 */
+#define STATUS_LED_PIN_R 21
+#define STATUS_LED_PIN_G 3
+#define STATUS_LED_PIN_B 16
+#ifndef STATUS_LED_ACTIVE_LOW
+#define STATUS_LED_ACTIVE_LOW 0
+#endif
+#endif
 #elif defined(CONFIG_IDF_TARGET_ESP32S3)
 /** @brief SPI Clock Pin on ESP32-S3 (ADC1_CH6, non-strapping, avoids Flash/OPI PSRAM 26..37 & USB 19..20) */
 #define CC1101_PIN_SCK   7

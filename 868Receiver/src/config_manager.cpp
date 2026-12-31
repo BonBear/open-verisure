@@ -170,6 +170,7 @@ void ConfigManager::begin() {
     s_config.freqOffset = s_prefs.getChar("freq_offset", DEFAULT_FREQ_OFFSET);
     s_config.freqOffset2 = s_prefs.getChar("freq_offset2", DEFAULT_FREQ_OFFSET2);
     s_config.pchEnabled = s_prefs.getBool("pch_en", false);
+    s_config.wallTamperEnabled = s_prefs.getBool("wall_tamper", false);
 
     // 4. Master Key (16 bytes)
     // If the firmware was recompiled with a new MASTER_KEY_HEX in secrets.h, automatically adopt it!
@@ -299,6 +300,7 @@ bool ConfigManager::save() {
     s_prefs.putChar("freq_offset", s_config.freqOffset);
     s_prefs.putChar("freq_offset2", s_config.freqOffset2);
     s_prefs.putBool("pch_en", s_config.pchEnabled);
+    s_prefs.putBool("wall_tamper", s_config.wallTamperEnabled);
     Serial.println("[Config] Configuration saved to NVS!");
     return true;
 }
@@ -315,6 +317,7 @@ void ConfigManager::resetToDefaults() {
     s_config.freqOffset = DEFAULT_FREQ_OFFSET;
     s_config.freqOffset2 = DEFAULT_FREQ_OFFSET2;
     s_config.pchEnabled = false;
+    s_config.wallTamperEnabled = false;
     hexToBytes(ACTIVE_MASTER_KEY_HEX, s_config.masterKey, 16);
     bytesToHex(s_config.masterKey, 16, s_config.masterKeyHex);
     s_prefs.putString("compiled_key", ACTIVE_MASTER_KEY_HEX);
@@ -373,6 +376,10 @@ void ConfigManager::setFreqOffset2(int8_t steps) {
 
 void ConfigManager::setPchEnabled(bool enabled) {
     s_config.pchEnabled = enabled;
+}
+
+void ConfigManager::setWallTamperEnabled(bool enabled) {
+    s_config.wallTamperEnabled = enabled;
 }
 
 bool ConfigManager::setMasterKeyHex(const char* hexStr) {

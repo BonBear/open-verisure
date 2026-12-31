@@ -26,6 +26,7 @@
 #include "downlink.h"
 #include "gateway_diag.h"
 #include "ups_monitor.h"
+#include "tamper_monitor.h"
 
 /**
  * @struct HaEntityDef
@@ -286,6 +287,10 @@ int haDiscoveryGetGatewayEntityCount();
 int haDiscoveryGetUpsEntityCount();
 const HaEntityDef* haDiscoveryGetUpsEntityDef(int idx);
 
+/** Entities of the tamper switches (tamper_monitor.h), only announced by the OpenVerisure gateway board. */
+int haDiscoveryGetTamperEntityCount();
+const HaEntityDef* haDiscoveryGetTamperEntityDef(int idx);
+
 /**
  * @brief Get gateway entity definition by zero-based index.
  * @param idx Index from 0 to count-1.
@@ -316,10 +321,12 @@ String haDiscoveryBuildGatewayPayload(const HaEntityDef* def, const char* baseTo
  * @param activeSensors Number of active sensors registered.
  * @param diag Uptime, reset reason and heap; the counters come from g_gatewayDiag.
  * @param ups UPS state to append, nullptr on a board without UPS support.
+ * @param tamper Tamper switches to append, nullptr on a board without them.
  * @return JSON payload.
  */
 String haStateBuildGatewayPayload(int radioRssi, uint8_t marcstate, uint32_t totalPackets, int activeSensors,
-                                  const GatewayDiagSample& diag, const UpsStatus* ups = nullptr);
+                                  const GatewayDiagSample& diag, const UpsStatus* ups = nullptr,
+                                  const TamperStatus* tamper = nullptr);
 
 /**
  * @brief Construct MQTT config discovery topic for the gateway alarm_control_panel entity.

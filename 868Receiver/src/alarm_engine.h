@@ -13,6 +13,9 @@
 #include <stdint.h>
 #include "crypto.h"
 
+/** Device ID in events and alarms that come from the gateway itself (sensors have 8 characters) */
+#define ALARM_GATEWAY_ID       "GATEWAY"
+
 #define MAX_ALARM_ZONES        16
 #define MAX_ALARM_USERS        8
 #define MAX_ALARM_EVENTS       32
@@ -200,8 +203,8 @@ uint8_t alarmEngineGetEventCount();
 /** Copy event at newestIdx (0 = most recent) into out. */
 bool alarmEngineGetEvent(int newestIdx, AlarmEvent* out);
 
-/** Add an event from outside the alarm logic (UPS). The alarm state does not change. */
-void alarmEngineLogEvent(AlarmEventType type, const char* detail, uint32_t nowMs);
+/** Add an event from outside the alarm logic (UPS, a closed cover). The alarm state does not change. */
+void alarmEngineLogEvent(AlarmEventType type, const char* detail, uint32_t nowMs, const char* deviceId = "");
 
 /** Execute an alarm command (disarm, arm home/away, silence siren, manual trigger). */
 AlarmCmdResult alarmEngineCommand(AlarmCommand cmd, const char* pin, const char* source,
@@ -210,6 +213,12 @@ AlarmCmdResult alarmEngineCommand(AlarmCommand cmd, const char* pin, const char*
 /** Process validated sensor telemetry and emit required alarm actions. */
 void alarmEngineOnTelemetry(const VerisureTelemetry& telem, bool isCam, bool isSiren,
                             uint32_t nowMs, AlarmActions* outActions);
+
+/**
+ * A tamper switch in the gateway itself opened: like a sensor's tamper switch, an alarm when armed or
+ * during the exit/entry delay, otherwise only an event. In external mode always only an event.
+ */
+void alarmEngineOnGatewayTamper(const char* detail, uint32_t nowMs, AlarmActions* outActions);
 
 /** Advance exit/entry delay timers, periodic delay beeps, and siren duration / auto-rearm. */
 void alarmEngineTick(uint32_t nowMs, AlarmActions* outActions);

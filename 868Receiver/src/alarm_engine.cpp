@@ -661,8 +661,8 @@ bool alarmEngineGetEvent(int newestIdx, AlarmEvent* out) {
     return true;
 }
 
-void alarmEngineLogEvent(AlarmEventType type, const char* detail, uint32_t nowMs) {
-    pushEvent(type, "", detail, nowMs);
+void alarmEngineLogEvent(AlarmEventType type, const char* detail, uint32_t nowMs, const char* deviceId) {
+    pushEvent(type, deviceId, detail, nowMs);
 }
 
 AlarmCmdResult alarmEngineCommand(AlarmCommand cmd, const char* pin, const char* source,
@@ -873,6 +873,17 @@ void alarmEngineOnTelemetry(const VerisureTelemetry& telem, bool isCam, bool isS
             enterTriggered(ALARM_TRIG_INTRUSION, telem.deviceId, "interior", nowMs, outActions);
         }
     }
+}
+
+void alarmEngineOnGatewayTamper(const char* detail, uint32_t nowMs, AlarmActions* outActions) {
+    if (outActions) memset(outActions, 0, sizeof(*outActions));
+    if (!s_st) return;
+    if (s_st->config.mode == ALARM_MODE_EXTERNAL ||
+        s_st->state == ALARM_DISARMED || s_st->state == ALARM_TRIGGERED) {
+        pushEvent(AEVT_TAMPER_INFO, ALARM_GATEWAY_ID, detail, nowMs);
+        return;
+    }
+    enterTriggered(ALARM_TRIG_TAMPER, ALARM_GATEWAY_ID, detail, nowMs, outActions);
 }
 
 void alarmEngineTick(uint32_t nowMs, AlarmActions* outActions) {

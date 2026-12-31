@@ -36,6 +36,9 @@ jobs:
         # lolin_s2_mini_eval adds RADIO_EVAL (sniffer, test CLI commands); it is never flashed by
         # the release but must keep compiling
         run: pio run -d 868Receiver -e lolin_s2_mini -e lolin_s2_mini_eval
+      - name: Build (gateway board of 868Receiver/pcb, ESP32-S3)
+        # covers most of esp32_s3 and esp32_s3_waveshare_eth, which it extends
+        run: pio run -d 868Receiver -e esp32_s3_openverisure_gw
 
   gateway-unit-tests:
     name: Gateway unit tests (host)
