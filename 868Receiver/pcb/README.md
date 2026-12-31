@@ -1,4 +1,4 @@
-# Gateway PCB v1.2
+# Gateway PCB v1.3
 
 A single-board OpenVerisure gateway designed in EasyEDA Pro and meant to be soldered by hand with a stencil, a hotplate and hot air. **Not built or tested yet.** The schematic, layout and manufacturing files are checked by tools and by an independent review only.
 
@@ -15,6 +15,7 @@ JLCPCB can also solder most of the parts, see [JLCPCB.md](JLCPCB.md).
 | Power | USB-C, 5 V only, at least 2 A. The same connector carries USB data to the ESP32-S3 |
 | Backup | One Li-ion/LiPo cell (3.7 V, 1000-2400 mAh, JST PH) with charger, protection and an on/off switch on the board |
 | Other | Four holes for a 5 mm RGB status LED with legs, RESET and BOOT buttons |
+| Tamper | Lever switch SW4 for the cover, and two holes (J7, WALL) for an optional second switch towards the wall |
 
 ## Files
 
@@ -49,8 +50,9 @@ Signals shared with the Waveshare ESP32-S3-ETH build (`BOARD_WAVESHARE_S3_ETH`) 
 | Charger status, charge disable | 15, 8 |
 | RGB LED red / green / blue (active high) | 21 / 3 / 16 |
 | Battery switch sense | 46 |
+| Tamper, cover (SW4) / wall (J7): low = closed = safe | 6 / 7 |
 | USB D- / D+ | 19 / 20 |
-| Free | 4-7, 17, 18, 43, 44 |
+| Free | 4, 5, 17, 18, 43, 44 |
 
 ## Firmware work that this board needs
 
@@ -58,6 +60,7 @@ Signals shared with the Waveshare ESP32-S3-ETH build (`BOARD_WAVESHARE_S3_ETH`) 
 - Read the battery switch on GPIO46. Disable the internal pull-down first, because the signal arrives through 1 Mohm.
 - Detect a missing cell: set charge disable high for about 3 s, then measure the cell voltage.
 - Stop charging outside 0-45 °C. The board has no temperature sensor, so this needs a value from elsewhere, for example the ESP32-S3's own chip temperature as a rough hint.
+- Read the tamper switches on GPIO6 (cover) and GPIO7 (wall). High means open, and also a broken wire. Debounce for about 50 ms. The wall input reads open when no switch is fitted, so it must be off by default. Not written yet: until then the switches do nothing.
 - Never lower `UPS_MAINS_OFF_MV`.
 
 ## Design notes
@@ -71,6 +74,7 @@ Signals shared with the Waveshare ESP32-S3-ETH build (`BOARD_WAVESHARE_S3_ETH`) 
 
 | Version | Change |
 | :--- | :--- |
+| 1.3 | Cover switch SW4 and holes J7 for a wall switch, each with 2.2 kohm pull-up, 100 nF and 1 kohm in series. All older parts, holes and tracks are unchanged |
 | 1.2 | D1 is for an RGB LED with common cathode, so the common leg goes to ground instead of 3.3 V. No other change to the board. The parts lists use the 0896BM15A0001 balun. The separate low-cost board for JLCPCB is removed; JLCPCB can solder this board instead |
 | 1.1 | microSD and the temperature and humidity sensor removed. RGB LED with legs instead of a surface-mount LED. |
 | 1.0 | First version, never built |
