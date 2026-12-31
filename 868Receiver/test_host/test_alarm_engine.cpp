@@ -367,6 +367,72 @@ TEST(alarm_engine_24h_fire_and_tamper) {
     CHECK_STR(st.triggerDeviceId, "SVK00001");
 }
 
+TEST(alarm_engine_gateway_tamper) {
+    alarmEngineInit(0);
+    AlarmConfig cfg = alarmEngineGetConfig();
+    cfg.exitDelaySec = 30;
+    REQUIRE(alarmEngineSetConfig(cfg));
+    AlarmActions act = {};
+    AlarmStatus st = {};
+    AlarmEvent ev = {};
+    uint32_t t = 2000;
+
+    // Disarmed: only an event
+    alarmEngineOnGatewayTamper("Gateway cover opened", t, &act);
+    CHECK(!act.stateChanged);
+    CHECK(!act.triggerSirens);
+    alarmEngineGetStatus(t, &st);
+    CHECK_EQ(st.state, ALARM_DISARMED);
+    REQUIRE(alarmEngineGetEvent(0, &ev));
+    CHECK_EQ(ev.type, AEVT_TAMPER_INFO);
+    CHECK_STR(ev.deviceId, ALARM_GATEWAY_ID);
+    CHECK_STR(ev.detail, "Gateway cover opened");
+
+    // Armed home, and during the exit delay: an alarm at once
+    const AlarmCommand arm[] = {ACMD_ARM_HOME, ACMD_ARM_AWAY};
+    for (AlarmCommand cmd : arm) {
+        t += 1000;
+        REQUIRE(alarmEngineCommand(cmd, nullptr, "cli", t, &act) == ACMD_OK);
+        alarmEngineOnGatewayTamper("Gateway cover opened", t + 100, &act);
+        CHECK(act.stateChanged);
+        CHECK(act.triggerSirens);
+        alarmEngineGetStatus(t + 100, &st);
+        CHECK_EQ(st.state, ALARM_TRIGGERED);
+        CHECK_EQ(st.triggerKind, ALARM_TRIG_TAMPER);
+        CHECK_STR(st.triggerDeviceId, ALARM_GATEWAY_ID);
+
+        // The second switch during that alarm is only logged
+        alarmEngineOnGatewayTamper("Gateway off the wall", t + 200, &act);
+        CHECK(!act.stateChanged);
+        CHECK(!act.triggerSirens);
+        REQUIRE(alarmEngineGetEvent(0, &ev));
+        CHECK_EQ(ev.type, AEVT_TAMPER_INFO);
+        REQUIRE(alarmEngineCommand(ACMD_DISARM, nullptr, "cli", t + 300, &act) == ACMD_OK);
+    }
+
+    // During the entry delay: an alarm at once
+    REQUIRE(alarmEngineSetZone("DOOR0001", "Door", ZONE_ENTRY));
+    REQUIRE(alarmEngineCommand(ACMD_ARM_HOME, nullptr, "cli", t + 400, &act) == ACMD_OK);
+    alarmEngineOnTelemetry(makeTelem("DOOR0001", true), false, false, t + 410, &act);
+    alarmEngineGetStatus(t + 410, &st);
+    REQUIRE(st.state == ALARM_PENDING);
+    alarmEngineOnGatewayTamper("Gateway cover opened", t + 420, &act);
+    CHECK(act.triggerSirens);
+    alarmEngineGetStatus(t + 420, &st);
+    CHECK_EQ(st.state, ALARM_TRIGGERED);
+    CHECK_EQ(st.triggerKind, ALARM_TRIG_TAMPER);
+    REQUIRE(alarmEngineCommand(ACMD_DISARM, nullptr, "cli", t + 430, &act) == ACMD_OK);
+
+    // External mode: only an event, the external system decides
+    cfg.mode = ALARM_MODE_EXTERNAL;
+    REQUIRE(alarmEngineSetConfig(cfg));
+    alarmEngineOnGatewayTamper("Gateway cover opened", t + 500, &act);
+    CHECK(!act.stateChanged);
+    CHECK(!act.triggerSirens);
+    REQUIRE(alarmEngineGetEvent(0, &ev));
+    CHECK_EQ(ev.type, AEVT_TAMPER_INFO);
+}
+
 TEST(alarm_engine_siren_timeout_silence_and_auto_rearm) {
     alarmEngineInit(0);
     AlarmConfig cfg = alarmEngineGetConfig();

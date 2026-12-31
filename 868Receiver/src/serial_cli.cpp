@@ -16,6 +16,7 @@
 #include "image_receiver.h"
 #include "gateway_diag.h"
 #include "ups_monitor.h"
+#include "tamper_monitor.h"
 #include "alarm_engine.h"
 #include "cloud_client.h"
 #include "radio_task.h"
@@ -54,6 +55,9 @@ static void printHelp() {
     Serial.println("  freqoffset [n]             - Show or set CC1101 #1 frequency correction (FSCTRL0 steps)");
     Serial.println("  freqoffset2 [n]            - Show or set CC1101 #2 frequency correction (FSCTRL0 steps)");
     Serial.println("  pch [on|off|cal|status]    - Show or control picture channel module #2");
+#ifdef BOARD_OPENVERISURE_GW
+    Serial.println("  walltamper [on|off]        - Show or set whether a wall switch is fitted on J7");
+#endif
     Serial.println("  duty                       - Show 1 h duty-cycle and band-50 fallback counters");
     Serial.println("  portalpass [<password>|clear] - Show, set (8-64 characters) or clear the web portal password");
     Serial.println("  appass                     - Show the setup access point's password (unique per gateway)");
@@ -281,6 +285,13 @@ static void printStatus() {
     } else {
         Serial.println("  UPS          : not found");
     }
+#endif
+#ifdef BOARD_OPENVERISURE_GW
+    const TamperStatus tamper = tamperGetStatus();
+    Serial.printf("  Tamper       : cover %s | wall switch %s\n",
+                  !tamper.coverKnown ? "unknown" : tamper.coverOpen ? "OPEN" : "closed",
+                  !cfg.wallTamperEnabled ? "turned off" : !tamper.wallKnown ? "unknown"
+                                         : tamper.wallOpen ? "OPEN" : "closed");
 #endif
     Serial.printf("  MQTT Status  : %s\n", mqttGetStatusString().c_str());
     char kcv[7];
@@ -753,6 +764,18 @@ static void processCommand(char* cmd) {
                 Serial.printf("[CLI] Frequency offset #2 set to %ld (%+.1f kHz) and saved%s.\n", n, n * 1.587, note);
             }
         }
+#ifdef BOARD_OPENVERISURE_GW
+    } else if (strcmp(cmd, "walltamper") == 0) {
+        Serial.printf("[CLI] Wall switch (J7) is %s.\n",
+                      ConfigManager::get().wallTamperEnabled ? "ON" : "OFF");
+    } else if (strcmp(cmd, "walltamper on") == 0 || strcmp(cmd, "walltamper off") == 0) {
+        const bool en = (strcmp(cmd, "walltamper on") == 0);
+        ConfigManager::setWallTamperEnabled(en);
+        const bool saved = ConfigManager::save();
+        mqttRequestGatewayState();
+        Serial.printf("[CLI] Wall switch (J7) turned %s%s.\n", en ? "ON" : "OFF",
+                      saved ? " and saved" : ", but NOT saved");
+#endif
     } else if (strcmp(cmd, "pch") == 0 || strncmp(cmd, "pch ", 4) == 0) {
         const char* arg = (cmd[3] == '\0') ? "status" : cmd + 4;
         while (*arg == ' ') arg++;

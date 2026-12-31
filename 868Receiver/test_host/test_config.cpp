@@ -191,3 +191,12 @@ TEST(ap_password_unique_per_chip_and_typeable) {
     for (const char* p = a; *p; p++)               // no 0/O/1/l/i: typed from the serial log
         CHECK(strchr("abcdefghjkmnpqrstuvwxyz23456789", *p) != nullptr);
 }
+
+TEST(wall_tamper_is_off_by_default_and_survives_a_reboot) {
+    startGateway();
+    CHECK(!ConfigManager::get().wallTamperEnabled);
+    ConfigManager::setWallTamperEnabled(true);
+    CHECK(ConfigManager::save());
+    ConfigManager::begin();
+    CHECK(ConfigManager::get().wallTamperEnabled);
+}

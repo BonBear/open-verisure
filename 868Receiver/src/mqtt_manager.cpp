@@ -869,6 +869,16 @@ static void publishUpsDiscovery(const char* baseTopic) {
 }
 #endif
 
+#ifdef BOARD_OPENVERISURE_GW
+static void publishTamperDiscovery(const char* baseTopic) {
+    for (int i = 0; i < haDiscoveryGetTamperEntityCount(); i++) {
+        const HaEntityDef* def = haDiscoveryGetTamperEntityDef(i);
+        s_mqttClient.publish(haDiscoveryBuildGatewayTopic(def).c_str(),
+                             haDiscoveryBuildGatewayPayload(def, baseTopic).c_str(), true);
+    }
+}
+#endif
+
 void mqttRequestGatewayState() {
     s_lastGatewayStatePub = 0;
 }
@@ -972,6 +982,9 @@ static void checkMqttConnection() {
 #endif
         // Immediately publish gateway discovery and announce all known sensors
         publishGatewayDiscovery(cfg.mqttTopic);
+#ifdef BOARD_OPENVERISURE_GW
+        publishTamperDiscovery(cfg.mqttTopic);
+#endif
         feedLoopWDT();
         publishAlarmDiscovery(cfg.mqttTopic);
         publishAlarmState();
@@ -1027,8 +1040,14 @@ void mqttLoop(int currentRssi, uint8_t marcstate, uint32_t totalPackets) {
 #ifdef BOARD_WAVESHARE_S3_ETH
             const UpsStatus ups = upsGetStatus();
             if (ups.present && !s_upsAnnounced) publishUpsDiscovery(cfg.mqttTopic);
+#ifdef BOARD_OPENVERISURE_GW
+            const TamperStatus tamperNow = tamperGetStatus();
+            const TamperStatus* const tamper = &tamperNow;
+#else
+            const TamperStatus* const tamper = nullptr;
+#endif
             String payload = haStateBuildGatewayPayload(currentRssi, marcstate, totalPackets, sensorRegistryGetCount(),
-                                                        gatewayDiagSample(), &ups);
+                                                        gatewayDiagSample(), &ups, tamper);
 #else
             String payload = haStateBuildGatewayPayload(currentRssi, marcstate, totalPackets, sensorRegistryGetCount(),
                                                         gatewayDiagSample());

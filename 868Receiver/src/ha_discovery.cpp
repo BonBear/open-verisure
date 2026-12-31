@@ -712,6 +712,17 @@ static const HaEntityDef S_UPS_ENTITIES[] = {
     }
 };
 
+static const HaEntityDef S_TAMPER_ENTITIES[] = {
+    {
+        "cover_tamper", "binary_sensor", "Cover", "tamper", nullptr, nullptr,
+        "{{ value_json.cover_tamper }}", "ON", "OFF", nullptr
+    },
+    {
+        "wall_tamper", "binary_sensor", "Wall Mount", "tamper", nullptr, nullptr,
+        "{{ value_json.wall_tamper }}", "ON", "OFF", nullptr
+    }
+};
+
 static const int NUM_SENSOR_ENTITIES = sizeof(S_SENSOR_ENTITIES) / sizeof(S_SENSOR_ENTITIES[0]);
 static const int NUM_MOTION_SENSOR_ENTITIES = sizeof(S_MOTION_SENSOR_ENTITIES) / sizeof(S_MOTION_SENSOR_ENTITIES[0]);
 static const int NUM_SIREN_ENTITIES = sizeof(S_SIREN_ENTITIES) / sizeof(S_SIREN_ENTITIES[0]);
@@ -719,6 +730,7 @@ static const int NUM_SMOKE_ENTITIES = sizeof(S_SMOKE_ENTITIES) / sizeof(S_SMOKE_
 static const int NUM_SVK_ENTITIES = sizeof(S_SVK_ENTITIES) / sizeof(S_SVK_ENTITIES[0]);
 static const int NUM_GATEWAY_ENTITIES = sizeof(S_GATEWAY_ENTITIES) / sizeof(S_GATEWAY_ENTITIES[0]);
 static const int NUM_UPS_ENTITIES = sizeof(S_UPS_ENTITIES) / sizeof(S_UPS_ENTITIES[0]);
+static const int NUM_TAMPER_ENTITIES = sizeof(S_TAMPER_ENTITIES) / sizeof(S_TAMPER_ENTITIES[0]);
 
 bool haIsMotionCameraSensor(const char* deviceId) {
     return deviceId && strncmp(deviceId, "2NCE", 4) == 0;
@@ -1171,6 +1183,15 @@ const HaEntityDef* haDiscoveryGetUpsEntityDef(int idx) {
     return &S_UPS_ENTITIES[idx];
 }
 
+int haDiscoveryGetTamperEntityCount() {
+    return NUM_TAMPER_ENTITIES;
+}
+
+const HaEntityDef* haDiscoveryGetTamperEntityDef(int idx) {
+    if (idx < 0 || idx >= NUM_TAMPER_ENTITIES) return nullptr;
+    return &S_TAMPER_ENTITIES[idx];
+}
+
 int haDiscoveryGetGatewayEntityCount() {
     return NUM_GATEWAY_ENTITIES;
 }
@@ -1228,7 +1249,8 @@ String haDiscoveryBuildGatewayPayload(const HaEntityDef* def, const char* baseTo
 }
 
 String haStateBuildGatewayPayload(int radioRssi, uint8_t marcstate, uint32_t totalPackets, int activeSensors,
-                                  const GatewayDiagSample& diag, const UpsStatus* ups) {
+                                  const GatewayDiagSample& diag, const UpsStatus* ups,
+                                  const TamperStatus* tamper) {
     String p = "{";
     p += "\"radio_rssi\":" + String(radioRssi) + ",";
     p += "\"marcstate\":" + String(marcstate) + ",";
@@ -1238,6 +1260,10 @@ String haStateBuildGatewayPayload(int radioRssi, uint8_t marcstate, uint32_t tot
     if (ups) {
         p += ",";
         upsAppendJson(p, *ups);
+    }
+    if (tamper) {
+        p += ",";
+        tamperAppendJson(p, *tamper);
     }
     p += "}";
     return p;

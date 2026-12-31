@@ -68,7 +68,38 @@ cross-room smoke alarm, and dedicated `GW-SVK` keypad entities), answers camera,
 
 ![Gateway wiring](../documentation/images/wiring_gateway_s2mini_cc1101.jpg)
 
-A custom PCB with everything on one board is designed but not built yet: see [pcb/README.md](pcb/README.md).
+### OpenVerisure gateway board
+
+A custom PCB with everything on one board is designed but not built yet: see [pcb/README.md](pcb/README.md). Its firmware is `-e esp32_s3_openverisure_gw`: the Waveshare build above plus a status LED and tamper switches. Do not flash it on a Waveshare board, where those pins belong to the microSD slot and the LED.
+
+**Tamper switches.** A switch counts as open or closed after 50 ms.
+
+| Alarm | What happens when a switch opens |
+| :--- | :--- |
+| Disarmed | Event `tamper_info` in the log, and an information message to paired phones |
+| Arming, armed or entry delay | Alarm at once, with sirens |
+| Already triggered, even if the sirens are silent | Event only |
+| External mode | Event, MQTT and an information message; the external system decides |
+
+- Turn the alarm off before you open the cover for service.
+- A cover that is already open at boot counts as opened then. Sirens only sound for this alarm if they have been heard since the boot, so an alarm right after a restart can be silent. Until that alarm ends, other sensors do not start the sirens either. Close the cover before you restart an armed gateway.
+- Arming with the cover open is allowed and gives no alarm. The LED and MQTT show that it is open.
+- The wall switch (J7) is ignored until you type `walltamper on` on the serial console.
+
+**Status LED.** The first line that applies is shown. The LED does not show that the alarm is armed or that an entry delay is running.
+
+| Light | Meaning |
+| :--- | :--- |
+| White, steady | Starting |
+| Red, 4 blinks per second | Alarm |
+| Yellow, 1 blink per second | Exit delay |
+| Purple, 1 blink per second | The receiver (CC1101 #1) does not answer |
+| Red, 1 blink per second | A tamper switch is open |
+| Red flash every 3 s | Battery low |
+| Blue, 1 blink per second | Setup access point is on |
+| Blue flash every 3 s | No network |
+| Yellow flash every 3 s | Mains lost, running on battery |
+| Green, steady and dim | All well |
 
 ## Build and flash
 
@@ -248,6 +279,7 @@ More: [Home Assistant & MQTT](../documentation/homeassistant_mqtt.md).
   `freqoffset [n]` / `freqoffset2 [n]` (CC1101 #1 / #2 frequency correction in 1.587 kHz steps, default 0; see
   [hardware_gateway_esp32s2.md](../documentation/hardware_gateway_esp32s2.md)),
   `pch [on|off|cal|status]` (enable/disable the 869.525 MHz picture channel, switch module #2 to 868.950 MHz calibration mode, or inspect PCH/token/duty status),
+  `walltamper [on|off]` (OpenVerisure gateway board only: whether a wall switch is fitted on J7),
   `duty` (show rolling 1 h band-50 / band-54 duty-cycle and 868.95 MHz fallback counters),
   `portalpass [<password>|clear]` (show, set or clear the web portal password), `appass` (show the
   unique setup access point password), `reset` (erase `"gateway"` NVS settings; replay counters stay), `reboot`. The master key is never printed, only its check value.
@@ -295,6 +327,8 @@ More: [Home Assistant & MQTT](../documentation/homeassistant_mqtt.md).
 | `web_portal.cpp/h`, `serial_cli.cpp/h` | Web portal and serial console |
 | `web/index.html`, `web/gen_index_html.py` | The portal page (HTML, CSS and JS inline, as served) and the PlatformIO pre-build script that turns it into the git-ignored `src/generated/index_html.h` (`INDEX_HTML`, PROGMEM); `tests/test_portal_html.py` checks the result |
 | `net_link.cpp/h`, `net_policy.h` | Ethernet (W5500) with Wi-Fi fallback on the Waveshare ESP32-S3-ETH; the switching state machine is host-tested |
+| `tamper_monitor.cpp/h`, `tamper_policy.h` | Tamper switches of the OpenVerisure gateway board; the debounce is host-tested |
+| `status_led.cpp/h`, `status_led_policy.h` | RGB status LED of the same board; what it shows is host-tested |
 | `ups_monitor.cpp/h`, `ups_policy.h` | Mains and battery supervision of the UPS on the Waveshare ESP32-S3-ETH; the decision logic is host-tested |
 | `config_manager.cpp/h`, `sensor_registry.cpp/h` | NVS settings, device cache |
 | `ota_update.cpp/h`, `ota_image.h` | Firmware update over Wi-Fi, image check, rollback |

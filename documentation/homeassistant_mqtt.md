@@ -213,6 +213,15 @@ between mains and battery or the battery gets low.
 
 The values are `null` on that board while no UPS is found, and missing on other boards.
 
+#### Tamper switches (OpenVerisure gateway board)
+
+Sent in the same message, at once when a switch changes. Other boards do not have them.
+
+| Entity | JSON key | Component | Meaning |
+| :--- | :--- | :--- | :--- |
+| **Cover** | `cover_tamper` | `binary_sensor` (`tamper`) | `ON`: the gateway's cover is open |
+| **Wall Mount** | `wall_tamper` | `binary_sensor` (`tamper`) | `ON`: the gateway is off the wall; `null` until the switch is turned on with `walltamper on` |
+
 The picture commands and the camera protocol are described in
 [MD_CAM/README.md](../MD_CAM/README.md) and [MD_CAM/docs/Camera_protocol.md](../MD_CAM/docs/Camera_protocol.md).
 

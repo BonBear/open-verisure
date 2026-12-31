@@ -33,6 +33,7 @@ struct GatewayConfig {
     int8_t freqOffset;      /**< CC1101 #1 FSCTRL0 frequency correction, 1.587 kHz per step (0 = none) */
     int8_t freqOffset2;     /**< CC1101 #2 FSCTRL0 frequency correction, 1.587 kHz per step (0 = none) */
     bool pchEnabled;        /**< Picture channel (second CC1101) enabled flag */
+    bool wallTamperEnabled; /**< A wall switch is fitted on J7 of the OpenVerisure gateway board */
 };
 
 /**
@@ -97,6 +98,11 @@ public:
      * @brief Enable or disable the picture channel in memory; save() stores it.
      */
     static void setPchEnabled(bool enabled);
+
+    /**
+     * @brief Turn the wall tamper switch on or off in memory; save() stores it.
+     */
+    static void setWallTamperEnabled(bool enabled);
 
     /**
      * @brief Update Master AES Key from a 32-character hexadecimal string.

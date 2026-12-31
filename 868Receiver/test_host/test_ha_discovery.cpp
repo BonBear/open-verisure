@@ -261,6 +261,36 @@ TEST(ha_ups_entities_match_the_state) {
     CHECK(!Json(haStateBuildGatewayPayload(-98, 0x0D, 42, 3, sample()).c_str()).has("mains_power"));
 }
 
+TEST(ha_tamper_entities_match_the_state) {
+    const UpsStatus ups = {true, false, true, 330, 3590, 100};
+    const TamperStatus tamper = {true, true, true, false};
+    const TamperStatus unknown = {};
+    String state = haStateBuildGatewayPayload(-98, 0x0D, 4294967295UL, 32, sample(), &ups, &tamper);
+    CHECK(state.length() < MQTT_BUFFER - 64);
+    Json j(state.c_str());
+    Json ju(haStateBuildGatewayPayload(-98, 0x0D, 42, 3, sample(), &ups, &unknown).c_str());
+    REQUIRE(j.ok);
+    REQUIRE(ju.ok);
+    CHECK_STR(j.get("cover_tamper"), "ON");
+    CHECK_STR(j.get("wall_tamper"), "OFF");
+    const int n = haDiscoveryGetTamperEntityCount();
+    CHECK_EQ(n, 2);
+    for (int i = 0; i < n; i++) {
+        const HaEntityDef* def = haDiscoveryGetTamperEntityDef(i);
+        REQUIRE(def);
+        String payload = haDiscoveryBuildGatewayPayload(def, "verisure");
+        Json d(payload.c_str());
+        REQUIRE(d.ok);
+        CHECK(haDiscoveryBuildGatewayTopic(def).length() + payload.length() + 10 < MQTT_BUFFER);
+        CHECK_STR(ju.get(def->key), "null");
+        CHECK_STR(d.get("device_class"), "tamper");
+    }
+    CHECK(!haDiscoveryGetTamperEntityDef(n));
+    CHECK(!haDiscoveryGetTamperEntityDef(-1));
+    // a board without the switches does not mention them
+    CHECK(!Json(haStateBuildGatewayPayload(-98, 0x0D, 42, 3, sample(), &ups).c_str()).has("cover_tamper"));
+}
+
 TEST(diag_json_without_rejected_id_is_null) {
     String s = "{";
     gatewayDiagAppendJson(s, sample());

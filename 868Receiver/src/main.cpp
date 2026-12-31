@@ -53,6 +53,8 @@
 #include "rx_frame.h"
 #include "net_link.h"
 #include "ups_monitor.h"
+#include "tamper_monitor.h"
+#include "status_led.h"
 #ifdef RADIO_EVAL
 #include "sniff_format.h"
 #endif
@@ -511,6 +513,52 @@ static void upsService() {
 }
 #endif
 
+#ifdef BOARD_OPENVERISURE_GW
+/** Hand one switch change to the alarm engine, the log, MQTT and the phones. */
+static void reportTamper(TamperEvent ev, const char* openText, const char* closedText) {
+    if (ev == TAMPER_EVT_NONE) return;
+    const uint32_t nowMs = (uint32_t)millis();
+    const char* text = (ev == TAMPER_EVT_OPENED) ? openText : closedText;
+    printTimestamp(nowMs);
+    Serial.printf("[Tamper] %s\n", text);
+    mqttRequestGatewayState();
+    if (ev == TAMPER_EVT_CLOSED) {
+        alarmEngineLogEvent(AEVT_TAMPER_INFO, text, nowMs, ALARM_GATEWAY_ID);
+        return;
+    }
+    AlarmActions act = {};
+    alarmEngineOnGatewayTamper(text, nowMs, &act);
+    alarmApplyActions(act);
+    // Not an alarm: tell the phones anyway, as information. During an alarm the app would sound again.
+    AlarmStatus st = {};
+    alarmEngineGetStatus(nowMs, &st);
+    if (st.state != ALARM_TRIGGERED) cloudClientNotifyAlarm(st, text, false);
+}
+
+static void tamperService() {
+    const TamperEvents ev = tamperLoop();
+    reportTamper(ev.cover, "Gateway cover opened", "Gateway cover closed");
+    reportTamper(ev.wall, "Gateway off the wall", "Gateway back on the wall");
+}
+
+static void statusLedService() {
+    AlarmStatus ast = {};
+    alarmEngineGetStatus((uint32_t)millis(), &ast);
+    const TamperStatus tamper = tamperGetStatus();
+    const UpsStatus ups = upsGetStatus();
+    StatusLedInput in = {};
+    in.alarm = ast.state == ALARM_TRIGGERED;
+    in.exitDelay = ast.state == ALARM_ARMING;   // not the entry delay: it would tell an intruder
+    in.radioFault = !g_radioStatus.online;
+    in.tamper = tamper.coverOpen || tamper.wallOpen;
+    in.setupMode = webPortalIsApMode();
+    in.networkDown = !netIsUp();
+    in.onBattery = ups.present && !ups.mainsOk;
+    in.batteryLow = ups.low;
+    statusLedShow(in);
+}
+#endif
+
 #ifdef RADIO_EVAL
 /** Evaluation only (CLI sniff): which frames are dumped as [Sniff#n] lines. Off at boot. */
 volatile uint8_t g_sniffMode = SNIFF_OFF;
@@ -809,6 +857,9 @@ void setup() {
     // that would drop the tail of every burst longer than 64 B, e.g. the CLI 'status' output.
     Serial.setTxTimeoutMs(20);
 #endif
+#ifdef BOARD_OPENVERISURE_GW
+    statusLedInit();
+#endif
     delay(2000);
 
     Serial.println("\n=======================================================");
@@ -843,6 +894,9 @@ void setup() {
     serialCliInit();
     mqttInit();
     upsInit();
+#ifdef BOARD_OPENVERISURE_GW
+    tamperInit();
+#endif
 
     Serial.println("[System] Allowing Wi-Fi time to establish connection before radio start...");
     unsigned long wifiWaitStart = millis();
@@ -980,6 +1034,10 @@ void loop() {
     }
 #ifdef BOARD_WAVESHARE_S3_ETH
     upsService();
+#endif
+#ifdef BOARD_OPENVERISURE_GW
+    tamperService();
+    statusLedService();
 #endif
     cryptoReplayFlush();
 

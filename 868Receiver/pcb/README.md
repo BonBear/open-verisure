@@ -54,13 +54,15 @@ Signals shared with the Waveshare ESP32-S3-ETH build (`BOARD_WAVESHARE_S3_ETH`) 
 | USB D- / D+ | 19 / 20 |
 | Free | 4, 5, 17, 18, 43, 44 |
 
-## Firmware work that this board needs
+## Firmware
 
-- Drive the RGB LED. The firmware drives no status LED today. The polarity must be a build setting, because boards marked V1.1 are active low.
+Build and flash `esp32_s3_openverisure_gw`. It is the Waveshare ESP32-S3-ETH build plus the status LED and the tamper switches, see [the gateway README](../README.md#openverisure-gateway-board). It compiles and its logic is tested on a computer, but it has not run on the board yet.
+
+Still to be written:
+
 - Read the battery switch on GPIO46. Disable the internal pull-down first, because the signal arrives through 1 Mohm.
 - Detect a missing cell: set charge disable high for about 3 s, then measure the cell voltage.
 - Stop charging outside 0-45 °C. The board has no temperature sensor, so this needs a value from elsewhere, for example the ESP32-S3's own chip temperature as a rough hint.
-- Read the tamper switches on GPIO6 (cover) and GPIO7 (wall). High means open, and also a broken wire. Debounce for about 50 ms. The wall input reads open when no switch is fitted, so it must be off by default. Not written yet: until then the switches do nothing.
 - Never lower `UPS_MAINS_OFF_MV`.
 
 ## Design notes
