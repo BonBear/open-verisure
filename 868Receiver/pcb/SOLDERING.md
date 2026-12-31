@@ -1,4 +1,4 @@
-# Ordering and soldering gateway PCB v1.2
+# Ordering and soldering gateway PCB v1.3
 
 ## 1. Order
 
@@ -17,6 +17,8 @@
 
 **Not in the parts list:** two shield lids Harwin S01-30200500 (30 x 20 mm), two 868 MHz SMA antennas, one 3.7 V cell with JST PH plug.
 
+**The shields are optional.** LCSC search no longer finds the shield clips (Harwin S1711-46R, C3308752, checked 2026-12-31); buy them from another distributor. Without shields, leave SC101-SC106 and SC201-SC206 empty and wipe the paste off those pads. You can solder the clips on later.
+
 **Check before you order the board:** print the assembly drawing at 100 % and put the real RJ45 jack and SMA connectors on the paper. These footprints come from the part library and were not compared with physical parts.
 
 ## 2. Solder
@@ -26,7 +28,7 @@ Wear a wrist strap.
 1. **Stencil and hotplate:** print paste and place all surface-mount parts except J4 and J5. Check pin 1 on U1-U9, D2-D5 and Q1-Q3 against page 2 of the drawing.
 2. **Inspect** U2, U3, U6, U7, U8 and J1 under magnification. Remove bridges with flux and wick.
 3. **Clean the board.**
-4. **By iron:** J2 (RJ45), then J4 and J5 (SMA, also the pads on the bottom side), and D1 last.
+4. **By iron:** J2 (RJ45), then J4 and J5 (SMA, also the pads on the bottom side), SW4, and D1 last.
 5. **Shield lids:** file a notch of about 3 x 1 mm in each lid where the antenna line passes under the wall, next to the word NOTCH on the board. The wall must not touch that line. Press the lids on last.
 
 ### Status LED
@@ -39,6 +41,12 @@ D1 is four holes marked **R - G B** for a 5 mm RGB LED with four legs and **comm
 4. Spread the legs to fit the holes, and solder at least 3 mm from the LED body. Put sleeves on the bent legs, or keep them 1-2 mm above the board: there is ground copper under them, covered only by solder mask.
 
 The LED gets 1-4 mA per colour. For more or less light, change R6 (red), R41 (green) or R42 (blue). Do not go below 100 ohm.
+
+### Tamper switches
+
+**SW4** detects that the cover is removed. Use an Omron D2F-01L (LCSC C231335). It fits both ways round, because both outer pins are ground. Push it flat against the board before you solder. Point the free end of the lever the way your enclosure needs.
+
+**J7 (WALL)** is optional: two wires to a switch that is closed while the gateway hangs on the wall. Leave it empty if you do not use it.
 
 ## 3. First power-up
 
@@ -64,3 +72,4 @@ With the switch OFF the cell is not charged, and it still loses 15-20 µA.
 - Keep metal and the battery at least 15 mm from the ESP32 antenna at the top edge.
 - The battery plug goes in from above. Leave room for the plug and the cable over J6.
 - Drill a 5 mm hole for D1 in the front wall.
+- The cover needs a pin that presses the lever of SW4 when it is screwed on. By the datasheet, the lever end rests at most 11.5 mm above the board and the switch closes at 8.3 mm +/- 1.5 mm. After that point only 0.55 mm more travel is guaranteed, so use a pin with a spring or soft foam, and adjust it to the switch that you fitted.

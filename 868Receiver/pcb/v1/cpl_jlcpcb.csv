@@ -153,3 +153,9 @@ R309,71.6mm,21.6mm,Top,270
 R310,93.9mm,23.4mm,Top,270
 C318,91.7mm,24.6mm,Top,90
 R311,93.1mm,20.9mm,Top,0
+C22,53mm,34.6mm,Top,0
+C23,56mm,23mm,Top,0
+R43,49.5mm,34.6mm,Top,180
+R44,52.5mm,23mm,Top,180
+R45,57mm,34.6mm,Top,0
+R46,49mm,23mm,Top,180
