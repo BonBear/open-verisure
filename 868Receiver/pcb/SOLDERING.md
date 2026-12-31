@@ -1,4 +1,4 @@
-# Ordering and soldering gateway PCB v1.1
+# Ordering and soldering gateway PCB v1.2
 
 ## 1. Order
 
@@ -13,7 +13,7 @@
 | Via covering | Tented |
 | Stencil | Top side only, 0.10-0.12 mm. Add the remark "make the openings exactly as in the paste layer", because JLCPCB reworks them by default |
 
-**Parts** (`v1/bom.csv`). The last column names replacements for parts that were out of stock on 2026-12-30. The balun 0868BM15C0001 can be replaced by 0896BM15A0001 together with two 100 pF capacitors, see [README.md](README.md). The two C113/C213 positions stay empty.
+**Parts** (`v1/bom.csv`). The last column names replacements for parts that were out of stock on 2026-12-31. The balun 0896BM15A0001 needs 100 pF at R103 and R203, although the schematic shows 0 ohm there, see [README.md](README.md). The two C113/C213 positions stay empty.
 
 **Not in the parts list:** two shield lids Harwin S01-30200500 (30 x 20 mm), two 868 MHz SMA antennas, one 3.7 V cell with JST PH plug.
 
@@ -31,9 +31,9 @@ Wear a wrist strap.
 
 ### Status LED
 
-D1 is four holes marked **R + G B** for a 5 mm RGB LED with four legs and **common anode** (common plus). A common-cathode LED does not work.
+D1 is four holes marked **R - G B** for a 5 mm RGB LED with four legs and **common cathode** (common minus). A common-anode LED does not work. Boards marked V1.1 are the opposite: their holes are marked **R + G B** and need common anode.
 
-1. Check the LED before you solder it. Put 3 V through 1 kohm: plus on the leg for **+** (the longest one), minus on each of the others in turn. Note which leg gives which colour. The usual order is red, +, green, blue.
+1. Check the LED before you solder it. Put 3 V through 1 kohm: minus on the common leg (the longest one), plus on each of the others in turn. Note which leg gives which colour. The usual order is red, common, green, blue. On a common-anode board, swap plus and minus.
 2. If your LED has another order, cross the legs or use wires. If only the colours are swapped, nothing breaks.
 3. Try the LED in the enclosure first. Then bend the legs forward over the front edge so that the LED points out through a 5 mm hole. Legs that are too short can be extended with insulated wires.
 4. Spread the legs to fit the holes, and solder at least 3 mm from the LED body. Put sleeves on the bent legs, or keep them 1-2 mm above the board: there is ground copper under them, covered only by solder mask.
@@ -42,7 +42,7 @@ The LED gets 1-4 mA per colour. For more or less light, change R6 (red), R41 (gr
 
 ## 3. First power-up
 
-Do this **without** the battery.
+Do this **without** the battery, also if JLCPCB soldered the board.
 
 1. Measure resistance to ground at C16 (3.3 V), C9 (system supply) and D3 (5 V). None may be a short circuit.
 2. Set the battery switch to OFF and connect USB from a supply with a current limit, for example 5 V and 500 mA.

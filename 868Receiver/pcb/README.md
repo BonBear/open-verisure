@@ -1,16 +1,16 @@
-# Gateway PCB v1.1
+# Gateway PCB v1.2
 
 A single-board OpenVerisure gateway designed in EasyEDA Pro and meant to be soldered by hand with a stencil, a hotplate and hot air. **Not built or tested yet.** The schematic, layout and manufacturing files are checked by tools and by an independent review only.
 
 ![Top side](v1/top.png)
 
-A second variant for assembly by JLCPCB is described in [JLCPCB.md](JLCPCB.md).
+JLCPCB can also solder most of the parts, see [JLCPCB.md](JLCPCB.md).
 
 | Item | Value |
 | :--- | :--- |
 | Board | 100 x 80 mm, 4 layers, 1.6 mm, all parts on the top side |
 | Processor | ESP32-S3-WROOM-1-N16R8 (Wi-Fi, 16 MB flash, 8 MB PSRAM) |
-| Radio | Two CC1101 at 868 MHz, each with an 0868BM15C0001 balun, an SMA connector and a clip-on shield |
+| Radio | Two CC1101 at 868 MHz, each with an 0896BM15A0001 balun, an SMA connector and a clip-on shield |
 | Network | W5500 with an RJ45 jack |
 | Power | USB-C, 5 V only, at least 2 A. The same connector carries USB data to the ESP32-S3 |
 | Backup | One Li-ion/LiPo cell (3.7 V, 1000-2400 mAh, JST PH) with charger, protection and an on/off switch on the board |
@@ -21,17 +21,19 @@ A second variant for assembly by JLCPCB is described in [JLCPCB.md](JLCPCB.md).
 | File | Content |
 | :--- | :--- |
 | [SOLDERING.md](SOLDERING.md) | Ordering, assembly order and first power-up |
+| [JLCPCB.md](JLCPCB.md) | Ordering the board with parts soldered by JLCPCB |
 | [FUTURE_VERSIONS.md](FUTURE_VERSIONS.md) | Features that were postponed or removed |
 | `v1/gateway_v1_gerber_final.zip` | Gerber and drill files for the board and the stencil |
 | [`v1/schematic.pdf`](v1/schematic.pdf) | Schematic, five pages |
 | `v1/bom.csv` | Parts list with LCSC numbers and replacements for parts that were out of stock |
 | `v1/placement.csv` | Part positions |
+| `v1/bom_jlcpcb.csv`, `v1/cpl_jlcpcb.csv` | Parts list and positions in JLCPCB's format |
 | `v1/assembly.pdf` | Assembly drawing: values on page 1, designators on page 2 |
 | `v1/easyeda_project.zip` | EasyEDA Pro source project |
 
 > **Use the final zip, not a fresh export.** EasyEDA cannot edit paste and outline shapes that sit inside library footprints. The final zip has three corrections made after the export: paste windows under the exposed pads (and no paste on the SMA pads), two stray outline lines from the SMA footprints removed, and the copper discs in the mounting holes removed.
 
-> **If the 0868BM15C0001 balun is out of stock**, use 0896BM15A0001 (LCSC C2917678). It is made for the CC1101 and has the same size and pins, but needs a series capacitor: fit 100 pF 0402 (LCSC C1546) at R103 and R203 instead of 0 ohm.
+> **Balun:** the schematic shows 0868BM15C0001 with 0 ohm at R103 and R203. That balun is out of stock, so the parts lists and the assembly drawing use 0896BM15A0001 (LCSC C2917678) with **100 pF 0402** (LCSC C1546) at R103 and R203. It is made for the CC1101 and has the same size and pins, but needs these series capacitors. Never mix the two combinations.
 
 ## Pin map
 
@@ -45,14 +47,14 @@ Signals shared with the Waveshare ESP32-S3-ETH build (`BOARD_WAVESHARE_S3_ETH`) 
 | W5500 SPI, INT, RST | 11-14, 10, 9 |
 | Supply and cell voltage (ADC) | 1, 2 |
 | Charger status, charge disable | 15, 8 |
-| RGB LED red / green / blue (active low) | 21 / 3 / 16 |
+| RGB LED red / green / blue (active high) | 21 / 3 / 16 |
 | Battery switch sense | 46 |
 | USB D- / D+ | 19 / 20 |
 | Free | 4-7, 17, 18, 43, 44 |
 
 ## Firmware work that this board needs
 
-- Drive the RGB LED. The firmware drives no status LED today.
+- Drive the RGB LED. The firmware drives no status LED today. The polarity must be a build setting, because boards marked V1.1 are active low.
 - Read the battery switch on GPIO46. Disable the internal pull-down first, because the signal arrives through 1 Mohm.
 - Detect a missing cell: set charge disable high for about 3 s, then measure the cell voltage.
 - Stop charging outside 0-45 °C. The board has no temperature sensor, so this needs a value from elsewhere, for example the ESP32-S3's own chip temperature as a rough hint.
@@ -69,5 +71,6 @@ Signals shared with the Waveshare ESP32-S3-ETH build (`BOARD_WAVESHARE_S3_ETH`) 
 
 | Version | Change |
 | :--- | :--- |
-| 1.1 | microSD and the temperature and humidity sensor removed. RGB LED with legs instead of a surface-mount LED. JLCPCB variant: battery connector and switch with legs, fewer parts for JLCPCB to fit, and about 180 ground vias that were missing in 1.0 |
+| 1.2 | D1 is for an RGB LED with common cathode, so the common leg goes to ground instead of 3.3 V. No other change to the board. The parts lists use the 0896BM15A0001 balun. The separate low-cost board for JLCPCB is removed; JLCPCB can solder this board instead |
+| 1.1 | microSD and the temperature and humidity sensor removed. RGB LED with legs instead of a surface-mount LED. |
 | 1.0 | First version, never built |
